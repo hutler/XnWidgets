@@ -12,6 +12,11 @@ int main() {
         return std::to_wstring(row);
     }});
     if (queries || table.table->cell(99999, 0) != L"99999" || queries != 1) return 5;
+    auto records = TableModel::keyed({{L"Number",80}},{{42,7},[&](Id id,int) {
+        ++queries;
+        return std::to_wstring(id);
+    }});
+    if (queries != 1 || records.rows != 2 || records.cell(1,0) != L"7" || queries != 2) return 7;
     auto icon = std::make_shared<Icon>(Icon{1, 1, {0xff224466}});
     auto tree = treeView(5, {{-1, L"Root", icon, icon}, {0, L"Leaf", icon, {}}}, 1);
     if (tree.selectedIndex != 1 || tree.nodes->at(1).parent != 0 || tree.nodes->at(0).expandedIcon != icon ||

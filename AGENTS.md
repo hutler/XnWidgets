@@ -1,0 +1,34 @@
+# Building tools with XnWidgets
+
+Start with the platform and interaction the tool needs. XnWidgets is a C++17 library with native backends. Applications declare a widget tree, own their data, and handle actions through public headers in `include/xn`.
+
+The binary archives include this guide and the table walkthrough. The linked C++ files are in the [XnWidgets source repository](https://github.com/hutler/XnWidgets).
+
+| What the tool needs | CMake target | Working example and contract |
+| --- | --- | --- |
+| A window with labels and buttons on Windows, Linux/X11 and macOS | `xn_ui` | [Counter](examples/basic.cpp), [widget API](include/xn/ui.hpp) |
+| Windows forms, editable properties, trees, virtual tables and dialogs | `xn_ui` | [Build a table tool from scratch](docs/build-a-tool.md), [widget gallery](examples/gallery.cpp) |
+| Colors and per-widget styles | `xn_ui` for forms, `xn_theme` for palette logic | [Theme types](include/xn/theme.hpp), [settings](examples/settings.cpp) |
+| Dockable Windows panels, multiple native windows and saved layouts | `xn_workspace` | [Standalone Notes project](examples/notes/CMakeLists.txt), [workspace API](include/xn/dock.hpp) |
+| A drawn, interactive panel or editor extension | `xn_surface` for the interface, `xn_workspace` to host it on Windows | [Canvas and input](include/xn/surface.hpp), [nodes and sequencer](examples/tools.cpp) |
+
+## Conventions for generated applications
+
+- Assign each interactive widget a positive ID unique within its form. Give dock panels persistent IDs when saving layouts. Give table rows and tree nodes stable object IDs that survive moves and insertions. Row indices represent current positions.
+- Construct a `ui::Form`, assign `content`, install `onAction` for commands and `onChange` for user edits, then call `ui::run`. Use the callback's `FormView&` to read or update mounted controls. Keep the data and captures used by callbacks alive for the lifetime of the form.
+- Supply immutable data to virtual cell callbacks. The control can request the same cell repeatedly during painting or navigation. Commit a proposed data change after its update API returns success. Programmatic selection changes are silent, so refresh dependent controls in the same action.
+- For a Linux or macOS form, start with a single column of labels and ordinary buttons. The full widget catalog and native docking host currently run on Windows. The portable node and sequencer models have tests on all three platforms.
+
+## Verify a change
+
+Run these commands from the repository root with CMake 3.20+ and a C++17 compiler. On Windows use a Visual Studio installation with Desktop development with C++.
+
+```sh
+cmake -S . -B build -DBUILD_TESTING=ON -DXN_BUILD_EXAMPLES=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --output-on-failure --no-tests=error
+```
+
+For table work on Windows, run `ctest --test-dir build -C Release -R "widget_model|catalog_windows|gallery_table_windows" --output-on-failure --no-tests=error`. These checks cover ID-to-cell lookup, viewport and selection preservation, and actual add/edit/delete commands in the gallery. On headless Linux run the suite under `xvfb-run -a`. Platform prerequisites and the remaining demos are in the [README](README.md).
+
+For changes to XnWidgets itself, track work in Beads. In a checkout without a Beads workspace, initialize it with `bd init --non-interactive --skip-agents`. Use `bd prime` for context and `bd ready` to see existing work.

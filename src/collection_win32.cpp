@@ -5,6 +5,30 @@
 
 namespace xn::ui::win32 {
 namespace {
+bool indexTableRows(const TableModel& model, std::unordered_map<Id,int>& index) {
+    if (!model.rowIds) return true;
+    if (model.rows < 0 || model.rowIds->size() != static_cast<size_t>(model.rows)) return false;
+    index.reserve(model.rows);
+    for (int i = 0; i < model.rows; ++i) {
+        const Id id = (*model.rowIds)[i];
+        if (id <= 0 || !index.emplace(id,i).second) return false;
+    }
+    return true;
+}
+
+int survivingRow(const std::vector<Id>& old, int row, const std::unordered_map<Id,int>& next) {
+    if (row < 0 || static_cast<size_t>(row) >= old.size() || next.empty()) return -1;
+    for (size_t i = row; i < old.size(); ++i) {
+        auto it = next.find(old[i]);
+        if (it != next.end()) return it->second;
+    }
+    for (int i = row - 1; i >= 0; --i) {
+        auto it = next.find(old[i]);
+        if (it != next.end()) return it->second;
+    }
+    return -1;
+}
+
 // A 32-bit image list uses premultiplied BGRA. Preserve aspect ratio and leave padding transparent.
 HBITMAP treeBitmap(const Icon& image, int side) {
     BITMAPINFO info{};
@@ -89,7 +113,8 @@ bool Collection::initialize(HWND window, Widget& w) {
         count_ = static_cast<int>(w.nodes->size());
     } else {
         if (w.type == Type::table && (!w.table || w.table->columns.empty() || !w.table->cell ||
-                                      w.table->rows < 0 || w.table->columns.size() > INT_MAX)) return false;
+                                      w.table->rows < 0 || w.table->columns.size() > INT_MAX ||
+                                      !indexTableRows(*w.table,tableIndex_))) return false;
         if (w.options.size() > INT_MAX) return false;
         count_ = w.table ? w.table->rows : static_cast<int>(w.options.size());
         ListView_SetExtendedListViewStyle(window_, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
@@ -149,6 +174,67 @@ bool Collection::selectTreeId(Id id) {
     const int row = tree_.index(id);
     if (id && row < 0) return false;
     select(row);
+    return true;
+}
+
+Id Collection::selectedTableRowId() const {
+    const int row = selected();
+    const auto& ids = widget_->table->rowIds;
+    return ids && row >= 0 ? (*ids)[row] : 0;
+}
+
+bool Collection::selectTableRowId(Id id) {
+    if (!widget_->table->rowIds) return false;
+    const auto it = tableIndex_.find(id);
+    if (id && it == tableIndex_.end()) return false;
+    select(id ? it->second : -1);
+    return true;
+}
+
+bool Collection::setTableRows(TableRows rows) {
+    const auto previous = widget_->table;
+    if (!previous->rowIds || !rows.cell) return false;
+    auto next = std::make_shared<const TableModel>(TableModel::keyed(previous->columns,std::move(rows)));
+    const auto& ids = *previous->rowIds;
+    if (*next->rowIds == ids) {
+        widget_->table = std::move(next);
+        InvalidateRect(window_,nullptr,FALSE);
+        return true;
+    }
+    std::unordered_map<Id,int> index;
+    if (!indexTableRows(*next,index)) return false;
+    const int wasSelected = selected();
+    const int selection = survivingRow(ids,wasSelected,index);
+    const int focus = survivingRow(ids,ListView_GetNextItem(window_,-1,LVNI_FOCUSED),index);
+    const int first = ListView_GetTopIndex(window_);
+    const int anchor = survivingRow(ids,first,index);
+    const int horizontal = GetScrollPos(window_,SB_HORZ);
+
+    // The control can ask for text synchronously when its item count changes.
+    widget_->table = next;
+    count_ = next->rows;
+    if (count_ != previous->rows && !ListView_SetItemCountEx(window_,count_,LVSICF_NOSCROLL | LVSICF_NOINVALIDATEALL)) {
+        widget_->table = previous;
+        count_ = previous->rows;
+        return false;
+    }
+    tableIndex_.swap(index);
+    ListView_SetItemState(window_,-1,0,LVIS_SELECTED | LVIS_FOCUSED);
+    if (selection >= 0) ListView_SetItemState(window_,selection,LVIS_SELECTED,LVIS_SELECTED);
+    if (focus >= 0) ListView_SetItemState(window_,focus,LVIS_FOCUSED,LVIS_FOCUSED);
+    ListView_SetSelectionMark(window_,selection);
+    // Keep an outstanding user notification, but updates themselves are silent.
+    last_ = wasSelected == last_ ? selected() : -2;
+    if (anchor >= 0 && ListView_GetTopIndex(window_) != anchor) {
+        ListView_EnsureVisible(window_,anchor,FALSE);
+        RECT rect{};
+        if (ListView_GetItemRect(window_,anchor,&rect,LVIR_BOUNDS)) {
+            const auto delta = static_cast<long long>(anchor - ListView_GetTopIndex(window_)) * (rect.bottom - rect.top);
+            ListView_Scroll(window_,0,static_cast<int>(std::clamp<long long>(delta,INT_MIN,INT_MAX)));
+        }
+    }
+    ListView_Scroll(window_,horizontal - GetScrollPos(window_,SB_HORZ),0);
+    InvalidateRect(window_,nullptr,FALSE);
     return true;
 }
 

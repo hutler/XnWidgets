@@ -2,7 +2,9 @@
 
 A compact C++17 desktop UI library with a declarative widget tree, native windows and optional docking. The public widget and theme descriptions live in `include/xn`. The library uses Win32, X11 and AppKit directly.
 
-## Platform support in 0.11.0
+For agent-assisted tool development, start with the [API and example map](AGENTS.md) or [build a Windows table tool](docs/build-a-tool.md).
+
+## Platform support in 0.12.0
 
 | Platform | Available |
 | --- | --- |
@@ -19,7 +21,7 @@ Download the archive for your platform from [Releases](https://github.com/hutler
 | Program | Try |
 | --- | --- |
 | `XnBasic` | Try the same two-button counter as on Linux and macOS. |
-| `XnGallery` | On the Properties tab (Свойства), edit a name, numeric scale, visibility and color. Switch objects to see their independent values. The Collections tab includes tree icons and a 100,000-row virtual table. |
+| `XnGallery` | On **Коллекции**, select a document in the 100,000-row virtual table. **Добавить…** inserts after the selection, **Изменить…** edits the name and status, and **Удалить** removes the selected document. Edits live for this session. On **Свойства**, edit a name, numeric scale, visibility and color. |
 | `XnSettings` | Adjust the scale with the slider or numeric field. Select the custom theme on the appearance tab to change its accent color. Apply saves preferences for the demos. |
 | `XnSplitter` | Drag a divider independently of the docking system. |
 | `XnTools` | In **Граф**, double-click **Обработка** to edit the signal chain inside. Click **Назад** or press Backspace to return. Right-click to add a node at either level. In **Секвенсер**, drag a clip by its center to move it or by its ends to trim it. |

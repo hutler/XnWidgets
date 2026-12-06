@@ -41,10 +41,16 @@ struct Command {
 };
 struct Menu { std::wstring title; std::vector<Command> commands; };
 struct TableColumn { std::wstring title; int width = 120; }; // Logical units.
+struct TableRows {
+    std::vector<Id> ids; // Display order, with a unique positive ID for each row.
+    std::function<std::wstring(Id rowId, int column)> cell;
+};
 struct TableModel {
     std::vector<TableColumn> columns;
     int rows = 0;
     std::function<std::wstring(int row, int column)> cell;
+    std::shared_ptr<const std::vector<Id>> rowIds; // Present for a keyed model, including an empty one.
+    static TableModel keyed(std::vector<TableColumn> columns, TableRows rows);
 };
 struct TreeNode {
     int parent; // -1 for a root, otherwise the index of an earlier node.
@@ -157,6 +163,11 @@ public:
     virtual bool setTreeNodes(Id, std::vector<TreeNode>) { return false; }
     virtual Id selectedTreeId(Id) const { return 0; } // Zero means no keyed selection.
     virtual bool setSelectedTreeId(Id, Id) { return false; } // Zero clears. Unknown IDs are rejected.
+    // Replace rows of a keyed table silently. A removed selection or top row prefers its
+    // next surviving neighbour in the old order, then its predecessor. Columns stay in place.
+    virtual bool setTableRows(Id, TableRows) { return false; }
+    virtual Id selectedTableRowId(Id) const { return 0; }
+    virtual bool setSelectedTableRowId(Id, Id) { return false; } // Zero clears.
     std::optional<double> number(Id id) const { return parseNumber(text(id)); }
     virtual void setText(Id id, const std::wstring& value) = 0;
     virtual void setEnabled(Id id, bool enabled) = 0;

@@ -3,12 +3,15 @@
 #include "object_properties.hpp"
 #include <windows.h>
 #include <algorithm>
+#include <limits>
+#include <map>
+#include <numeric>
 
 namespace {
 using namespace xn::ui;
 enum Field { advance = 1, reset, editNote, quit, progress, notes, details, pages,
              category, folders, records, status, noteText, accept, cancel, preset25, preset50, preset75,
-             objectChoice };
+             objectChoice, addRecord, editRecord, deleteRecord, documentName, documentStatus };
 using demo::ObjectProperties;
 
 Widget propertyPage(const ObjectProperties& first) {
@@ -67,6 +70,80 @@ void openNote(FormView& parent, const Theme& theme, double scale) {
     parent.showDialog(std::move(dialog));
 }
 
+struct Document { std::wstring name; bool draft; };
+using DocumentEdits = std::map<Id,Document>;
+
+Document document(const DocumentEdits& edits, Id id) {
+    const auto it = edits.find(id);
+    if (it != edits.end()) return it->second;
+    return {L"Документ " + std::to_wstring(id), (id-1) % 3 == 0};
+}
+
+struct Documents {
+    std::vector<Id> order = std::vector<Id>(100000);
+    DocumentEdits edits;
+    Id lastId = 100000;
+    Documents() { std::iota(order.begin(),order.end(),1); }
+
+    TableRows rows() const {
+        return {order, [snapshot = edits](Id id, int column) -> std::wstring {
+            if (column == 0) return std::to_wstring(id);
+            const auto row = document(snapshot,id);
+            if (column == 1) return row.name;
+            return row.draft ? L"Черновик" : L"Готов";
+        }};
+    }
+};
+
+std::optional<Document> editDocument(FormView& parent, const Theme& theme, double scale,
+                                     const wchar_t* title, Document initial) {
+    Form dialog;
+    dialog.title = title;
+    dialog.theme = theme;
+    dialog.scale = scale;
+    dialog.content = column({label(L"&Название"),textField(documentName,initial.name),
+        label(L"&Статус"),comboBox(documentStatus,{L"Черновик",L"Готов"},initial.draft ? 0 : 1),
+        row({space(),button(cancel,L"Отмена",ButtonRole::cancel),button(accept,L"Сохранить",ButtonRole::accept)})});
+    std::optional<Document> result;
+    dialog.onAction = [&](FormView& child, Id action) {
+        if (action == accept) result = Document{child.text(documentName),child.selectedIndex(documentStatus) == 0};
+        child.close();
+    };
+    parent.showDialog(std::move(dialog));
+    return result;
+}
+
+void recordSelection(FormView& view) {
+    const Id id = view.selectedTableRowId(records);
+    view.setEnabled(editRecord,id != 0);
+    view.setEnabled(deleteRecord,id != 0);
+    view.setText(status,id ? L"Документ № " + std::to_wstring(id) : L"");
+}
+
+void changeDocument(FormView& view, Documents& documents, Id action, const Theme& theme, double scale) {
+    const Id selected = view.selectedTableRowId(records);
+    if (!selected && action != addRecord) return;
+    const int row = view.selectedIndex(records);
+    Documents updated = documents;
+    if (action == deleteRecord) {
+        updated.order.erase(updated.order.begin()+row);
+        updated.edits.erase(selected);
+    } else {
+        const bool adding = action == addRecord;
+        if (adding && updated.lastId == std::numeric_limits<Id>::max()) return;
+        const Id id = adding ? ++updated.lastId : selected;
+        auto value = editDocument(view,theme,scale,adding ? L"Добавить документ" : L"Изменить документ",
+                                  document(updated.edits,id));
+        if (!value) return;
+        updated.edits[id] = std::move(*value);
+        if (adding) updated.order.insert(row < 0 ? updated.order.end() : updated.order.begin()+row+1,id);
+    }
+    if (!view.setTableRows(records,updated.rows())) return;
+    documents = std::move(updated);
+    if (!selected && action == addRecord) view.setSelectedTableRowId(records,documents.lastId);
+    recordSelection(view);
+}
+
 Form gallery() {
     auto settings = demo::loadSettings();
     Form form;
@@ -97,17 +174,15 @@ Form gallery() {
                                    {1,L"Черновик.txt",document}, {0,L"Заметки.txt",document},
                                    {-1,L"Архив",folder,open}, {4,L"Отчёт.txt",document}}, 2);
     tree.text = L"Папки";
-    TableModel model{{{L"Номер", 88}, {L"Документ", 246}, {L"Статус", 154}}, 100000,
-        [](int row, int col) -> std::wstring {
-            if (col == 0) return std::to_wstring(row + 1);
-            if (col == 1) return L"Документ " + std::to_wstring(row + 1);
-            return row % 3 == 0 ? L"Черновик" : L"Готов";
-        }};
+    Documents documents;
+    auto model = TableModel::keyed({{L"Номер",88},{L"Документ",246},{L"Статус",154}},documents.rows());
     auto table = tableView(records, std::move(model), 0);
     table.text = L"Документы";
     auto collections = column({grid(2, {column({label(L"&Категории"), std::move(list)}, 4),
                                         column({label(L"&Папки"), std::move(tree)}, 4)}),
-                               label(L"&Документы"), std::move(table)}, 7);
+                               label(L"&Документы"), std::move(table),
+                               flow({button(addRecord,L"Добавить…"),button(editRecord,L"Изменить…"),
+                                     button(deleteRecord,L"Удалить")})}, 7);
     BoxLayout inset;
     inset.padding = 6;
     inset.maxWidth = 500;
@@ -119,7 +194,11 @@ Form gallery() {
         {L"Коллекции", std::move(collections)}, {L"Свойства", propertyPage(objects.front())}}),
         label(L"Выполнено 25 %", status)}, 10);
 
-    form.onAction = [theme = form.theme, scale = form.scale](FormView& view, Id id) {
+    form.onAction = [theme = form.theme, scale = form.scale, documents = std::move(documents)](FormView& view, Id id) mutable {
+        if (id == addRecord || id == editRecord || id == deleteRecord) {
+            changeDocument(view,documents,id,theme,scale);
+            return;
+        }
         if (id == quit) { view.close(); return; }
         if (id == editNote) { openNote(view, theme, scale); return; }
         int value = 0;
@@ -149,9 +228,10 @@ Form gallery() {
             view.setText(status, obj.name + L" · " + formatNumber(obj.scale) + L"× · " + formatColor(obj.color));
             return;
         }
-        if (id != category && id != folders && id != records) return;
+        if (id == records) { recordSelection(view); return; }
+        if (id != category && id != folders) return;
         const int index = view.selectedIndex(id);
-        const wchar_t* name = id == category ? L"Категория" : id == folders ? L"Папка" : L"Документ";
+        const wchar_t* name = id == category ? L"Категория" : L"Папка";
         view.setText(status, index < 0 ? L"" : std::wstring(name) + L" № " + std::to_wstring(index + 1));
     };
     return form;

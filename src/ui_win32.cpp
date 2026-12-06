@@ -113,18 +113,30 @@ private:
     void setColorValue(Id id, Color value) override;
     int selectedIndex(Id id) const override;
     void setSelectedIndex(Id id, int index) override;
-    win32::Collection* tree(Id id) const;
+    win32::Collection* collection(Id id, Type type) const;
     bool setTreeNodes(Id id, std::vector<TreeNode> nodes) override {
-        auto* view = tree(id);
+        auto* view = collection(id,Type::tree);
         return view && view->setTreeNodes(std::move(nodes));
     }
     Id selectedTreeId(Id id) const override {
-        auto* view = tree(id);
+        auto* view = collection(id,Type::tree);
         return view ? view->selectedTreeId() : 0;
     }
     bool setSelectedTreeId(Id id, Id node) override {
-        auto* view = tree(id);
+        auto* view = collection(id,Type::tree);
         return view && view->selectTreeId(node);
+    }
+    bool setTableRows(Id id, TableRows rows) override {
+        auto* view = collection(id,Type::table);
+        return view && view->setTableRows(std::move(rows));
+    }
+    Id selectedTableRowId(Id id) const override {
+        auto* view = collection(id,Type::table);
+        return view ? view->selectedTableRowId() : 0;
+    }
+    bool setSelectedTableRowId(Id id, Id row) override {
+        auto* view = collection(id,Type::table);
+        return view && view->selectTableRowId(row);
     }
     void setText(Id id, const std::wstring& value) override;
     void setEnabled(Id id, bool enabled) override;
@@ -253,9 +265,9 @@ void Dialog::setColorValue(Id id, Color value) {
     }
 }
 
-win32::Collection* Dialog::tree(Id id) const {
+win32::Collection* Dialog::collection(Id id, Type type) const {
     for (auto* item : collections_)
-        if (id > 0 && item->widget->id == id && item->widget->type == Type::tree) return item->collection.get();
+        if (id > 0 && item->widget->id == id && item->widget->type == type) return item->collection.get();
     return nullptr;
 }
 

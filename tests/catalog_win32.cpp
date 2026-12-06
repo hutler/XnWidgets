@@ -6,6 +6,7 @@
 #include <commctrl.h>
 #include <array>
 #include <exception>
+#include <numeric>
 #include <utility>
 
 namespace {
@@ -35,8 +36,11 @@ void CALLBACK closeChild(HWND, UINT, UINT_PTR timer, DWORD) {
     SendMessageW(GetDlgItem(dialog, IDOK), BM_CLICK, 0, 0);
 }
 void CALLBACK start(HWND, UINT, UINT_PTR timer, DWORD) {
+    HWND dialog = FindWindowW(L"#32770",title);
+    HWND button = GetDlgItem(dialog,IDOK);
+    if (!IsWindowVisible(dialog) || !button) return;
     KillTimer(nullptr, timer);
-    SendMessageW(GetDlgItem(FindWindowW(L"#32770", title), IDOK), BM_CLICK, 0, 0);
+    SendMessageW(button, BM_CLICK, 0, 0);
 }
 void drain(HWND root) {
     MSG msg{};
@@ -283,6 +287,79 @@ void checkTreeUpdates() {
     require(run(std::move(form)) == 0 && ran, "run updatable tree form");
     if (failure) std::rethrow_exception(failure);
 }
+
+void checkTableUpdates() {
+    std::vector<Id> ids(100000);
+    std::iota(ids.begin(),ids.end(),1);
+    int calls = 0, changes = 0;
+    auto cell = [&](Id id,int) { ++calls; return std::to_wstring(id); };
+    Form form;
+    form.width = 370;
+    form.height = 270;
+    form.title = title;
+    form.content = column({tableView(table,TableModel::keyed({{L"ID",240},{L"Name",500}},{ids,cell})),
+                           button(check,L"Test",ButtonRole::accept)});
+    form.onChange = [&](FormView&,Id) { ++changes; };
+    std::exception_ptr failure;
+    bool ran = false;
+    form.onAction = [&](FormView& view,Id) {
+        ran = true;
+        try {
+            HWND dialog = FindWindowW(L"#32770",title);
+            view.focus(table);
+            HWND lv = GetFocus();
+            require(view.setSelectedTableRowId(table,75000), "select a distant row by ID");
+            ListView_EnsureVisible(lv,50000,FALSE); // Scroll away from the selection.
+            ListView_Scroll(lv,120,0);
+            const int x = GetScrollPos(lv,SB_HORZ);
+            const Id top = ids.at(ListView_GetTopIndex(lv));
+            const auto stable = [&] {
+                require(view.selectedTableRowId(table) == 75000, "preserve selected ID");
+                require(ids.at(ListView_GetTopIndex(lv)) == top, "preserve off-selection top row");
+                require(GetScrollPos(lv,SB_HORZ) == x && x > 0, "preserve horizontal scrolling");
+            };
+            ids.insert(ids.begin(),100001);
+            require(view.setTableRows(table,{ids,cell}), "insert before the viewport");
+            stable();
+            require(view.selectedIndex(table) == 75000 && ListView_GetItemCount(lv) == 100001, "native count and selected index");
+            std::reverse(ids.begin(),ids.end());
+            require(view.setTableRows(table,{ids,cell}), "replace with a different order");
+            stable();
+            auto edited = [&](Id id,int column) -> std::wstring {
+                ++calls;
+                if (id == top && column == 1) return L"edited";
+                return std::to_wstring(id);
+            };
+            require(view.setTableRows(table,{ids,edited}), "update cell data with the same keys");
+            wchar_t buffer[32]{};
+            ListView_GetItemText(lv,ListView_GetTopIndex(lv),1,buffer,32);
+            require(std::wstring(buffer) == L"edited", "virtual control reads the new cell provider");
+            stable();
+            require(!view.setTableRows(table,{{7,7},cell}) && !view.setTableRows(table,{{0},cell}) &&
+                    !view.setTableRows(table,{{-1},cell}) && !view.setTableRows(table,{{9},{}}) &&
+                    !view.setSelectedTableRowId(table,999999), "reject invalid IDs and missing provider");
+            stable();
+            const auto nextSelected = ids.at(view.selectedIndex(table)+1);
+            const auto nextTop = ids.at(ListView_GetTopIndex(lv)+1);
+            ids.erase(std::remove(ids.begin(),ids.end(),75000),ids.end());
+            ids.erase(std::remove(ids.begin(),ids.end(),top),ids.end());
+            require(view.setTableRows(table,{ids,cell}) && view.selectedTableRowId(table) == nextSelected &&
+                    ids.at(ListView_GetTopIndex(lv)) == nextTop, "delete selection and top row independently");
+            require(view.setSelectedTableRowId(table,ids.back()), "select last row");
+            ids.pop_back();
+            require(view.setTableRows(table,{ids,cell}) && view.selectedTableRowId(table) == ids.back(), "last row falls back to predecessor");
+            require(view.setTableRows(table,{{},cell}) && !view.selectedTableRowId(table) && !ListView_GetItemCount(lv), "remove all rows");
+            require(view.setTableRows(table,{{8,5},cell}) && view.setSelectedTableRowId(table,8) &&
+                    view.setSelectedTableRowId(table,0) && !view.selectedTableRowId(table), "repopulate and clear selection");
+            drain(dialog);
+            require(changes == 0 && calls < 2000, "updates stay silent and cells stay virtual");
+        } catch (...) { failure = std::current_exception(); }
+        view.close();
+    };
+    require(SetTimer(nullptr,0,50,start) != 0, "schedule table checks");
+    require(run(std::move(form)) == 0 && ran, "run updatable table form");
+    if (failure) std::rethrow_exception(failure);
+}
 }
 
-int main() { return win32test::onDesktop([](std::wstring&) { checkCatalogue(); checkTreeUpdates(); }); }
+int main() { return win32test::onDesktop([](std::wstring&) { checkCatalogue(); checkTreeUpdates(); checkTableUpdates(); }); }

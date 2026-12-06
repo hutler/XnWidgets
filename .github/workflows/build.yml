@@ -39,7 +39,7 @@ jobs:
           $version = ((Select-String '^CMAKE_PROJECT_VERSION:STATIC=(.+)$' build/CMakeCache.txt).Matches[0]).Groups[1].Value
           New-Item -ItemType Directory -Path dist | Out-Null
           $files = 'XnBasic','XnGallery','XnSettings','XnSplitter','XnWidgets','XnNotes','XnTools' | ForEach-Object { "build/Release/$_.exe" }
-          Compress-Archive -LiteralPath ($files + 'README.md' + 'LICENSE') -DestinationPath "dist/XnWidgets-$version-windows-x64.zip"
+          Compress-Archive -LiteralPath ($files + 'README.md' + 'AGENTS.md' + 'docs' + 'LICENSE') -DestinationPath "dist/XnWidgets-$version-windows-x64.zip"
       - name: Package Linux and macOS examples
         if: runner.os != 'Windows'
         shell: bash
@@ -48,7 +48,7 @@ jobs:
           test -n "$version"
           mkdir -p dist
           platform=$(echo "$RUNNER_OS" | tr '[:upper:]' '[:lower:]')
-          tar -czf "dist/XnWidgets-$version-$platform-$(uname -m).tar.gz" LICENSE README.md -C build XnBasic XnPlatformDemo
+          tar -czf "dist/XnWidgets-$version-$platform-$(uname -m).tar.gz" LICENSE README.md AGENTS.md docs -C build XnBasic XnPlatformDemo
       - uses: actions/upload-artifact@v4
         with:
           name: examples-${{ matrix.os }}

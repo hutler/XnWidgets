@@ -15,6 +15,9 @@ public:
     bool setTreeNodes(std::vector<TreeNode> nodes);
     Id selectedTreeId() const;
     bool selectTreeId(Id id);
+    bool setTableRows(TableRows rows);
+    Id selectedTableRowId() const;
+    bool selectTableRowId(Id id);
     int selected() const;
     void select(int index);
     LRESULT notify(NMHDR& event);
@@ -26,6 +29,7 @@ private:
     Widget* widget_ = nullptr;
     int count_ = 0, last_ = -1;
     bool selecting_ = false;
+    std::unordered_map<Id, int> tableIndex_;
     struct TreeItems {
         std::shared_ptr<const std::vector<TreeNode>> nodes;
         std::unordered_map<Id, int> byId;
