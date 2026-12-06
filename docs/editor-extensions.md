@@ -2,7 +2,7 @@
 
 The Windows tools demo uses a single document history for the graph and sequencer. Press Ctrl+Z or Ctrl+Y in either panel to undo or redo the latest edit. A completed drag records one change and Escape discards its preview. The demo retains up to 100 edits and shares model snapshots between adjacent edits. For larger documents, use `xn::History::record(undo, redo)` with callbacks that keep only the changed IDs and values. [Example bindings](../examples/edit_history.hpp)
 
-The C++17 targets `xn_nodes` and `xn_sequencer` can be linked separately. Both use the header-only `xn_surface` contract. `xn_workspace` displays their panels on Windows. The models and edit gestures are also built and tested on Linux and macOS. A consumer linking only `xn_workspace` builds neither editor. See the [two-panel application](../examples/tools.cpp).
+The C++17 targets `xn_nodes` and `xn_sequencer` can be linked separately. Both use the header-only `xn_surface` contract. `xn_workspace` hosts painted panels on Windows, Linux/X11 and macOS. The models and edit gestures are also built and tested on Linux and macOS. A consumer linking only `xn_workspace` builds neither editor. See the [two-panel application](../examples/tools.cpp).
 
 ```cmake
 set(XN_BUILD_EXAMPLES OFF)
@@ -36,3 +36,5 @@ Double-click a group or select it and press Enter to open it. The path at the to
 Pass the same `nodes::Fragment` clipboard to two node editors to copy between their graphs. Pasting a group creates an independent copy of its entire hierarchy. `Graph::snapshot` and `restore` exchange socket definitions, IDs, positions, connections, bend points and comments at every level. For UTF-8 JSON files, enable `XN_BUILD_NODE_JSON` and install the CMake package `nlohmann_json` 3.11 or newer. Link `xn_nodes_json` and call `nodes::writeJson(stream, graph)` or `nodes::readJson(stream, graph)` from `<xn/extensions/nodes_json.hpp>`. Graphs that declare subgraph types use format version 2. Flat documents from version 1 remain supported. An invalid document leaves the current graph intact.
 
 To write another extension, link `xn_surface`, include `<xn/surface.hpp>` and return a `dock::Surface` with paint and input callbacks. The host supplies the theme, clips drawing to the panel, converts coordinates to logical pixels and captures the pointer for a handled press. Release commits a gesture. A cancel event lets the extension discard its preview when focus or capture is lost. Right-click commands can be supplied through `Surface::contextMenu`. The [node editor](../extensions/nodes/editor.cpp) and [sequencer](../extensions/sequencer/sequencer.cpp) illustrate the contract. Their interaction designs draw on [VisualNodeSystem](https://github.com/Azzinoth/VisualNodeSystem) and [ImSequencer](https://github.com/CedricGuillemet/ImGuizmo#imsequencer).
+
+To create a module or extend the form widget catalog, follow the [widget and extension authoring guide](authoring-widgets.md).

@@ -1,0 +1,70 @@
+# Add a widget or editor extension
+
+| What the application needs | Starting point | First check |
+| --- | --- | --- |
+| A reusable combination of existing form controls | A function returning `xn::ui::Widget` | Instantiate it twice with different IDs |
+| A new form primitive with native focus, layout and value access | Follow an existing primitive such as the slider from declaration to native input | Build the widget model and run the native control test |
+| A custom interactive drawing, such as a curve editor | An optional library exporting a `xn::dock::Surface` | Send a press, move, release and cancellation directly to `surface.onInput` |
+
+## Compose a form widget
+
+A caption and a bounded numeric field can be an ordinary function in the consuming application. The returned tree participates in form layout and theming. The caller supplies the ID and owns the edited value.
+
+```cpp
+#include <xn/ui.hpp>
+xn::ui::Widget labeledGain(xn::ui::Id field, double value) {
+    return xn::ui::row({xn::ui::label(L"Gain"),
+                        xn::ui::numberField(field, value, {0, 100, 1})});
+}
+```
+
+In the form's `onChange`, check the field ID and read `view.number(field)`. Use a separate ID for each mounted instance. This example uses the Windows form backend. The portable basic form accepts one column of labels and buttons. [Public widget factories and readback](../include/xn/ui.hpp)
+
+## Add a native form primitive
+
+1. Define the public factory and value semantics in `include/xn/ui.hpp`. Add a `ui::Type` in `include/xn/theme.hpp` if the new primitive needs its own behavior. Build the description in `src/ui.cpp`. Validate ranges there so callers and backends agree on the initial value.
+2. Trace the closest existing control through mounting, minimum size, arrangement, keyboard focus, notifications and `FormView` readback. On Windows, search for `Type::slider` in `src/ui_win32.cpp` and `src/control_win32.cpp`. Handle theme changes and use logical sizes. If the primitive supports application-initiated writes, document whether these notify observers.
+3. Implement each advertised backend. On Linux and macOS, form validation and measurement are in `src/ui_desktop.cpp`; the native presentations are in `src/desktop_x11.cpp` and `src/desktop_macos.mm`. Update the support table when the widget works through the public entry point.
+4. Add a model check for invalid or boundary inputs and a native interaction check for the new behavior. For a Windows slider the existing pair is `widget_model` and `slider_windows`. Check two instances, focus/keyboard input, DPI and a programmatic update. [Model tests](../tests/widget_model.cpp) · [Native slider test](../tests/slider_win32.cpp)
+
+## Build an optional surface extension
+
+1. Put public C++17 types in `include/xn/extensions/<name>.hpp` and implementation in `extensions/<name>/`. Keep persistent values in the model and transient selection or drag state in the editor. Expose a `surface()` method. Keep the editor at the same address for as long as its callbacks are registered.
+2. Draw in panel-local logical pixels using the supplied `Canvas` and `ui::Palette`. Draw from current model and preview state. Use the same coordinates for hit testing. Tiny or zero viewports can occur during layout.
+3. In `onInput`, return true for handled input to request repaint. For a drag, remember its starting value, update a preview on move, commit once on release, and discard the preview on Escape or `InputKind::cancel`. The application can record the completed edit in its document history. External changes can request a repaint via `workspace.repaint()`. [Drawing and input contract](../include/xn/surface.hpp)
+4. Give the module its own target. For a module called `meter`, the target declaration would be:
+
+```cmake
+add_library(xn_meter STATIC EXCLUDE_FROM_ALL extensions/meter/editor.cpp)
+target_link_libraries(xn_meter PUBLIC xn_surface)
+# In the consuming application:
+target_link_libraries(my_tool PRIVATE xn_workspace xn_meter)
+```
+
+5. To mount an existing extension, use the same path as an application:
+
+```cpp
+#include <xn/dock.hpp>
+#include <xn/extensions/sequencer.hpp>
+
+int main() {
+    xn::sequencer::Sequence sequence(0, 100);
+    sequence.addTrack(L"Track");
+    xn::sequencer::Editor editor(sequence);
+    xn::dock::Workspace workspace(L"Animation");
+    if (!workspace.addPanel({1, L"Timeline", editor.surface()})) return 1;
+    return workspace.run();
+}
+```
+
+Link this example with `xn_workspace` and `xn_sequencer`. The optional target builds when a consumer links it. Surface painting and basic pointer/keyboard input run on Windows, Linux/X11 and macOS. Native surface context menus currently require Windows, so make essential commands accessible through pointer or keyboard input too.
+
+6. Exercise a committed edit and a cancelled edit through the public surface callbacks. Verify the model after each, including callback count. Then mount the same editor in a workspace, float it and redock it. Run the tests on each backend listed in the module's documentation.
+
+```sh
+cmake -S . -B build -DBUILD_TESTING=ON -DXN_BUILD_EXAMPLES=ON
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release -R "widget_model|slider_windows|sequencer|native_viewport" --output-on-failure
+```
+
+On headless Linux prefix the CTest command with `xvfb-run -a`. [Sequencer implementation](../extensions/sequencer/sequencer.cpp) · [Gesture tests](../tests/sequencer.cpp)

@@ -9,17 +9,18 @@ XnWidgets is an AI-first C++17 library for building native desktop tools. A codi
 | Goal | Open |
 | --- | --- |
 | Give a coding agent the project context | [Agent guide](AGENTS.md) — public headers, CMake targets, platform support and tests |
+| Add a widget or author an extension | [Contributor walkthrough](docs/authoring-widgets.md) |
 | Build a Windows tool from an empty directory | [Table walkthrough](docs/build-a-tool.md) — a complete application with an observable result |
 | Build a dockable object inspector | [Step-by-step walkthrough](docs/build-a-dockable-inspector.md) — wire a tree selection to editable properties across windows |
 | Try a native app without building | [Download the demos](https://github.com/hutler/XnWidgets/releases/latest) |
 
 ## What runs where
 
-| Platform | Native UI in 0.16.0 |
+| Platform | Native UI in 0.17.0 |
 | --- | --- |
 | Windows 10/11 | Forms, themes, menus, property grids, trees and virtual tables. Dock panels between top-level windows and monitors, then save and restore the layout. |
-| Linux (X11 or XWayland) | Native windows, a basic form with labels and buttons, and a dockable workspace for native X11 render targets, painted surfaces and multi-select trees. |
-| macOS | Native windows, the same basic form, and a dockable workspace for native NSView render targets, painted surfaces and multi-select trees. |
+| Linux (X11 or XWayland) | Native windows, a basic form with labels and buttons, and a dockable workspace for native X11 render targets, painted surfaces and multi-select trees. Dock layouts survive restarts. |
+| macOS | Native windows, the same basic form, and a dockable workspace for native NSView render targets, painted surfaces and multi-select trees. Dock layouts survive restarts. |
 
 The [two-button counter](examples/basic.cpp) uses the same source on all three platforms. The node editor and sequencer have portable models and input handling. Their dockable demo runs on Windows.
 

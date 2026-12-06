@@ -11,6 +11,12 @@ void require(bool ok, const char* message) {
 }
 
 void check() {
+    WindowFrame absent{"missing",192,4000,2000,{3000,-300,1500,1000},false};
+    auto placed=restoredBounds(absent,"primary",96,640,480);
+    require(placed.x==0 && placed.y==0 && placed.w==640 && placed.h==480,"missing display scales and clamps");
+    absent.normal={40,80,900,400};
+    placed=restoredBounds(absent,"primary",96,800,600);
+    require(placed.x==20 && placed.y==40 && placed.w==450 && placed.h==200,"restore physical pixels at current DPI");
     // Both axes, multiple tabs in one leaf, a non-default active tab and a separate window.
     const std::string header = "XnDock 1 1\nwindow \"screen A\" 144 1920 1080 -14 30 900 600 0\n";
     const std::string tree = "split v 0.71394581234812344\nsplit h 0.25\ntabs 2 3 3 1 2\ntabs 4 1 4\ntabs 5 1 5\n";

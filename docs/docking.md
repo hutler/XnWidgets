@@ -22,6 +22,8 @@ int main() {
 
 To remember a layout, call `workspace.setLayoutFile(path)` before `run()` and keep panel IDs stable across releases. With persistence enabled, closing the first window saves the whole workspace and ends the session. Closing a floating window returns its panels to another host. The next launch restores tab order and selection, split directions and proportions, monitor placement, normal window sizes and maximized state. If a monitor is missing, its windows move onto the primary work area at the current DPI.
 
+On AppKit the monitor key identifies a display and positions use its visible frame and backing scale. On X11 the host uses RandR 1.5 monitor names when available, the window manager’s work area, and the Xft DPI setting. A build or server without RandR uses the X screen bounds. The window manager controls final placement and maximization. Native Wayland sessions use XWayland. [Native restart test](../tests/desktop_layout_restart.cpp)
+
 The path belongs to the application. Notes uses `%LOCALAPPDATA%\XnWidgets\Notes\layout.xndock`. The workspace creates the parent directory and replaces the file atomically on save. A failed save makes `run()` return a nonzero result. A missing, invalid or entirely obsolete layout opens the initial windows passed to `run()`. Removed panels are pruned and new panels join the first tab group of the main host.
 
 In Notes, choose **Вид → Сведения** in either window to hide or show the details panel. Try hiding it after docking it on the right and moving the divider. Close the main window, launch Notes again and toggle **Сведения** to restore the previous split. Floating panels also remember their window position. **Вид → Сбросить раскладку** restores the two original windows and keeps the current session’s edits.
@@ -35,7 +37,7 @@ cmake -S examples/notes -B build-notes
 cmake --build build-notes --config Release
 ```
 
-Its [CMake file](../examples/notes/CMakeLists.txt) consumes XnWidgets with `add_subdirectory` and links only `xn_workspace`. The workspace API uses portable C++ types. The native workspace backend in this release is available on Windows.
+Its [CMake file](../examples/notes/CMakeLists.txt) consumes XnWidgets with `add_subdirectory` and links only `xn_workspace`. The workspace API uses portable C++ types. The Notes example uses Windows docked forms. Linux/X11 and macOS support the same layout-file API with native and painted panels.
 
 ## Drag and drop in the demo
 
