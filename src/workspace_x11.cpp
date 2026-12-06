@@ -1,5 +1,6 @@
 #include "workspace_desktop_host.hpp"
 #include "workspace_layout_x11.hpp"
+#include "x11_connection.hpp"
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
 #include <X11/Xft/Xft.h>
@@ -300,7 +301,7 @@ public:
 };
 }
 std::unique_ptr<DesktopHost> openDesktopHost() {
-    Display* display=XOpenDisplay(nullptr);
+    Display* display=desktop::openX11Connection();
     if (!display) return {};
     return std::make_unique<X11Host>(display);
 }

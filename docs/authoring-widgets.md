@@ -32,7 +32,7 @@ In the form's `onChange`, check the field ID and read `view.number(field)`. Use 
 1. Put public C++17 types in `include/xn/extensions/<name>.hpp` and implementation in `extensions/<name>/`. Keep persistent values in the model and transient selection or drag state in the editor. Expose a `surface()` method. Keep the editor at the same address for as long as its callbacks are registered.
 2. Draw in panel-local logical pixels using the supplied `Canvas` and `ui::Palette`. Draw from current model and preview state. Use the same coordinates for hit testing. Tiny or zero viewports can occur during layout.
 3. In `onInput`, return true for handled input to request repaint. For a drag, remember its starting value, update a preview on move, commit once on release, and discard the preview on Escape or `InputKind::cancel`. The application can record the completed edit in its document history. External changes can request a repaint via `workspace.repaint()`. [Drawing and input contract](../include/xn/surface.hpp)
-4. Give the module its own target. For a module called `meter`, the target declaration would be:
+4. Give the module its own target. This CMake declaration builds an example module named `meter`.
 
 ```cmake
 add_library(xn_meter STATIC EXCLUDE_FROM_ALL extensions/meter/editor.cpp)
@@ -41,7 +41,7 @@ target_link_libraries(xn_meter PUBLIC xn_surface)
 target_link_libraries(my_tool PRIVATE xn_workspace xn_meter)
 ```
 
-5. To mount an existing extension, use the same path as an application:
+5. Mount an existing extension through the public workspace API. This application opens a timeline with one track.
 
 ```cpp
 #include <xn/dock.hpp>

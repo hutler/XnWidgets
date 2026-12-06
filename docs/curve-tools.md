@@ -10,6 +10,8 @@
 
 During a drag, Escape cancels. Release commits one edit. Ctrl+Z and Ctrl+Y undo and redo in the demo. On macOS the same commands also accept Command.
 
+To try layout persistence, drag a divider, float the Gradient panel, move its window and close the main window. Reopen Curve Studio to restore that arrangement. The demo saves `XnWidgets/CurveStudio/layout.xndock` under Local AppData on Windows, Application Support on macOS, or `$XDG_STATE_HOME` (default `~/.local/state`) on Linux. Curve and color values are session data.
+
 ```cpp
 #include <xn/dock.hpp>
 #include <xn/extensions/curves.hpp>

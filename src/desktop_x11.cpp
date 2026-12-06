@@ -1,4 +1,5 @@
 #include "desktop_host.hpp"
+#include "x11_connection.hpp"
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
 #include <X11/Xft/Xft.h>
@@ -155,7 +156,7 @@ private:
 }
 
 int open(const std::string& title, int width, int height, const std::function<void(Window&)>& opened) {
-    std::unique_ptr<Display, decltype(&XCloseDisplay)> connection(XOpenDisplay(nullptr), XCloseDisplay);
+    std::unique_ptr<Display, decltype(&XCloseDisplay)> connection(openX11Connection(), XCloseDisplay);
     Display* d = connection.get();
     if (!d) return 1;
     const int screen = DefaultScreen(d);
