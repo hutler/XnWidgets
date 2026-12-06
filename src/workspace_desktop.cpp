@@ -24,6 +24,12 @@ struct Session {
     WorkspaceCallbacks callbacks;
     WorkspaceCommands commands;
     PanelId drag = 0;
+    struct DividerDrag {
+        int host, offset;
+        PanelId left, right;
+        double original;
+    };
+    std::optional<DividerDrag> divider;
     Point down{};
     int owner(PanelId id) {
         for (auto& [host,node] : hosts) if (node.findPanel(id)) return host;
@@ -106,7 +112,20 @@ struct Session {
     }
     void press(int host, Point local) {
         drag = 0;
-        for (const auto& a : layout(hosts.at(host),platform->bounds(host))) {
+        divider.reset();
+        std::vector<DockDivider> bars;
+        auto areas=layout(hosts.at(host),platform->bounds(host),nullptr,&bars);
+        for (const auto& bar:bars) {
+            if (!bar.bounds.contains(local)) continue;
+            const bool horizontal=bar.branch->axis==Axis::horizontal;
+            const int pos=horizontal ? local.x-bar.bounds.x : local.y-bar.bounds.y;
+            const int offset=pos-bar.range.first(bar.branch->ratio);
+            if (offset<0 || offset>=bar.range.handle) continue;
+            auto firstId=[](Node* n){while (n->first) n=n->first.get(); return n->tabs.front();};
+            divider=DividerDrag{host,offset,firstId(bar.branch->first.get()),firstId(bar.branch->second.get()),bar.branch->ratio};
+            return;
+        }
+        for (const auto& a : areas) {
             if (!a.bounds.contains(local) || local.y >= a.bounds.y+28 || !a.group->visibleTabs()) continue;
             const int w = std::min(140,a.bounds.w/static_cast<int>(a.group->visibleTabs()));
             int x = a.bounds.x;
@@ -119,7 +138,24 @@ struct Session {
             }
         }
     }
+    void moveDivider(int host, Point local, bool cancel=false) {
+        if (!divider || divider->host!=host || !hosts.count(host)) return;
+        std::vector<DockDivider> bars;
+        layout(hosts.at(host),platform->bounds(host),nullptr,&bars);
+        for (const auto& bar:bars) {
+            if (!bar.branch->first->findPanel(divider->left) || !bar.branch->second->findPanel(divider->right)) continue;
+            const int pos=bar.branch->axis==Axis::horizontal ? local.x-bar.bounds.x : local.y-bar.bounds.y;
+            bar.branch->ratio=cancel ? divider->original : bar.range.moved(pos-divider->offset,bar.branch->ratio);
+            arrange(host);
+            break;
+        }
+    }
     void release(Point screen) {
+        if (divider) {
+            const int host=divider->host;
+            if (hosts.count(host)) moveDivider(host,platform->fromScreen(host,screen));
+            divider.reset(); return;
+        }
         const auto panel = std::exchange(drag,0);
         if (!panel) return;
         const auto source = owner(panel);
@@ -242,6 +278,7 @@ int Workspace::run(std::vector<std::vector<PanelId>> windows,const WorkspaceEven
     }
     if (ids.size()!=s.order.size() || !(s.platform=detail::openDesktopHost())) return 1;
     s.nextHost=1; s.quit=false; s.running=true; s.initial=windows;
+    s.divider.reset(); s.drag=0;
     s.callbacks.events=&events;
     bool ok=true;
     auto saved = s.layoutFile.empty() ? std::vector<detail::WindowLayout>{} : detail::loadLayout(s.layoutFile, s.order);
@@ -271,8 +308,12 @@ int Workspace::run(std::vector<std::vector<PanelId>> windows,const WorkspaceEven
         s.platform->events.close=[&](int h){ s.close(h); };
         s.platform->events.resized=[&](int h){ s.arrange(h); };
         s.platform->events.press=[&](int h,Point p){ s.press(h,p); };
+        s.platform->events.motion=[&](int h,Point p){ s.moveDivider(h,p); };
         s.platform->events.release=[&](Point p){ s.release(p); };
-        s.platform->events.cancel=[&]{ s.drag=0; };
+        s.platform->events.cancel=[&]{
+            if (s.divider) s.moveDivider(s.divider->host,{},true);
+            s.divider.reset(); s.drag=0;
+        };
         if (!s.commands.empty()) s.platform->events.command=[&](ui::Shortcut key){ return !s.quit && s.commands.invoke(s.commands.find(key)); };
         s.platform->events.quit=[&]{ requestClose(); };
         s.refresh();

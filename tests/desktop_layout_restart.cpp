@@ -22,6 +22,18 @@ Frame frame(NativeHandle h) {
 void move(NativeHandle h, Frame r) {
     [host(h) setFrame:NSMakeRect(r.x,r.y,r.w,r.h) display:YES];
 }
+void dragDivider(NativeHandle left,NativeHandle right) {
+    auto* a=(__bridge NSView*)left.view; auto* b=(__bridge NSView*)right.view; auto* root=a.superview;
+    const auto gap=NSMinX(b.frame)-NSMaxX(a.frame);
+    auto mouse=[&](NSEventType type,CGFloat x) {
+        return [NSEvent mouseEventWithType:type location:[root convertPoint:NSMakePoint(x,46) toView:nil]
+            modifierFlags:0 timestamp:0 windowNumber:root.window.windowNumber context:nil eventNumber:1 clickCount:1 pressure:1];
+    };
+    const CGFloat start=NSMaxX(a.frame)+gap/2, end=(NSWidth(root.bounds)-gap)/3+gap/2;
+    [root mouseDown:mouse(NSEventTypeLeftMouseDown,start)];
+    [root mouseDragged:mouse(NSEventTypeLeftMouseDragged,end)];
+    [root mouseUp:mouse(NSEventTypeLeftMouseUp,end)];
+}
 bool canZoom(NativeHandle) {return true;}
 bool isZoomed(NativeHandle h) {return host(h).zoomed;}
 void zoom(NativeHandle h,bool want) {if (isZoomed(h)!=want) [host(h) zoom:nil];}
@@ -44,6 +56,23 @@ Frame frame(NativeHandle h) {
 void move(NativeHandle h, Frame r) {
     auto* d=static_cast<Display*>(h.display);
     XMoveResizeWindow(d,host(h),r.x,r.y,r.w,r.h); XSync(d,False);
+}
+void dragDivider(NativeHandle left,NativeHandle right) {
+    auto* d=static_cast<Display*>(left.display);
+    const auto window=host(left);
+    XWindowAttributes a{},b{};
+    XGetWindowAttributes(d,left.xid,&a); XGetWindowAttributes(d,right.xid,&b);
+    const int gap=b.x-a.x-a.width, start=a.x+a.width+gap/2, end=(a.width+b.width)/3+gap/2;
+    auto mouse=[&](int type,long mask,int x) {
+        XEvent e{}; auto& event=e.xbutton;
+        event.type=type; event.display=d; event.window=window; event.root=a.root; event.x=x; event.y=46;
+        ::Window ignored;
+        XTranslateCoordinates(d,window,a.root,x,46,&event.x_root,&event.y_root,&ignored);
+        event.button=Button1; event.same_screen=True;
+        XSendEvent(d,window,False,mask,&e);
+    };
+    mouse(ButtonPress,ButtonPressMask,start); mouse(MotionNotify,Button1MotionMask,end);
+    mouse(ButtonRelease,ButtonReleaseMask,end); XFlush(d);
 }
 std::vector<unsigned long> property(Display* d,::Window w,const char* name,Atom type) {
     Atom actual{};int format=0;unsigned long count=0,left=0;unsigned char* raw=nullptr;
@@ -125,6 +154,7 @@ int check(const std::string& phase,const std::filesystem::path& path) {
             expect(w.setPanelVisible(3,false) && w.setPanelVisible(3,true),"activate tab 3");
         }
         if (ticks==8 && phase=="create") {
+            dragDivider(panels[3].handle,panels[2].handle);
             move(panels[4].handle,{120,160,452,308}); move(panels[5].handle,{175,195,367,290});
         }
         if (ticks==15 && phase=="create") {

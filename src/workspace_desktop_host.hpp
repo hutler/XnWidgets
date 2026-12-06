@@ -13,7 +13,7 @@ namespace xn::dock::detail {
 struct DesktopTab { Rect bounds; PanelId panel; std::wstring title; bool active; };
 struct DesktopEvents {
     std::function<void(int)> close, resized;
-    std::function<void(int,Point)> press;
+    std::function<void(int,Point)> press, motion;
     std::function<void(Point)> release; // Screen coordinates on the same connection.
     std::function<void()> cancel;
     std::function<bool(ui::Shortcut)> command;

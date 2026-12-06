@@ -181,6 +181,8 @@ class X11Host final : public DesktopHost {
         else if (e.type==Expose && !e.xexpose.count) paint(it->second);
         else if (e.type==ButtonPress && e.xbutton.button==Button1 && events.press)
             events.press(id,{e.xbutton.x,e.xbutton.y});
+        else if (e.type==MotionNotify && events.motion)
+            events.motion(id,{e.xmotion.x,e.xmotion.y});
         else if (e.type==ButtonRelease && e.xbutton.button==Button1 && events.release)
             events.release({e.xbutton.x_root,e.xbutton.y_root});
         else if (e.type==KeyPress && XLookupKeysym(&e.xkey,0)==XK_Escape && events.cancel) events.cancel();
@@ -207,7 +209,7 @@ public:
         XChangeProperty(display_,w,XInternAtom(display_,"_NET_WM_NAME",False),XInternAtom(display_,"UTF8_STRING",False),
                         8,PropModeReplace,reinterpret_cast<const unsigned char*>(label.data()),label.size());
         XSetWMProtocols(display_,w,&close_,1);
-        XSelectInput(display_,w,StructureNotifyMask|ExposureMask|ButtonPressMask|ButtonReleaseMask|KeyPressMask);
+        XSelectInput(display_,w,StructureNotifyMask|ExposureMask|ButtonPressMask|ButtonReleaseMask|Button1MotionMask|KeyPressMask);
         auto& host=hosts_.emplace(id,Host{w,{}}).first->second;
         placement_.rememberNormal(w,host.frame);
         return true;

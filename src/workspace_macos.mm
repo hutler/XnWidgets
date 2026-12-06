@@ -115,6 +115,10 @@ public:
     auto p=[self convertPoint:e.locationInWindow fromView:nil];
     if (events && events->press) events->press(host,{int(p.x),int(p.y)});
 }
+- (void)mouseDragged:(NSEvent*)e {
+    auto p=[self convertPoint:e.locationInWindow fromView:nil];
+    if (events && events->motion) events->motion(host,{int(p.x),int(p.y)});
+}
 - (void)mouseUp:(NSEvent*)e {
     auto p=[self.window convertPointToScreen:e.locationInWindow];
     if (events && events->release) events->release({int(p.x),int(p.y)});
