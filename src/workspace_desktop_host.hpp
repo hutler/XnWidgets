@@ -2,6 +2,7 @@
 
 #include "dock.hpp"
 #include "xn/native_panel.hpp"
+#include "xn/surface.hpp"
 #include <chrono>
 #include <functional>
 #include <string>
@@ -26,7 +27,7 @@ public:
     virtual Point fromScreen(int id, Point point) const = 0;
     virtual int hostAt(Point screen) const = 0;
     virtual void tabs(int id, const std::vector<DesktopTab>& tabs) = 0;
-    virtual bool createChild(PanelId panel, int host) = 0;
+    virtual bool createChild(PanelId panel, int host, Surface* surface, ui::Palette palette) = 0;
     virtual void place(PanelId panel, int host, Rect bounds, bool show) = 0;
     virtual NativeViewport state(PanelId panel) const = 0;
     virtual void destroyChild(PanelId panel) = 0;

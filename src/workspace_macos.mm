@@ -7,11 +7,80 @@
 namespace {
 using namespace xn;
 using namespace xn::dock::detail;
+using namespace xn::dock;
 NSString* nsText(const std::wstring& text) {
     return [[NSString alloc] initWithBytes:text.data() length:text.size()*sizeof(wchar_t)
                                   encoding:NSUTF32LittleEndianStringEncoding] ?: @"";
 }
+NSColor* surfaceColor(ui::Color c) {
+    return [NSColor colorWithSRGBRed:(c>>16&255)/255. green:(c>>8&255)/255. blue:(c&255)/255. alpha:1];
 }
+class CocoaCanvas final : public Canvas {
+public:
+    void fill(int x,int y,int w,int h,ui::Color c) override {
+        [surfaceColor(c) setFill]; NSRectFill(NSMakeRect(x,y,w,h));
+    }
+    void text(int x,int y,int w,int h,std::wstring_view value,ui::Color c) override {
+        [nsText(std::wstring(value)) drawInRect:NSMakeRect(x,y+std::max(0,(h-17)/2),w,h)
+            withAttributes:@{NSForegroundColorAttributeName:surfaceColor(c),NSFontAttributeName:[NSFont systemFontOfSize:13]}];
+    }
+    void line(int x,int y,int xx,int yy,ui::Color c) override {
+        [surfaceColor(c) setStroke]; [NSBezierPath strokeLineFromPoint:NSMakePoint(x,y) toPoint:NSMakePoint(xx,yy)];
+    }
+};
+}
+@interface XNWorkspaceSurface : NSView {
+@public Surface* surface; ui::Palette palette;
+}
+@end
+@implementation XNWorkspaceSurface
+- (BOOL)isFlipped { return YES; }
+- (BOOL)acceptsFirstResponder { return YES; }
+- (void)drawRect:(NSRect)dirty {
+    [surfaceColor(palette.surface) setFill]; NSRectFill(dirty);
+    CocoaCanvas canvas; surface->paint(canvas,int(self.bounds.size.width),int(self.bounds.size.height),palette);
+}
+- (void)sendInput:(InputKind)kind event:(NSEvent*)e button:(MouseButton)button {
+    auto p=[self convertPoint:e.locationInWindow fromView:nil];
+    SurfaceInput input{kind,int(p.x),int(p.y),int(self.bounds.size.width),int(self.bounds.size.height),button};
+    input.ctrl=(e.modifierFlags&(NSEventModifierFlagControl|NSEventModifierFlagCommand))!=0;
+    input.shift=(e.modifierFlags&NSEventModifierFlagShift)!=0;
+    if (kind==InputKind::wheel) input.wheel=e.hasPreciseScrollingDeltas ? e.scrollingDeltaY/12. : e.scrollingDeltaY;
+    if (kind==InputKind::key && e.charactersIgnoringModifiers.length) {
+        auto ch=[e.charactersIgnoringModifiers.uppercaseString characterAtIndex:0];
+        if (ch>='A' && ch<='Z') input.key=static_cast<Key>(ch);
+        else switch(ch) {
+            case 27: input.key=Key::escape; break; case NSDeleteFunctionKey: input.key=Key::erase; break;
+            case NSLeftArrowFunctionKey: input.key=Key::left; break; case NSRightArrowFunctionKey: input.key=Key::right; break;
+            case NSUpArrowFunctionKey: input.key=Key::up; break; case NSDownArrowFunctionKey: input.key=Key::down; break;
+            case NSHomeFunctionKey: input.key=Key::home; break; case NSEndFunctionKey: input.key=Key::end; break;
+            case 13: input.key=Key::enter; break; case NSInsertFunctionKey: input.key=Key::insert; break;
+            case 127: input.key=Key::backspace; break; case 32: input.key=Key::space; break; case 9: input.key=Key::tab; break;
+        }
+    }
+    if (kind==InputKind::down && e.clickCount==2) input.kind=InputKind::doubleClick;
+    if (kind==InputKind::down) [self.window makeFirstResponder:self];
+    bool handled=surface->onInput && surface->onInput(input);
+    if (!handled && kind==InputKind::down && button==MouseButton::primary && surface->onPress) {
+        surface->onPress(input.x,input.y,input.width,input.height); handled=true;
+    }
+    if (handled) self.needsDisplay=YES;
+}
+- (BOOL)resignFirstResponder {
+    if (surface && surface->onInput && surface->onInput({InputKind::cancel})) self.needsDisplay=YES;
+    return [super resignFirstResponder];
+}
+- (void)mouseDown:(NSEvent*)e { [self sendInput:InputKind::down event:e button:MouseButton::primary]; }
+- (void)mouseUp:(NSEvent*)e { [self sendInput:InputKind::up event:e button:MouseButton::primary]; }
+- (void)mouseDragged:(NSEvent*)e { [self sendInput:InputKind::move event:e button:MouseButton::primary]; }
+- (void)rightMouseDown:(NSEvent*)e { [self sendInput:InputKind::down event:e button:MouseButton::secondary]; }
+- (void)rightMouseUp:(NSEvent*)e { [self sendInput:InputKind::up event:e button:MouseButton::secondary]; }
+- (void)otherMouseDown:(NSEvent*)e { [self sendInput:InputKind::down event:e button:MouseButton::middle]; }
+- (void)otherMouseDragged:(NSEvent*)e { [self sendInput:InputKind::move event:e button:MouseButton::middle]; }
+- (void)otherMouseUp:(NSEvent*)e { [self sendInput:InputKind::up event:e button:MouseButton::middle]; }
+- (void)keyDown:(NSEvent*)e { [self sendInput:InputKind::key event:e button:MouseButton::none]; }
+- (void)scrollWheel:(NSEvent*)e { [self sendInput:InputKind::wheel event:e button:MouseButton::none]; }
+@end
 @interface XNWorkspaceView : NSView <NSWindowDelegate> {
 @public
     DesktopEvents* events;
@@ -90,8 +159,12 @@ public:
     void tabs(int id,const std::vector<DesktopTab>& tabs) override {
         auto* view=root(id); view->headers=tabs; view.needsDisplay=YES;
     }
-    bool createChild(PanelId panel,int host) override {
-        auto* view=[[NSView alloc] initWithFrame:NSZeroRect];
+    bool createChild(PanelId panel,int host,Surface* surface,ui::Palette palette) override {
+        NSView* view;
+        if (surface) {
+            auto* drawn=[[XNWorkspaceSurface alloc] initWithFrame:NSZeroRect];
+            drawn->surface=surface; drawn->palette=palette; view=drawn;
+        } else view=[[NSView alloc] initWithFrame:NSZeroRect];
         if (!view) return false;
         view.hidden=YES;
         [root(host) addSubview:view]; children_[panel]=view; return true;
@@ -101,6 +174,7 @@ public:
         if (view.superview!=parent) { [view removeFromSuperview]; [parent addSubview:view]; }
         if (show) view.frame=NSMakeRect(r.x,r.y,r.w,r.h);
         view.hidden=!show || r.w<=0 || r.h<=0;
+        if ([view isKindOfClass:XNWorkspaceSurface.class]) view.needsDisplay=YES;
     }
     NativeViewport state(PanelId panel) const override {
         auto* view=children_.at(panel);

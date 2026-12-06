@@ -33,6 +33,7 @@ The [platform readiness assessment](docs/platform-readiness.md) describes the te
 | Dockable panels, floating windows and saved layouts | `xn_workspace` | [Standalone Notes application](examples/notes/CMakeLists.txt) and [docking guide](docs/docking.md) |
 | Typed, validated inspector fields | `xn_properties` | [Dockable inspector](examples/object-inspector/main.cpp) |
 | Native render targets and a UI-thread frame pump | `xn_workspace` | [Windows, X11 and AppKit viewport guide](docs/native-viewport.md) |
+| Multi-select object tree and application-controlled drag/drop | `xn_keyed_tree` | [Cross-platform keyed tree](docs/keyed-tree.md) |
 | Document undo and redo | `xn_history` | [Inspector walkthrough](docs/build-a-dockable-inspector.md) and [editor gestures](examples/tools.cpp) |
 | A custom-drawn panel | `xn_surface` for drawing and input, `xn_workspace` to host it | [Scene panel](examples/workspace.cpp) |
 | A node graph or a timeline | `xn_nodes` or `xn_sequencer` | [Two-panel demo](examples/tools.cpp) and [extension API](docs/editor-extensions.md) |

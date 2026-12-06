@@ -1,4 +1,5 @@
 #include "xn/dock.hpp"
+#include "xn/keyed_tree.hpp"
 #include <cstdio>
 #include <cmath>
 #ifdef _WIN32
@@ -38,6 +39,69 @@ bool matchesClient(const NativeViewport& s) {
            a.width==s.width && a.height==s.height;
 #endif
 }
+bool dragInTree(const NativeViewport& view) {
+#ifdef _WIN32
+    auto child=static_cast<HWND>(view.handle.view), host=GetParent(child);
+    RECT r{}; GetWindowRect(child,&r); MapWindowPoints(nullptr,host,reinterpret_cast<POINT*>(&r),2);
+    int x=r.right+int(50*view.scale), first=r.top+int(10*view.scale), last=r.top+int(56*view.scale);
+    SendMessageW(host,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(x,first));
+    SendMessageW(host,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(x,last));
+    SendMessageW(host,WM_LBUTTONUP,0,MAKELPARAM(x,last));
+    return true;
+#elif defined(__APPLE__)
+    NSView* child=(__bridge NSView*)view.handle.view;
+    for (NSView* tree in child.superview.subviews) if ([tree isKindOfClass:NSClassFromString(@"XNWorkspaceSurface")]) {
+        auto event=[&](NSEventType type,int y) {
+            return [NSEvent mouseEventWithType:type location:[tree convertPoint:NSMakePoint(50,y) toView:nil]
+                modifierFlags:0 timestamp:0 windowNumber:tree.window.windowNumber context:nil eventNumber:1 clickCount:1 pressure:1];
+        };
+        [tree mouseDown:event(NSEventTypeLeftMouseDown,10)];
+        [tree mouseDragged:event(NSEventTypeLeftMouseDragged,56)];
+        [tree mouseUp:event(NSEventTypeLeftMouseUp,56)];
+        return true;
+    }
+    return false;
+#else
+    auto* d=static_cast<Display*>(view.handle.display);
+    ::Window root{},p{},*kids=nullptr,tree=0;
+    unsigned n=0;
+    XQueryTree(d,parent(view.handle),&root,&p,&kids,&n);
+    for (unsigned i=0;i<n;++i) if (kids[i]!=view.handle.xid) tree=kids[i];
+    if (kids) XFree(kids);
+    if (!tree) return false;
+    auto mouse=[&](int type,long mask,int y) {
+        XEvent e{};
+        e.xbutton.type=type; e.xbutton.display=d; e.xbutton.window=tree;
+        e.xbutton.root=root; e.xbutton.x=int(50*view.scale); e.xbutton.y=int(y*view.scale);
+        e.xbutton.button=Button1; e.xbutton.same_screen=True;
+        XSendEvent(d,tree,False,mask,&e);
+    };
+    mouse(ButtonPress,ButtonPressMask,10); mouse(MotionNotify,PointerMotionMask,56); mouse(ButtonRelease,ButtonReleaseMask,56);
+    XFlush(d); return true;
+#endif
+}
+bool checkTree() {
+    xn::ui::KeyedTree tree;
+    const xn::ui::KeyedTree::Keys group{"brush-a","brush-b"};
+    Workspace w(L"Keyed tree input");
+    NativeViewport state;
+    NativePanel probe;
+    probe.onCreate=probe.onChange=[&](const NativeViewport& s){ state=s; };
+    if (!tree.setItems({{"brush-a","",L"Brush"},{"brush-b","",L"Brush"},{"room","",L"Room"}}) ||
+        !tree.select(group) || !w.addPanel({1,L"Viewport",probe}) || !w.addPanel({2,L"Tree",tree.surface()})) return false;
+    int checks=0, drops=0, ticks=0;
+    tree.allowDrop=[&](const auto& keys,const auto& target){++checks;return keys==group && target=="room";};
+    tree.onDrop=[&](const auto&,const auto&){++drops;};
+    bool ok=true;
+    WorkspaceEvents events;
+    events.frameIntervalMs=10;
+    events.onOpened=[&]{ok=w.dockPanel(2,1,Placement::right);};
+    events.onTick=[&]{
+        if (++ticks==2) ok=ok && dragInTree(state);
+        if (drops || !ok || ticks>50) w.requestClose();
+    };
+    return w.run({{1,2}},events)==0 && ok && checks==1 && drops==1 && tree.selected()==group;
+}
 bool check() {
     Workspace w(L"Native viewport contract");
     NativeViewport state;
@@ -71,10 +135,12 @@ bool check() {
 }
 int main() {
 #ifdef _WIN32
-    return win32test::onDesktop([](std::wstring&){ win32test::require(check(),"native viewport contract"); });
+    return win32test::onDesktop([](std::wstring&){
+        win32test::require(check(),"native viewport contract"); win32test::require(checkTree(),"keyed tree native drag");
+    });
 #elif defined(__APPLE__)
-    @autoreleasepool { return check() ? 0 : 1; }
+    @autoreleasepool { return check() && checkTree() ? 0 : 1; }
 #else
-    return check() ? 0 : 1;
+    return check() && checkTree() ? 0 : 1;
 #endif
 }

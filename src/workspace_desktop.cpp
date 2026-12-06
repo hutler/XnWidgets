@@ -9,6 +9,7 @@
 namespace xn::dock::detail {
 struct Session {
     std::wstring title;
+    std::function<ui::Theme()> theme;
     std::map<PanelId,Panel> panels;
     std::vector<PanelId> order;
     std::map<PanelId,NativeRuntime> children;
@@ -59,7 +60,7 @@ struct Session {
             arrange(id);
             platform->showHost(id,id == 1 || root.hasVisiblePanels());
         }
-        for (auto& [id,child] : children) child.update(platform->state(id));
+        for (auto& [id,child] : children) if (child.callbacks) child.update(platform->state(id));
     }
     bool transfer(PanelId panel,int source,int dest,Node& target,Placement placement) {
         auto& root = hosts.at(source);
@@ -143,13 +144,15 @@ struct Session {
 }
 
 namespace xn::dock {
-Workspace::Workspace(std::wstring title,std::function<ui::Theme()>) : session_(std::make_unique<detail::Session>()) {
+Workspace::Workspace(std::wstring title,std::function<ui::Theme()> theme) : session_(std::make_unique<detail::Session>()) {
     session_->title=std::move(title);
+    session_->theme=std::move(theme);
 }
 Workspace::~Workspace() = default;
 bool Workspace::addPanel(Panel panel) {
     auto& s=*session_;
-    if (s.running || panel.id<=0 || panel.title.empty() || !std::holds_alternative<NativePanel>(panel.content)) return false;
+    if (s.running || panel.id<=0 || panel.title.empty() || std::holds_alternative<ui::Form>(panel.content)) return false;
+    if (auto* surface=std::get_if<Surface>(&panel.content);surface && !surface->paint) return false;
     const auto id=panel.id;
     if (!s.panels.emplace(id,std::move(panel)).second) return false;
     s.order.push_back(id);
@@ -221,8 +224,12 @@ int Workspace::run(std::vector<std::vector<PanelId>> windows,const WorkspaceEven
         if (!host) {ok=false;break;}
         auto& root=s.hosts.at(host); root.tabs=tabs; root.active=tabs.front();
         for (auto id:tabs) {
-            if (!s.platform->createChild(id,host)) {ok=false;break;}
-            s.children[id].create(std::get<NativePanel>(s.panels.at(id).content),s.platform->state(id));
+            auto& content=s.panels.at(id).content;
+            auto theme=s.theme ? s.theme() : ui::Theme{};
+            if (!s.platform->createChild(id,host,std::get_if<Surface>(&content),
+                    theme.mode==ui::ThemeMode::dark ? theme.dark : theme.light)) {ok=false;break;}
+            auto& child=s.children[id];
+            if (auto* native=std::get_if<NativePanel>(&content)) child.create(*native,s.platform->state(id));
         }
         if (!ok) break;
     }
@@ -240,7 +247,7 @@ int Workspace::run(std::vector<std::vector<PanelId>> windows,const WorkspaceEven
             if (events.onTick) events.onTick();
             for (auto& [id,child]:s.children) {
                 if (s.quit) break;
-                child.update(s.platform->state(id)); child.frame();
+                if (child.callbacks) {child.update(s.platform->state(id)); child.frame();}
             }
             if (!s.quit) s.platform->dispatchUntil(deadline);
         }

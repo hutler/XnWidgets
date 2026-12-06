@@ -14,9 +14,50 @@
 namespace xn::dock::detail {
 namespace {
 std::string utf8(const std::wstring& text) { return std::wstring_convert<std::codecvt_utf8<wchar_t>>{}.to_bytes(text); }
+class XCanvas final : public Canvas {
+    Display* d_; Drawable target_; GC gc_; XftDraw* draw_; XftFont* font_; double scale_;
+    std::map<ui::Color,XftColor> colors_;
+    int px(int value) const { return int(std::lround(value*scale_)); }
+    XftColor& color(ui::Color value) {
+        auto [it,added]=colors_.try_emplace(value);
+        if (added) {
+            XRenderColor c{static_cast<unsigned short>((value>>16&255)*257),
+                           static_cast<unsigned short>((value>>8&255)*257),static_cast<unsigned short>((value&255)*257),65535};
+            XftColorAllocValue(d_,DefaultVisual(d_,DefaultScreen(d_)),DefaultColormap(d_,DefaultScreen(d_)),&c,&it->second);
+        }
+        return it->second;
+    }
+public:
+    XCanvas(Display* d,Drawable target,GC gc,XftFont* font,double scale) :
+        d_(d),target_(target),gc_(gc),draw_(XftDrawCreate(d,target,DefaultVisual(d,DefaultScreen(d)),DefaultColormap(d,DefaultScreen(d)))),
+        font_(font),scale_(scale) {}
+    ~XCanvas() {
+        if (draw_) XftDrawDestroy(draw_);
+        for (auto& entry:colors_) XftColorFree(d_,DefaultVisual(d_,DefaultScreen(d_)),DefaultColormap(d_,DefaultScreen(d_)),&entry.second);
+    }
+    void fill(int x,int y,int w,int h,ui::Color c) override {
+        if (w<=0 || h<=0) return;
+        XSetForeground(d_,gc_,color(c).pixel);
+        XFillRectangle(d_,target_,gc_,px(x),px(y),px(x+w)-px(x),px(y+h)-px(y));
+    }
+    void text(int x,int y,int w,int h,std::wstring_view value,ui::Color c) override {
+        if (!draw_ || !font_ || w<=0 || h<=0) return;
+        auto label=utf8(std::wstring(value));
+        XRectangle clip{short(px(x)),short(px(y)),static_cast<unsigned short>(px(w)),static_cast<unsigned short>(px(h))};
+        XftDrawSetClipRectangles(draw_,0,0,&clip,1);
+        XftDrawStringUtf8(draw_,&color(c),font_,px(x),px(y)+(px(h)-font_->height)/2+font_->ascent,
+                          reinterpret_cast<const FcChar8*>(label.data()),label.size());
+    }
+    void line(int x,int y,int endX,int endY,ui::Color c) override {
+        XSetForeground(d_,gc_,color(c).pixel); XDrawLine(d_,target_,gc_,px(x),px(y),px(endX),px(endY));
+    }
+};
 class X11Host final : public DesktopHost {
     struct Host { ::Window window; std::vector<DesktopTab> tabs; bool shown=false; };
-    struct Child { ::Window window; int host; };
+    struct Child {
+        ::Window window; int host; Surface* surface; ui::Palette palette; Time down=0; int downX=0,downY=0;
+        MouseButton lastButton=MouseButton::none;
+    };
     Display* display_;
     int screen_;
     Atom close_, protocol_;
@@ -25,6 +66,64 @@ class X11Host final : public DesktopHost {
     std::map<int,Host> hosts_;
     std::map<PanelId,Child> children_;
     double scale_=1;
+    void paintChild(Child& child) {
+        XWindowAttributes a{};
+        if (!child.surface || !XGetWindowAttributes(display_,child.window,&a) || a.map_state!=IsViewable) return;
+        auto buffer=XCreatePixmap(display_,child.window,a.width,a.height,a.depth);
+        XCanvas canvas(display_,buffer,gc_,font_,scale_);
+        canvas.fill(0,0,int(std::ceil(a.width/scale_)),int(std::ceil(a.height/scale_)),child.palette.surface);
+        child.surface->paint(canvas,int(a.width/scale_),int(a.height/scale_),child.palette);
+        XCopyArea(display_,buffer,child.window,gc_,0,0,a.width,a.height,0,0); XFreePixmap(display_,buffer);
+    }
+    void childEvent(Child& child,XEvent& e) {
+        if (e.type==Expose) {if (!e.xexpose.count) paintChild(child); return;}
+        SurfaceInput input{InputKind::cancel};
+        XWindowAttributes a{}; XGetWindowAttributes(display_,child.window,&a);
+        input.width=int(a.width/scale_); input.height=int(a.height/scale_);
+        unsigned flags=0;
+        if (e.type==ButtonPress || e.type==ButtonRelease) {
+            const auto& b=e.xbutton;
+            flags=b.state; input.x=int(b.x/scale_); input.y=int(b.y/scale_);
+            if (b.button==Button4 || b.button==Button5) {
+                if (e.type==ButtonRelease) return;
+                input.kind=InputKind::wheel; input.wheel=b.button==Button4 ? 1 : -1;
+            } else {
+                input.button=b.button==Button1 ? MouseButton::primary : b.button==Button2 ? MouseButton::middle : MouseButton::secondary;
+                input.kind=e.type==ButtonPress ? InputKind::down : InputKind::up;
+                if (e.type==ButtonPress) {
+                    XSetInputFocus(display_,child.window,RevertToParent,b.time);
+                    if (child.down && b.time-child.down<350 && child.lastButton==input.button &&
+                        std::abs(input.x-child.downX)+std::abs(input.y-child.downY)<5) {
+                        input.kind=InputKind::doubleClick; child.down=0;
+                    } else child.down=b.time;
+                    child.downX=input.x; child.downY=input.y; child.lastButton=input.button;
+                }
+            }
+        } else if (e.type==MotionNotify) {
+            input.kind=InputKind::move; flags=e.xmotion.state;
+            input.x=int(e.xmotion.x/scale_); input.y=int(e.xmotion.y/scale_);
+        } else if (e.type==KeyPress) {
+            flags=e.xkey.state; input.kind=InputKind::key;
+            auto sym=XLookupKeysym(&e.xkey,0);
+            if (sym>=XK_a && sym<=XK_z) input.key=static_cast<Key>('A'+sym-XK_a);
+            else switch(sym) {
+                case XK_Escape: input.key=Key::escape; break; case XK_Delete: input.key=Key::erase; break;
+                case XK_Left: input.key=Key::left; break; case XK_Right: input.key=Key::right; break;
+                case XK_Up: input.key=Key::up; break; case XK_Down: input.key=Key::down; break;
+                case XK_Home: input.key=Key::home; break; case XK_End: input.key=Key::end; break;
+                case XK_Return: input.key=Key::enter; break; case XK_Insert: input.key=Key::insert; break;
+                case XK_BackSpace: input.key=Key::backspace; break; case XK_space: input.key=Key::space; break;
+                case XK_Tab: input.key=Key::tab; break;
+            }
+        } else if (e.type!=FocusOut && e.type!=UnmapNotify) return;
+        input.ctrl=flags&ControlMask; input.shift=flags&ShiftMask;
+        auto* surface=child.surface;
+        bool handled=surface->onInput && surface->onInput(input);
+        if (!handled && input.kind==InputKind::down && input.button==MouseButton::primary && surface->onPress) {
+            surface->onPress(input.x,input.y,input.width,input.height); handled=true;
+        }
+        if (handled) paintChild(child);
+    }
     void paint(Host& host) {
         XftDraw* draw=XftDrawCreate(display_,host.window,DefaultVisual(display_,screen_),DefaultColormap(display_,screen_));
         XftColor ink{};
@@ -45,6 +144,9 @@ class X11Host final : public DesktopHost {
         if (draw) XftDrawDestroy(draw);
     }
     void dispatch(XEvent& e) {
+        for (auto& [id,child]:children_) if (child.window==e.xany.window && child.surface) {
+            childEvent(child,e); return;
+        }
         auto it=std::find_if(hosts_.begin(),hosts_.end(),[&](const auto& h){return h.second.window==e.xany.window;});
         if (it==hosts_.end()) return;
         const int id=it->first;
@@ -113,10 +215,12 @@ public:
         auto& host=hosts_.at(id); host.tabs=tabs;
         XClearWindow(display_,host.window); paint(host);
     }
-    bool createChild(PanelId panel,int host) override {
+    bool createChild(PanelId panel,int host,Surface* surface,ui::Palette palette) override {
         const auto w=XCreateSimpleWindow(display_,hosts_.at(host).window,0,0,1,1,0,0,0);
         if (!w) return false;
-        children_.emplace(panel,Child{w,host}); return true;
+        if (surface) XSelectInput(display_,w,ExposureMask|ButtonPressMask|ButtonReleaseMask|KeyPressMask|
+                                   PointerMotionMask|FocusChangeMask|StructureNotifyMask);
+        children_.emplace(panel,Child{w,host,surface,palette}); return true;
     }
     void place(PanelId panel,int host,Rect r,bool show) override {
         auto& child=children_.at(panel);
@@ -125,7 +229,10 @@ public:
             child.host=host;
         }
         if (!show || r.w<=0 || r.h<=0) XUnmapWindow(display_,child.window);
-        else { XMoveResizeWindow(display_,child.window,r.x,r.y,r.w,r.h); XMapWindow(display_,child.window); }
+        else {
+            XMoveResizeWindow(display_,child.window,r.x,r.y,r.w,r.h); XMapWindow(display_,child.window);
+            if (child.surface) paintChild(child);
+        }
     }
     NativeViewport state(PanelId panel) const override {
         const auto w=children_.at(panel).window;
