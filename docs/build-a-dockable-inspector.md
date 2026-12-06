@@ -1,26 +1,26 @@
 # Build a dockable object inspector on Windows
 
-Build a two-window tool with an object tree and a property grid. Selecting an object loads its fields. Editing its name updates the tree as you type. You can move the Inspector tab between windows while editing. All edits live for the current session.
+Build a two-window tool with an object tree and a property grid. Selecting an object loads its fields. Editing its name updates the tree as you type. Close the main Objects window to save the object properties and the arrangement of the panels. The next launch restores both.
 
-## 1. Build the two-file example
+## 1. Build the example
 
 Use Windows 10/11, CMake 3.20+ and Visual Studio 2022 with **Desktop development with C++**. Run these commands in PowerShell. If you already have this release checked out, start at the first CMake command in the repository root.
 
 ```powershell
-git clone --branch v0.12.1 --depth 1 https://github.com/hutler/XnWidgets.git
+git clone --branch v0.12.2 --depth 1 https://github.com/hutler/XnWidgets.git
 cd XnWidgets
 cmake -S examples/object-inspector -B build/inspector -G "Visual Studio 17 2022" -A x64
 cmake --build build/inspector --config Release --target XnObjectInspector
 .\build\inspector\Release\XnObjectInspector.exe
 ```
 
-The application consists of [main.cpp](../examples/object-inspector/main.cpp) and [CMakeLists.txt](../examples/object-inspector/CMakeLists.txt). To start your own project, copy both files to an empty folder and configure there with `cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DXNWIDGETS_SOURCE_DIR="C:/src/XnWidgets"`, substituting your checkout path. Link `xn_workspace`; it brings in the form widgets.
+Copy the contents of the [example directory](../examples/object-inspector) to start your own project. It contains the [application](../examples/object-inspector/main.cpp), the [property store](../examples/object-inspector/object_store.hpp) and the [CMake project](../examples/object-inspector/CMakeLists.txt). Configure the copy with `cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DXNWIDGETS_SOURCE_DIR="C:/src/XnWidgets"`, substituting your checkout path. Link `xn_workspace` to use the form widgets and docking host.
 
 ## 2. Give objects stable IDs
 
 In `main.cpp`, the application owns an `Objects` map and a `selected` object ID for the lifetime of `workspace.run()`. The map holds the name and visibility of each editable object. The Scene folder has a tree ID and no property record.
 
-| Tree row at startup | Parent row | Stable ID | Inspector |
+| Tree row on first launch | Parent row | Stable ID | Initial inspector values |
 | --- | --- | --- | --- |
 | 0 · Scene | −1 (root) | 10 | Both fields disabled |
 | 1 · Camera | 0 | 40 | Camera, checked |
@@ -50,15 +50,21 @@ The second form uses a `propertyGrid` with a `textField` for Name and a `checkBo
 
 An empty name appears as **(unnamed)** in the tree. The field keeps the empty value so the user can continue typing. For more property types, see the [scene editor's numeric and color fields](../examples/object_properties.hpp).
 
-## 5. Register the panels and start the workspace
+## 5. Restore and save across launches
+
+Use the application-specific directory `%LOCALAPPDATA%\XnWidgets\ObjectInspector\`. Load `objects.ini` into the default model **before** constructing either form. Each entry is keyed by stable object ID and holds its UTF-16 name and visibility. Missing or invalid entries leave that object's defaults in place.
+
+Before entering the message loop, call `workspace.setLayoutFile(directory / L"layout.xndock")` and check its result. Then register the panels and run the workspace:
 
 ```cpp
 if (!workspace.addPanel({hierarchyPanel, L"Objects", std::move(hierarchy)}) ||
     !workspace.addPanel({inspectorPanel, L"Inspector", std::move(inspector)})) return 1;
-return workspace.run({{hierarchyPanel}, {inspectorPanel}});
+const int result = workspace.run({{hierarchyPanel}, {inspectorPanel}});
 ```
 
-Each inner group starts in its own native window. Use `{{hierarchyPanel, inspectorPanel}}` to start as two tabs in one window. Panel IDs identify mounted forms across moves. The callbacks and model stay alive until `run()` returns. See the [workspace API](../include/xn/dock.hpp) for programmatic docking and the [docking guide](docking.md) for layout persistence.
+The initial groups open two windows on first launch. A saved layout takes precedence on subsequent launches. The workspace writes panel groups, split sizes and floating-window bounds when the user closes the main host. Closing just the floating inspector returns its panel to the other host.
+
+Keep the object model alive until `run()` returns. Successful edits mark it as changed. On exit, write a changed model to a temporary file, replace `objects.ini` only after all records have been written, and report any failure. The [workspace API](../include/xn/dock.hpp) and [docking guide](docking.md) cover the layout lifecycle and monitor changes.
 
 ## 6. Verify the result
 
@@ -66,8 +72,9 @@ Each inner group starts in its own native window. Use `{{hierarchyPanel, inspect
 2. Select **Scene**. The inspector clears and disables both fields. Select **Rim light** again. The new name and checked state return.
 3. Drag the **Inspector** tab over **Objects**. Release on the right arrow of the docking guide. Select **Camera** in the tree and rename it **Orbit camera**. Switch between the two objects to check that each retains its own values.
 4. Double-click the docked **Inspector** tab to float it again. Select **Rim light** and confirm the floating inspector follows the selection.
+5. Move and resize the floating **Inspector**. Leave it open, close the main **Objects** window, then launch the same executable again. The Inspector returns to its saved position and size. The tree opens on the camera, now named **Orbit camera**. Select **Rim light** to verify its saved name and checked visibility.
 
-To run the native interaction test, configure the full repository from its root:
+The native interaction test uses an isolated profile, renames both objects, moves the detached inspector and checks its exact bounds and both records in a second process. Run it from the repository root:
 
 ```powershell
 cmake -S . -B build/check -G "Visual Studio 17 2022" -A x64 -DXN_BUILD_EXAMPLES=ON -DBUILD_TESTING=ON

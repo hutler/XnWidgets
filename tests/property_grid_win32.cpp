@@ -1,6 +1,7 @@
 #include "win32_demo.hpp"
 #include <commctrl.h>
 #include <colordlg.h>
+#include <filesystem>
 
 namespace {
 using namespace win32test;
@@ -206,6 +207,20 @@ void checkInspector(const wchar_t* exe, std::wstring& desktop) {
 }
 
 void checkWalkthrough(const wchar_t* exe, std::wstring& desktop) {
+    struct Profile {
+        std::filesystem::path root = std::filesystem::temp_directory_path() /
+            (L"XnInspector-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
+        Profile() {
+            require(std::filesystem::create_directory(root), "create private inspector profile");
+            require(SetEnvironmentVariableW(L"LOCALAPPDATA", root.c_str()), "use the private profile for both launches");
+        }
+        ~Profile() {
+            auto directory = root / L"XnWidgets" / L"ObjectInspector";
+            std::error_code ec;
+            for (auto path : {directory / L"objects.ini", directory / L"layout.xndock", directory, directory.parent_path(), root})
+                std::filesystem::remove(path, ec);
+        }
+    } profile;
     DemoProcess demo;
     demo.start(exe, desktop);
     const wchar_t* host = L"XnWidgets.Workspace";
@@ -253,6 +268,40 @@ void checkWalkthrough(const wchar_t* exe, std::wstring& desktop) {
     HWND floating = demo.window(host, L"Inspector — Object Inspector");
     require(GetParent(fields) == floating && TreeView_SelectItem(tree, light) &&
             value(name) == L"Rim light", "floating inspector still follows the tree");
+
+    MONITORINFO monitor{sizeof(monitor)};
+    require(GetMonitorInfoW(MonitorFromWindow(floating, MONITOR_DEFAULTTONEAREST), &monitor), "read inspector work area");
+    require(SetWindowPos(floating, nullptr, monitor.rcWork.left + 35, monitor.rcWork.top + 52,
+                         410, 315, SWP_NOZORDER | SWP_NOACTIVATE), "place detached inspector");
+    const RECT expected = bounds(floating);
+    const wchar_t* renamed = L"  Камера \"А\" \U0001F4F7  ";
+    require(TreeView_SelectItem(tree, camera), "select camera before saving");
+    SendMessageW(name, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(renamed));
+    SendMessageW(visible, BM_CLICK, 0, 0);
+    SendMessageW(objects, WM_CLOSE, 0, 0);
+    DWORD code;
+    require(WaitForSingleObject(demo.process, 5000) == WAIT_OBJECT_0 && GetExitCodeProcess(demo.process, &code) &&
+            code == 0, "main window saves and ends inspector session");
+
+    DemoProcess restarted;
+    restarted.start(exe, desktop);
+    objects = restarted.window(host, L"Objects — Object Inspector");
+    floating = restarted.window(host, L"Inspector — Object Inspector");
+    const RECT restored = bounds(floating);
+    require(EqualRect(&expected, &restored), "restore detached inspector position and size");
+    fields = FindWindowExW(floating, nullptr, L"#32770", nullptr);
+    name = FindWindowExW(fields, nullptr, L"Edit", nullptr);
+    visible = FindWindowExW(fields, nullptr, L"Button", L"Show object");
+    require(visible && value(name) == renamed && SendMessageW(visible, BM_GETCHECK, 0, 0) == BST_UNCHECKED,
+            "restored camera name includes spaces, quotes and Unicode, visibility restored");
+    hierarchy = FindWindowExW(objects, nullptr, L"#32770", nullptr);
+    tree = FindWindowExW(hierarchy, nullptr, WC_TREEVIEWW, nullptr);
+    SendMessageW(tree, WM_CHAR, L'R', 0);
+    require(value(name) == L"Rim light" && SendMessageW(visible, BM_GETCHECK, 0, 0) == BST_CHECKED,
+            "renamed light in restored tree selects its own saved property record");
+    SendMessageW(objects, WM_CLOSE, 0, 0);
+    require(WaitForSingleObject(restarted.process, 5000) == WAIT_OBJECT_0 && GetExitCodeProcess(restarted.process, &code) &&
+            code == 0, "unchanged restored session closes cleanly");
 }
 }
 
