@@ -31,10 +31,9 @@ NSEvent* mouse(NSView* v, NSEventType type, int x, int y, int clicks) {
 }
 struct Driver {
     NSMenu* menu = nil;
+    NSView* contextView = nil;
     void context(NativeHandle probe) {
-        NSView* v=surface(probe);
-        menu=[v menuForEvent:mouse(v,NSEventTypeRightMouseDown,200,160,1)];
-        require(menu && menu.numberOfItems==3 && ![menu itemAtIndex:0].enabled,"context actions and disabled item");
+        contextView=surface(probe);
     }
     void view(NativeHandle probe) {
         [host(probe) makeKeyAndOrderFront:nil];
@@ -44,6 +43,27 @@ struct Driver {
         [menu update];
     }
     void choose(NativeHandle, int index, bool checked=false) {
+        if (contextView) {
+            [contextView.window makeKeyAndOrderFront:nil];
+            __block bool tracked=false;
+            auto* center=NSNotificationCenter.defaultCenter;
+            id observer=[center addObserverForName:NSMenuDidBeginTrackingNotification object:nil queue:nil
+                usingBlock:^(NSNotification* note) {
+                    NSMenu* popup=note.object;
+                    NSTimer* timer=[NSTimer timerWithTimeInterval:0.02 repeats:NO block:^(NSTimer*) {
+                        tracked=popup.numberOfItems==3 && ![popup itemAtIndex:0].enabled;
+                        if (tracked && index>=0) [popup performActionForItemAtIndex:index];
+                        [popup cancelTrackingWithoutAnimation];
+                    }];
+                    [NSRunLoop.currentRunLoop addTimer:timer forMode:NSEventTrackingRunLoopMode];
+                    [NSRunLoop.currentRunLoop addTimer:timer forMode:NSRunLoopCommonModes];
+                }];
+            [contextView rightMouseDown:mouse(contextView,NSEventTypeRightMouseDown,200,160,1)];
+            [center removeObserver:observer];
+            contextView=nil;
+            require(tracked,"right click opened the native context menu with a disabled item");
+            return;
+        }
         if (index >= 0) {
             auto* item=[menu itemAtIndex:index];
             require(item.enabled && (item.state==NSControlStateValueOn)==checked,"enabled item and checkmark");

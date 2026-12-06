@@ -103,6 +103,12 @@ public:
         items_.clear();
     }
     void closeFor(::Window owner) { if (owner_==owner) close(); }
+    bool belongsTo(::Window owner) const { return owner_==owner; }
+    void syncChecks(const DesktopMenu& items) {
+        if (items_.size()!=items.size()) return;
+        for (size_t i=0;i<items.size();++i) items_[i].checked=items[i].checked;
+        paint();
+    }
     void open(::Window owner, Point anchor, Rect work, int row, DesktopMenu items) {
         close();
         if (items.empty() || work.w < 1 || work.h < 1) return;
@@ -375,6 +381,11 @@ public:
         popup_.close();
         if (font_) XftFontClose(display_,font_);
         XFreeGC(display_,gc_); XCloseDisplay(display_);
+    }
+    void syncViewMenu() override {
+        for (const auto& entry : hosts_) if (popup_.belongsTo(entry.second.window)) {
+            popup_.syncChecks(viewMenu()); break;
+        }
     }
     bool createHost(int id,const std::wstring& title) override {
         ::Window w=XCreateSimpleWindow(display_,DefaultRootWindow(display_),50+(id%6)*35,60+(id%6)*32,

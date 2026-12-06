@@ -58,6 +58,7 @@ void appendMenuItem(NSMenu* menu, SurfaceAction action, bool checked = false) {
     NSHashTable<NSWindow*>* windows;
 }
 - (void)track:(NSWindow*)window;
+- (void)syncChecks;
 - (void)install;
 - (void)remove;
 @end
@@ -81,13 +82,7 @@ void appendMenuItem(NSMenu* menu, SurfaceAction action, bool checked = false) {
         ownedBar = bar = [NSMenu new];
         auto* app = [bar addItemWithTitle:@"" action:NULL keyEquivalent:@""];
         app.submenu = [NSMenu new];
-        app.submenu.autoenablesItems = NO;
-        __weak XNViewMenuController* controller = self;
-        appendMenuItem(app.submenu, {L"Quit", [controller] {
-            XNViewMenuController* live = controller;
-            if (live && live->host && live->host->events.quit) live->host->events.quit();
-        }});
-        [app.submenu itemAtIndex:0].keyEquivalent = @"q";
+        [app.submenu addItemWithTitle:@"Quit" action:@selector(requestWorkspaceQuit:) keyEquivalent:@"q"];
         NSApp.mainMenu = bar;
     }
     entry = [bar addItemWithTitle:nsText(host->menuTitle) action:NULL keyEquivalent:@""];
@@ -97,13 +92,20 @@ void appendMenuItem(NSMenu* menu, SurfaceAction action, bool checked = false) {
     [self menuNeedsUpdate:entry.submenu];
 }
 - (void)menuNeedsUpdate:(NSMenu*)menu {
-    [menu removeAllItems];
     if (!host) return;
-    for (auto& item : host->viewMenu()) {
+    auto items = host->viewMenu();
+    if (menu.numberOfItems == NSInteger(items.size())) {
+        for (size_t i=0; i<items.size(); ++i)
+            [menu itemAtIndex:NSInteger(i)].state = items[i].checked ? NSControlStateValueOn : NSControlStateValueOff;
+        return;
+    }
+    [menu removeAllItems];
+    for (auto& item : items) {
         if (item.separator) [menu addItem:NSMenuItem.separatorItem];
         else appendMenuItem(menu, std::move(item.action), item.checked);
     }
 }
+- (void)syncChecks { if (entry.submenu) [self menuNeedsUpdate:entry.submenu]; }
 - (void)remove {
     entry.submenu.delegate = nil;
     if (entry.menu) [entry.menu removeItem:entry];
@@ -194,10 +196,15 @@ void appendMenuItem(NSMenu* menu, SurfaceAction action, bool checked = false) {
 - (void)keyDown:(NSEvent*)e { [self sendInput:InputKind::key event:e button:MouseButton::none]; }
 - (void)scrollWheel:(NSEvent*)e { [self sendInput:InputKind::wheel event:e button:MouseButton::none]; }
 @end
-@interface XNWorkspaceWindow : NSWindow
+@interface XNWorkspaceWindow : NSWindow {
+@public DesktopEvents* workspaceEvents;
+}
 @property NSRect normalFrame;
 @end
 @implementation XNWorkspaceWindow
+- (void)requestWorkspaceQuit:(id)sender {
+    if (workspaceEvents && workspaceEvents->quit) workspaceEvents->quit();
+}
 - (void)zoom:(id)sender {
     if (!self.zoomed) self.normalFrame=self.frame;
     [super zoom:sender];
@@ -278,12 +285,13 @@ class AppKitHost final : public DesktopHost {
 public:
     AppKitHost() { menus_->host = this; }
     ~AppKitHost() override { [menus_ remove]; menus_->host = nullptr; }
+    void syncViewMenu() override { [menus_ syncChecks]; }
     bool createHost(int id,const std::wstring& title) override {
         const auto style=NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskResizable|NSWindowStyleMaskMiniaturizable;
         auto* window=[[XNWorkspaceWindow alloc] initWithContentRect:NSMakeRect(70+(id%6)*35,80+(id%6)*32,760,520)
             styleMask:style backing:NSBackingStoreBuffered defer:NO];
         if (!window) return false;
-        window.releasedWhenClosed=NO; window.title=nsText(title);
+        window.releasedWhenClosed=NO; window.title=nsText(title); window->workspaceEvents=&events;
         auto* view=[[XNWorkspaceView alloc] initWithFrame:window.contentView.bounds];
         view->host=id; view->events=&events; window.contentView=view; window.delegate=view;
         if (viewMenu) [menus_ track:window];
@@ -291,7 +299,7 @@ public:
     }
     void destroyHost(int id) override {
         auto* window=hosts_.at(id);
-        root(id)->events=nullptr; window.delegate=nil; [window close]; hosts_.erase(id);
+        root(id)->events=nullptr; window->workspaceEvents=nullptr; window.delegate=nil; [window close]; hosts_.erase(id);
     }
     void showHost(int id,bool shown) override {
         auto* w=hosts_.at(id);

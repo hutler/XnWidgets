@@ -241,6 +241,7 @@ bool Workspace::setPanelVisible(PanelId id,bool visible) {
     if (visible) { group.hidden.erase(id); group.active=id; }
     else { group.hidden.insert(id); if (group.active==id) group.active=group.firstVisibleTab(); }
     s.refresh();
+    if (s.platform->viewMenu) s.platform->syncViewMenu();
     return true;
 }
 bool Workspace::resetLayout() {
@@ -263,6 +264,7 @@ bool Workspace::resetLayout() {
     }
     s.refresh();
     for (int host:old) s.platform->destroyHost(host);
+    if (s.platform->viewMenu) s.platform->syncViewMenu();
     return true;
 }
 bool Workspace::requestClose() {
