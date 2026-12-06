@@ -1,0 +1,35 @@
+#pragma once
+
+#include "dock.hpp"
+#include "xn/native_panel.hpp"
+#include <chrono>
+#include <functional>
+#include <string>
+
+namespace xn::dock::detail {
+struct DesktopTab { Rect bounds; PanelId panel; std::wstring title; bool active; };
+struct DesktopEvents {
+    std::function<void(int)> close, resized;
+    std::function<void(int,Point)> press;
+    std::function<void(Point)> release; // Screen coordinates on the same connection.
+    std::function<void()> cancel;
+};
+// UI-thread bridge. Geometry uses the host's local drawing units. The viewport state uses pixels.
+class DesktopHost {
+public:
+    DesktopEvents events;
+    virtual ~DesktopHost() = default;
+    virtual bool createHost(int id, const std::wstring& title) = 0;
+    virtual void destroyHost(int id) = 0;
+    virtual void showHost(int id, bool visible) = 0;
+    virtual Rect bounds(int id) const = 0;
+    virtual Point fromScreen(int id, Point point) const = 0;
+    virtual void tabs(int id, const std::vector<DesktopTab>& tabs) = 0;
+    virtual bool createChild(PanelId panel, int host) = 0;
+    virtual void place(PanelId panel, int host, Rect bounds, bool show) = 0;
+    virtual NativeViewport state(PanelId panel) const = 0;
+    virtual void destroyChild(PanelId panel) = 0;
+    virtual void dispatchUntil(std::chrono::steady_clock::time_point deadline) = 0;
+};
+std::unique_ptr<DesktopHost> openDesktopHost();
+}

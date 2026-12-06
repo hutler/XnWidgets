@@ -4,11 +4,13 @@
 #include "embedded_win32.hpp"
 #include "xn/dock.hpp"
 #include "paint_buffer_win32.hpp"
+#include "native_runtime.hpp"
 #include "theme_win32.hpp"
 #include "workspace_layout_win32.hpp"
 
 #include <windows.h>
 #include <windowsx.h>
+#include <commctrl.h>
 #include <algorithm>
 #include <map>
 #include <set>
@@ -62,6 +64,10 @@ struct Drag {
 struct RegisteredPanel {
     Panel definition;
     std::unique_ptr<ui::win32::EmbeddedForm> view;
+    NativeRuntime native;
+    HWND child() const {
+        return view ? view->window() : static_cast<HWND>(native.state.handle.view);
+    }
 };
 
 struct Session {
@@ -75,6 +81,9 @@ struct Session {
     bool failed = false;
     bool quitRequested = false;
     bool layoutReady = false;
+    const WorkspaceEvents* events = nullptr;
+    bool inFrame = false;
+    void frame();
     std::filesystem::path layoutFile;
     std::vector<std::vector<PanelId>> initialWindows;
     std::wstring menuTitle, resetCaption;
@@ -109,6 +118,63 @@ struct Session {
     LRESULT message(Host* h, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     int run(std::vector<std::vector<PanelId>> windows, const WorkspaceEvents& events);
 };
+
+NativeViewport viewport(HWND child) {
+    RECT r{};
+    GetClientRect(child,&r);
+    return {{NativeBackend::win32,child},r.right,r.bottom,GetDpiForWindow(child)/96.0,
+            r.right > 0 && r.bottom > 0 && IsWindowVisible(child) && !IsIconic(GetAncestor(child,GA_ROOT))};
+}
+
+LRESULT CALLBACK nativeProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    auto* runtime = reinterpret_cast<NativeRuntime*>(GetWindowLongPtrW(hwnd,GWLP_USERDATA));
+    if (msg == WM_NCCREATE) {
+        runtime = static_cast<NativeRuntime*>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams);
+        SetWindowLongPtrW(hwnd,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(runtime));
+    }
+    if (msg == WM_DESTROY && runtime) runtime->destroy();
+    if (msg == WM_LBUTTONDOWN) SetFocus(hwnd);
+    const auto result = DefWindowProcW(hwnd,msg,wp,lp);
+    if (runtime && (msg == WM_WINDOWPOSCHANGED || msg == WM_DPICHANGED_AFTERPARENT || msg == WM_SHOWWINDOW))
+        runtime->update(viewport(hwnd));
+    return result;
+}
+
+HWND createNative(HWND parent, RegisteredPanel& panel) {
+    static const ATOM atom = [] {
+        WNDCLASSW cls{};
+        cls.lpfnWndProc = nativeProc;
+        cls.hCursor = LoadCursorW(nullptr,IDC_ARROW);
+        cls.hInstance = GetModuleHandleW(nullptr);
+        cls.lpszClassName = L"XnWidgets.NativeViewport";
+        return RegisterClassW(&cls);
+    }();
+    if (!atom) return nullptr;
+    HWND child = CreateWindowExW(0,MAKEINTATOM(atom),panel.definition.title.c_str(),
+        WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN,0,0,0,0,parent,nullptr,GetModuleHandleW(nullptr),&panel.native);
+    if (child) panel.native.create(std::get<NativePanel>(panel.definition.content),viewport(child));
+    return child;
+}
+
+void Session::frame() {
+    if (!layoutReady || quitRequested || failed || inFrame) return;
+    inFrame = true;
+    if (events->onTick) events->onTick();
+    for (auto& entry : panels) {
+        auto& native = entry.second.native;
+        if (quitRequested || failed) break;
+        if (native.callbacks) {
+            native.update(viewport(static_cast<HWND>(native.state.handle.view)));
+            native.frame();
+        }
+    }
+    inFrame = false;
+}
+
+LRESULT CALLBACK clockProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR data) {
+    if (msg == WM_TIMER) { reinterpret_cast<Session*>(data)->frame(); return 0; }
+    return DefSubclassProc(hwnd,msg,wp,lp);
+}
 
 int logical(int pixels, UINT dpi) { return MulDiv(pixels, 96, dpi); }
 int physical(int units, UINT dpi) { return MulDiv(units, dpi, 96); }
@@ -273,19 +339,23 @@ void Session::mountPanels(Host& h, Node& node) {
     for (PanelId id : node.tabs) {
         auto& panel = panels.at(id);
         auto* form = std::get_if<ui::Form>(&panel.definition.content);
-        if (!form) continue;
-        if (!panel.view) {
+        if (form && !panel.view) {
             auto content = *form;
             if (content.title.empty()) content.title = panel.definition.title;
             if (theme) content.theme = h.theme;
             panel.view = ui::win32::embed(h.hwnd, std::move(content));
             if (!panel.view) { fail(); return; }
         }
-        HWND child = panel.view->window();
+        HWND child = panel.child();
+        if (!child && std::holds_alternative<NativePanel>(panel.definition.content)) {
+            child = createNative(h.hwnd,panel);
+            if (!child) { fail(); return; }
+        }
+        if (!child) continue;
         if (GetParent(child) != h.hwnd) {
             ShowWindow(child, SW_HIDE);
             if (!SetParent(child, h.hwnd)) { fail(); return; }
-            if (theme) panel.view->setTheme(h.theme);
+            if (theme && panel.view) panel.view->setTheme(h.theme);
         }
         if (node.active != id) ShowWindow(child, SW_HIDE);
     }
@@ -295,11 +365,11 @@ void Session::arrangePanels(Host& h) {
     std::vector<DockDivider> positions;
     for (const Area& a : areas(h, nullptr, &positions)) {
         if (!a.group->active) continue;
-        auto& view = panels.at(a.group->active).view;
-        if (!view) continue;
+        HWND child = panels.at(a.group->active).child();
+        if (!child) continue;
         const Rect r = a.bounds;
         const int x = physical(r.x, h.dpi), y = physical(r.y + tabHeight, h.dpi);
-        SetWindowPos(view->window(), nullptr, x, y, physical(r.x + r.w, h.dpi) - x,
+        SetWindowPos(child, nullptr, x, y, physical(r.x + r.w, h.dpi) - x,
                      std::max(0, physical(r.y + r.h, h.dpi) - y),
                      SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS | SWP_SHOWWINDOW);
     }
@@ -1103,6 +1173,7 @@ int Session::run(std::vector<std::vector<PanelId>> windows, const WorkspaceEvent
     if (monitors.empty()) return 1;
 
     running = true;
+    this->events = &events;
     failed = false;
     quitRequested = false;
     initialWindows = std::move(windows);
@@ -1136,6 +1207,14 @@ int Session::run(std::vector<std::vector<PanelId>> windows, const WorkspaceEvent
         if (events.onOpened) events.onOpened();
     }
 
+    HWND clock = nullptr;
+    if (!failed && (events.onTick || std::any_of(panels.begin(),panels.end(),[](const auto& entry) {
+        return std::holds_alternative<NativePanel>(entry.second.definition.content);
+    }))) {
+        clock = CreateWindowExW(0,L"STATIC",L"",0,0,0,0,0,HWND_MESSAGE,nullptr,GetModuleHandleW(nullptr),nullptr);
+        if (!clock || !SetWindowSubclass(clock,clockProc,1,reinterpret_cast<DWORD_PTR>(this)) ||
+            !SetTimer(clock,1,std::max(1u,events.frameIntervalMs),nullptr)) fail();
+    }
     MSG msg{};
     int result = 0;
     while (!failed && !quitRequested) {
@@ -1155,6 +1234,7 @@ int Session::run(std::vector<std::vector<PanelId>> windows, const WorkspaceEvent
         }
         if (!handled) { TranslateMessage(&msg); DispatchMessageW(&msg); }
     }
+    if (clock) DestroyWindow(clock);
     cancelDrag();
     if (layoutReady && !failed && !result && events.onClosing) events.onClosing();
     if (!failed && !result && !layoutFile.empty() && !saveLayout()) failed = true;
@@ -1162,6 +1242,7 @@ int Session::run(std::vector<std::vector<PanelId>> windows, const WorkspaceEvent
     for (Host& h : hosts) if (h.hwnd) { cancelInput(h); DestroyWindow(h.hwnd); }
     for (auto& entry : panels) entry.second.view.reset();
     hosts.clear();
+    this->events = nullptr;
     running = false;
     return failed ? 1 : result;
 }
@@ -1191,6 +1272,12 @@ bool Workspace::setViewMenu(std::wstring title, std::vector<PanelId> panels, std
 bool Workspace::isPanelVisible(PanelId panel) const { return session_->isVisible(panel); }
 bool Workspace::setPanelVisible(PanelId panel, bool visible) { return session_->setVisible(panel, visible); }
 bool Workspace::resetLayout() { return session_->resetLayout(); }
+bool Workspace::requestClose() {
+    if (!session_->layoutReady || session_->quitRequested) return false;
+    session_->quitRequested = true;
+    PostThreadMessageW(GetCurrentThreadId(),WM_NULL,0,0);
+    return true;
+}
 
 bool Workspace::setLayoutFile(std::filesystem::path path) {
     if (session_->running) return false;
@@ -1207,7 +1294,7 @@ bool Workspace::addPanel(Panel panel) {
     if (session_->running || panel.id <= 0 || panel.title.empty() || session_->panels.count(panel.id)) return false;
     if (auto* form = std::get_if<ui::Form>(&panel.content)) {
         if (!form->menus.empty() || !std::isfinite(form->scale) || form->scale <= 0) return false;
-    } else if (!std::get<Surface>(panel.content).paint) return false;
+    } else if (auto* surface = std::get_if<Surface>(&panel.content); surface && !surface->paint) return false;
     const auto id = panel.id;
     session_->panels.emplace(id, detail::RegisteredPanel{std::move(panel), {}});
     session_->order.push_back(id);

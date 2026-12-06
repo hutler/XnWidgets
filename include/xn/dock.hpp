@@ -1,6 +1,7 @@
 #pragma once
 
 #include "xn/dock_placement.hpp"
+#include "xn/native_panel.hpp"
 #include "xn/surface.hpp"
 #include "xn/ui.hpp"
 #include <filesystem>
@@ -13,7 +14,7 @@ using PanelId = int;
 struct Panel {
     PanelId id;
     std::wstring title;
-    std::variant<ui::Form, Surface> content;
+    std::variant<ui::Form, Surface, NativePanel> content;
 };
 
 namespace detail { struct Session; }
@@ -21,6 +22,8 @@ namespace detail { struct Session; }
 struct WorkspaceEvents {
     std::function<void()> onOpened;  // Panels are mounted and the initial window layout has been applied.
     std::function<void()> onClosing; // Normal exit, while mounted controls can still be read.
+    std::function<void()> onTick;    // UI thread, including when every viewport is hidden.
+    unsigned frameIntervalMs = 16;  // Best effort. Rendering callbacks run only for visible native panels.
 };
 
 class Workspace {
@@ -67,6 +70,8 @@ public:
     bool setPanelVisible(PanelId panel, bool visible);
     // Restore the window groups passed to run(), including their default bounds.
     bool resetLayout();
+    // Request application-wide exit from any panel on the UI thread.
+    bool requestClose();
 
     // UI thread only. A mounted form keeps its view and controls across docking.
     // Returns nullptr outside run(), for unknown IDs and for painted surfaces.

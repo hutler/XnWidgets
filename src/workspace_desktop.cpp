@@ -1,0 +1,254 @@
+#include "xn/dock.hpp"
+#include "native_runtime.hpp"
+#include "workspace_desktop_host.hpp"
+#include <algorithm>
+#include <map>
+#include <set>
+#include <utility>
+
+namespace xn::dock::detail {
+struct Session {
+    std::wstring title;
+    std::map<PanelId,Panel> panels;
+    std::vector<PanelId> order;
+    std::map<PanelId,NativeRuntime> children;
+    std::map<int,Node> hosts;
+    std::vector<std::vector<PanelId>> initial;
+    std::unique_ptr<DesktopHost> platform;
+    int nextHost = 1;
+    bool running = false, quit = false;
+    PanelId drag = 0;
+    Point down{};
+    int owner(PanelId id) {
+        for (auto& [host,node] : hosts) if (node.findPanel(id)) return host;
+        return 0;
+    }
+    int newHost() {
+        const int id = nextHost++;
+        if (!platform->createHost(id,title)) return 0;
+        hosts.try_emplace(id);
+        return id;
+    }
+    void arrange(int host) {
+        auto it = hosts.find(host);
+        if (it == hosts.end()) return;
+        auto areas = layout(it->second,platform->bounds(host));
+        std::vector<DesktopTab> tabs;
+        std::set<PanelId> shown;
+        for (const auto& a : areas) {
+            const auto count = static_cast<int>(a.group->visibleTabs());
+            if (!count) continue;
+            const int w = std::min(140,a.bounds.w/count);
+            int x = a.bounds.x;
+            for (auto panel : a.group->tabs) {
+                if (a.group->hidden.count(panel)) continue;
+                tabs.push_back({{x,a.bounds.y,w,28},panel,panels.at(panel).title,panel == a.group->active});
+                x += w;
+            }
+            auto panel = a.group->active;
+            if (!panel || !children.count(panel)) continue;
+            shown.insert(panel);
+            platform->place(panel,host,{a.bounds.x,a.bounds.y+28,a.bounds.w,std::max(0,a.bounds.h-28)},true);
+        }
+        for (auto& [id,child] : children)
+            if (!shown.count(id) && it->second.findPanel(id)) platform->place(id,host,{},false);
+        platform->tabs(host,tabs);
+    }
+    void refresh() {
+        for (auto& [id,root] : hosts) {
+            arrange(id);
+            platform->showHost(id,id == 1 || root.hasVisiblePanels());
+        }
+        for (auto& [id,child] : children) child.update(platform->state(id));
+    }
+    bool dock(PanelId panel,PanelId target,Placement placement) {
+        const int source = owner(panel), dest = owner(target);
+        if (!running || !source || !dest || panel == target) return false;
+        auto& root = hosts.at(source);
+        auto* from = root.findPanel(panel);
+        auto* to = hosts.at(dest).findPanel(target);
+        if (from->hidden.count(panel) || to->hidden.count(target) ||
+            !movePanel(root,*from,panel,*to,placement)) return false;
+        refresh(); // Transfer children before releasing their old host.
+        if (source != 1 && !root.first && root.tabs.empty()) { hosts.erase(source); platform->destroyHost(source); }
+        return true;
+    }
+    bool floatPanel(PanelId panel) {
+        const auto source = owner(panel);
+        if (!running || !source) return false;
+        auto& root = hosts.at(source);
+        auto* from = root.findPanel(panel);
+        if (from->hidden.count(panel) || (source != 1 && !root.first && root.tabs.size()==1)) return false;
+        const int dest = newHost();
+        if (!dest) return false;
+        if (!movePanel(root,*from,panel,hosts.at(dest),Placement::tabs)) {
+            hosts.erase(dest); platform->destroyHost(dest); return false;
+        }
+        refresh();
+        return true;
+    }
+    void press(int host, Point local) {
+        drag = 0;
+        for (const auto& a : layout(hosts.at(host),platform->bounds(host))) {
+            if (!a.bounds.contains(local) || local.y >= a.bounds.y+28 || !a.group->visibleTabs()) continue;
+            const int w = std::min(140,a.bounds.w/static_cast<int>(a.group->visibleTabs()));
+            int x = a.bounds.x;
+            for (auto id : a.group->tabs) {
+                if (a.group->hidden.count(id)) continue;
+                if (local.x >= x && local.x < x+w) {
+                    a.group->active = drag = id; down = local; refresh(); return;
+                }
+                x += w;
+            }
+        }
+    }
+    void release(Point screen) {
+        const auto panel = std::exchange(drag,0);
+        if (!panel) return;
+        const auto source = owner(panel);
+        if (!source) return;
+        const auto p = platform->fromScreen(source,screen);
+        if (std::abs(p.x-down.x) + std::abs(p.y-down.y) < 6) return;
+        for (auto& [host,root] : hosts) {
+            auto local = platform->fromScreen(host,screen);
+            for (auto a : layout(root,platform->bounds(host))) {
+                if (!a.bounds.contains(local)) continue;
+                auto target = a.group->active;
+                if (target == panel)
+                    for (auto id : a.group->tabs) if (id != panel && !a.group->hidden.count(id)) {target=id; break;}
+                if (target && target != panel && dock(panel,target,dropZone(a.bounds,local))) return;
+            }
+        }
+        floatPanel(panel);
+    }
+    void close(int host) {
+        if (host == 1) { quit = true; return; }
+        auto it = hosts.find(host);
+        if (it == hosts.end()) return;
+        auto* target = layout(hosts.at(1),platform->bounds(1)).front().group;
+        auto merge = [&](auto& visit,Node& n)->void {
+            if (n.first) { visit(visit,*n.first); visit(visit,*n.second); return; }
+            target->tabs.insert(target->tabs.end(),n.tabs.begin(),n.tabs.end());
+            target->hidden.insert(n.hidden.begin(),n.hidden.end());
+        };
+        merge(merge,it->second);
+        if (!target->active) target->active=target->firstVisibleTab();
+        hosts.erase(it);
+        refresh();
+        platform->destroyHost(host);
+    }
+};
+}
+
+namespace xn::dock {
+Workspace::Workspace(std::wstring title,std::function<ui::Theme()>) : session_(std::make_unique<detail::Session>()) {
+    session_->title=std::move(title);
+}
+Workspace::~Workspace() = default;
+bool Workspace::addPanel(Panel panel) {
+    auto& s=*session_;
+    if (s.running || panel.id<=0 || panel.title.empty() || !std::holds_alternative<NativePanel>(panel.content)) return false;
+    const auto id=panel.id;
+    if (!s.panels.emplace(id,std::move(panel)).second) return false;
+    s.order.push_back(id);
+    return true;
+}
+bool Workspace::setLayoutFile(std::filesystem::path path) { return !session_->running && path.empty(); }
+bool Workspace::setViewMenu(std::wstring,std::vector<PanelId>,std::wstring) { return false; }
+ui::FormView* Workspace::form(PanelId) const { return nullptr; }
+bool Workspace::floatPanel(PanelId id) { return session_->floatPanel(id); }
+bool Workspace::dockPanel(PanelId id,PanelId target,Placement placement) { return session_->dock(id,target,placement); }
+bool Workspace::isPanelVisible(PanelId id) const {
+    auto& s=*session_;
+    auto host=s.owner(id);
+    return host && !s.hosts.at(host).findPanel(id)->hidden.count(id);
+}
+bool Workspace::setPanelVisible(PanelId id,bool visible) {
+    auto& s=*session_;
+    auto host=s.owner(id);
+    if (!s.running || !host) return false;
+    auto& group=*s.hosts.at(host).findPanel(id);
+    if (visible == !group.hidden.count(id)) return true;
+    if (visible) { group.hidden.erase(id); group.active=id; }
+    else { group.hidden.insert(id); if (group.active==id) group.active=group.firstVisibleTab(); }
+    s.refresh();
+    return true;
+}
+bool Workspace::resetLayout() {
+    auto& s=*session_;
+    if (!s.running || !s.hosts.count(1)) return false;
+    std::vector<int> dest{1},old;
+    for (auto& entry:s.hosts) if (entry.first!=1) old.push_back(entry.first);
+    while (dest.size()<s.initial.size()) {
+        auto id=s.newHost();
+        if (!id) {
+            for (auto host:dest) if (host!=1) {s.hosts.erase(host); s.platform->destroyHost(host);}
+            return false;
+        }
+        dest.push_back(id);
+    }
+    for (int host:old) s.hosts.erase(host);
+    for (size_t i=0;i<dest.size();++i) {
+        auto& root=s.hosts.at(dest[i]); root=Node{}; root.tabs=s.initial[i]; root.active=root.tabs.front();
+    }
+    s.refresh();
+    for (int host:old) s.platform->destroyHost(host);
+    return true;
+}
+bool Workspace::requestClose() {
+    if (!session_->running || session_->quit) return false;
+    session_->quit=true; return true;
+}
+void Workspace::repaint() { if (session_->running) session_->refresh(); }
+int Workspace::run(std::vector<std::vector<PanelId>> windows) { return run(std::move(windows),{}); }
+int Workspace::run(std::vector<std::vector<PanelId>> windows,const WorkspaceEvents& events) {
+    using namespace std::chrono;
+    auto& s=*session_;
+    if (s.running || s.order.empty()) return 1;
+    if (windows.empty()) windows.push_back(s.order);
+    std::set<PanelId> ids;
+    for (const auto& tabs:windows) {
+        if (tabs.empty()) return 1;
+        for (auto id:tabs) if (!s.panels.count(id) || !ids.insert(id).second) return 1;
+    }
+    if (ids.size()!=s.order.size() || !(s.platform=detail::openDesktopHost())) return 1;
+    s.nextHost=1; s.quit=false; s.running=true; s.initial=windows;
+    bool ok=true;
+    for (const auto& tabs:windows) {
+        auto host=s.newHost();
+        if (!host) {ok=false;break;}
+        auto& root=s.hosts.at(host); root.tabs=tabs; root.active=tabs.front();
+        for (auto id:tabs) {
+            if (!s.platform->createChild(id,host)) {ok=false;break;}
+            s.children[id].create(std::get<NativePanel>(s.panels.at(id).content),s.platform->state(id));
+        }
+        if (!ok) break;
+    }
+    if (ok) {
+        s.platform->events.close=[&](int h){ s.close(h); };
+        s.platform->events.resized=[&](int h){ s.arrange(h); };
+        s.platform->events.press=[&](int h,Point p){ s.press(h,p); };
+        s.platform->events.release=[&](Point p){ s.release(p); };
+        s.platform->events.cancel=[&]{ s.drag=0; };
+        s.refresh();
+        if (events.onOpened) events.onOpened();
+        const auto interval=milliseconds(std::max(1u,events.frameIntervalMs));
+        while (!s.quit) {
+            const auto deadline=steady_clock::now()+interval;
+            if (events.onTick) events.onTick();
+            for (auto& [id,child]:s.children) {
+                if (s.quit) break;
+                child.update(s.platform->state(id)); child.frame();
+            }
+            if (!s.quit) s.platform->dispatchUntil(deadline);
+        }
+        if (events.onClosing) events.onClosing();
+    }
+    s.platform->events={};
+    for (auto& [id,child]:s.children) {child.destroy(); s.platform->destroyChild(id);}
+    s.children.clear();
+    for (auto& entry:s.hosts) s.platform->destroyHost(entry.first);
+    s.hosts.clear(); s.platform.reset(); s.running=false;
+    return ok ? 0 : 1;
+}
+}
