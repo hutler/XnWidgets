@@ -34,6 +34,10 @@ int main() {
                 NSTextField* label = controls[0];
                 verified = compact && [label.stringValue isEqualToString:@"Updated"] && !update.enabled &&
                            [window.title isEqualToString:@"Updated title"];
+                if (!verified) NSLog(@"reps=%lu position=%ld expected=%ld tip=%@ name=%@ key=%@ frame=%@ close=%@ frame=%@ label=%@ enabled=%d title=%@",
+                    (unsigned long)update.image.representations.count, (long)update.imagePosition, (long)NSImageOnly,
+                    update.toolTip, update.accessibilityLabel, update.keyEquivalent, NSStringFromRect(update.frame),
+                    close.title, NSStringFromRect(close.frame), label.stringValue, update.enabled, window.title);
                 [(NSButton*)controls[2] performClick:nil];
                 return;
             }

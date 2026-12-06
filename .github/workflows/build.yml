@@ -25,7 +25,8 @@ jobs:
         run: ctest --test-dir build -C Release --output-on-failure --no-tests=error
       - name: Test with an X11 display
         if: runner.os == 'Linux'
-        run: xvfb-run -a ctest --test-dir build -C Release --output-on-failure --no-tests=error
+        # Sequential GUI tests close and reopen the last X connection.
+        run: xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" ctest --test-dir build -C Release --output-on-failure --no-tests=error
       - name: Restore decorated windows under Openbox
         if: runner.os == 'Linux'
         run: |

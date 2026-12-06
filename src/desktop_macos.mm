@@ -107,20 +107,20 @@ public:
                 std::max<CGFloat>(1, content.bounds.size.width - 2 * model.padding), item.height);
             if (item.button) {
                 NSButton* button = (NSButton*)ctrl;
-                button.toolTip = item.tooltip.empty() ? nil : [NSString stringWithUTF8String:item.tooltip.c_str()];
-                [button setAccessibilityLabel:caption];
+                button.bezelColor = color(item.background);
+                button.attributedTitle = [[NSAttributedString alloc] initWithString:caption
+                    attributes:@{NSForegroundColorAttributeName: color(item.foreground),
+                                 NSFontAttributeName: ctrl.font}];
                 button.image = item.icon ? buttonImage(*item.icon, item.iconSize) : nil;
                 button.imagePosition = item.iconOnly ? NSImageOnly : item.icon ? NSImageLeading : NSNoImage;
+                button.toolTip = item.tooltip.empty() ? nil : [NSString stringWithUTF8String:item.tooltip.c_str()];
+                [button setAccessibilityLabel:caption];
                 if (item.shortcut) {
                     unichar key = static_cast<unichar>(std::tolower(item.shortcut));
                     button.keyEquivalent = [NSString stringWithCharacters:&key length:1];
                     button.keyEquivalentModifierMask = (item.ctrl ? NSEventModifierFlagCommand : 0) |
                         (item.shift ? NSEventModifierFlagShift : 0) | (item.alt ? NSEventModifierFlagOption : 0);
                 }
-                button.bezelColor = color(item.background);
-                button.attributedTitle = [[NSAttributedString alloc] initWithString:caption
-                    attributes:@{NSForegroundColorAttributeName: color(item.foreground),
-                                 NSFontAttributeName: ctrl.font}];
             } else {
                 NSTextField* field = (NSTextField*)ctrl;
                 field.stringValue = caption;
