@@ -5,6 +5,7 @@
 #include "xn/dock.hpp"
 #include "paint_buffer_win32.hpp"
 #include "theme_win32.hpp"
+#include "workspace_layout_win32.hpp"
 
 #include <windows.h>
 #include <windowsx.h>
@@ -27,6 +28,7 @@ struct Host {
     HWND hwnd = nullptr;
     UINT dpi = 96;
     bool keepWhenEmpty = false;
+    bool startMaximized = false;
     DockOverlay overlay;
     std::optional<POINT> captionGrab;
     RECT moveStart{};
@@ -68,6 +70,9 @@ struct Session {
     Drag drag;
     bool running = false;
     bool failed = false;
+    bool quitRequested = false;
+    bool layoutReady = false;
+    std::filesystem::path layoutFile;
 
     void paint(Host& h, HDC dc);
     void arrangePanels(Host& h);
@@ -85,6 +90,7 @@ struct Session {
     }
     void press(Host& h, POINT screen, bool doubleClick);
     void closeHost(Host& closing);
+    bool saveLayout() const;
     Host* createHost(RECT bounds);
     LRESULT message(Host* h, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     int run(std::vector<std::vector<PanelId>> windows);
@@ -508,6 +514,11 @@ POINT screenPoint(HWND hwnd, LPARAM packed) {
 
 void Session::closeHost(Host& closing) {
     cancelDrag();
+    if (closing.keepWhenEmpty && !layoutFile.empty()) {
+        quitRequested = true;
+        PostThreadMessageW(GetCurrentThreadId(), WM_NULL, 0, 0);
+        return;
+    }
     for (Host& other : hosts) {
         if (&other == &closing || !other.hwnd) continue;
         Node& target = *areas(other).front().group;
@@ -520,6 +531,16 @@ void Session::closeHost(Host& closing) {
         break;
     }
     DestroyWindow(closing.hwnd);
+}
+
+bool Session::saveLayout() const {
+    std::vector<WindowSnapshot> windows;
+    for (const Host& h : hosts) if (h.hwnd) {
+        auto frame = captureFrame(h.hwnd);
+        if (!frame) return false;
+        windows.push_back({std::move(*frame), h.root});
+    }
+    return replaceLayout(layoutFile, windows);
 }
 
 LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -665,6 +686,9 @@ LRESULT Session::message(Host* h, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_CLOSE:
         closeHost(*h);
         return 0;
+    case WM_ENDSESSION:
+        if (wp && layoutReady && h->keepWhenEmpty && !failed && !layoutFile.empty()) saveLayout();
+        return 0;
     case WM_NCDESTROY:
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
         h->hwnd = nullptr;
@@ -698,6 +722,15 @@ RECT inset(RECT r) {
     InflateRect(&r, -(r.right - r.left) / 12, -(r.bottom - r.top) / 10);
     return r;
 }
+
+void showHost(const Host& h, int command) {
+    const bool maximize = h.startMaximized && (command == SW_SHOWNORMAL || command == SW_SHOWNOACTIVATE ||
+                                               command == SW_SHOWDEFAULT || command == SW_SHOW);
+    ShowWindow(h.hwnd, maximize ? SW_SHOWMAXIMIZED : command);
+    // On the first ShowWindow the shell can substitute its own normal show command.
+    if (maximize && IsWindowVisible(h.hwnd) && !IsIconic(h.hwnd) && !IsZoomed(h.hwnd)) ShowWindow(h.hwnd, SW_MAXIMIZE);
+}
+
 int Session::run(std::vector<std::vector<PanelId>> windows) {
     if (running || order.empty()) return 1;
     if (windows.empty()) windows.push_back(order);
@@ -729,36 +762,47 @@ int Session::run(std::vector<std::vector<PanelId>> windows) {
 
     running = true;
     failed = false;
-    for (size_t i = 0; i < windows.size(); ++i) {
-        RECT work = workArea(monitors[i % monitors.size()]);
-        if (windows.size() == 2 && monitors.size() == 1) {
+    quitRequested = false;
+    auto saved = layoutFile.empty() ? std::vector<WindowLayout>{} : loadLayout(layoutFile, order);
+    const size_t count = saved.empty() ? windows.size() : saved.size();
+    for (size_t i = 0; i < count; ++i) {
+        auto monitor = saved.empty() ? monitors[i % monitors.size()] : savedMonitor(saved[i].frame, monitors);
+        RECT work = workArea(monitor);
+        if (saved.empty() && count == 2 && monitors.size() == 1) {
             const LONG mid = work.left + (work.right - work.left) / 2;
             if (i == 0) work.right = mid;
             else work.left = mid;
         }
         RECT r = inset(work);
         const int offset = static_cast<int>((i / monitors.size()) % 8) * 20;
-        if (windows.size() > 2) OffsetRect(&r, std::min<LONG>(offset, work.right - r.right),
+        if (saved.empty() && count > 2) OffsetRect(&r, std::min<LONG>(offset, work.right - r.right),
                                           std::min<LONG>(offset, work.bottom - r.bottom));
         Host* h = createHost(r);
         if (!h) { failed = true; break; }
         h->keepWhenEmpty = i == 0;
-        h->root.tabs = std::move(windows[i]);
-        h->root.active = h->root.tabs.front();
+        if (saved.empty()) {
+            h->root.tabs = std::move(windows[i]);
+            h->root.active = h->root.tabs.front();
+        } else {
+            if (!positionWindow(h->hwnd, monitor, saved[i].frame)) { failed = true; break; }
+            h->startMaximized = saved[i].frame.maximized;
+            h->root = std::move(saved[i].root);
+        }
         updateTitle(*h);
         if (failed) break;
     }
     if (!failed) {
-        for (Host& h : hosts) if (!h.keepWhenEmpty) ShowWindow(h.hwnd, SW_SHOWNOACTIVATE);
+        layoutReady = true;
+        for (Host& h : hosts) if (!h.keepWhenEmpty) showHost(h, SW_SHOWNOACTIVATE);
         STARTUPINFOW startup{};
         startup.cb = sizeof(startup);
         GetStartupInfoW(&startup);
-        ShowWindow(hosts.front().hwnd, startup.dwFlags & STARTF_USESHOWWINDOW ? startup.wShowWindow : SW_SHOWNORMAL);
+        showHost(hosts.front(), startup.dwFlags & STARTF_USESHOWWINDOW ? startup.wShowWindow : SW_SHOWNORMAL);
     }
 
     MSG msg{};
     int result = 0;
-    while (!failed) {
+    while (!failed && !quitRequested) {
         hosts.remove_if([](const Host& h) { return !h.hwnd; });
         if (hosts.empty()) break;
         const BOOL received = GetMessageW(&msg, nullptr, 0, 0);
@@ -776,6 +820,8 @@ int Session::run(std::vector<std::vector<PanelId>> windows) {
         if (!handled) { TranslateMessage(&msg); DispatchMessageW(&msg); }
     }
     cancelDrag();
+    if (!failed && !result && !layoutFile.empty() && !saveLayout()) failed = true;
+    layoutReady = false;
     for (Host& h : hosts) if (h.hwnd) DestroyWindow(h.hwnd);
     for (auto& entry : panels) entry.second.view.reset();
     hosts.clear();
@@ -793,6 +839,17 @@ Workspace::Workspace(std::wstring title, std::function<ui::Theme()> theme)
     session_->theme = std::move(theme);
 }
 Workspace::~Workspace() = default;
+
+bool Workspace::setLayoutFile(std::filesystem::path path) {
+    if (session_->running) return false;
+    if (!path.empty()) {
+        std::error_code error;
+        path = std::filesystem::absolute(path, error);
+        if (error || !path.has_filename()) return false;
+    }
+    session_->layoutFile = std::move(path);
+    return true;
+}
 
 bool Workspace::addPanel(Panel panel) {
     if (session_->running || panel.id <= 0 || panel.title.empty() || session_->panels.count(panel.id)) return false;

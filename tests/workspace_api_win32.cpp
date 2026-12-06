@@ -23,7 +23,8 @@ void check() {
     bool scoped = true;
     form.onAction = [&](ui::FormView& view, ui::Id) {
         ++actions;
-        scoped = scoped && workspace.form(7) == &view && !workspace.addPanel({42, L"Late", ui::Form{}});
+        scoped = scoped && workspace.form(7) == &view && !workspace.addPanel({42, L"Late", ui::Form{}}) &&
+            !workspace.setLayoutFile(L"late.xndock");
         auto* other = workspace.form(9);
         if (other) other->setText(1, L"Draft");
         scoped = scoped && other && workspace.dockPanel(9, 7, dock::Placement::right) &&
@@ -42,6 +43,7 @@ void check() {
     require(workspace.run({{7, 7}}) != 0 && workspace.run({{23}}) != 0 &&
             workspace.run({{}, {7, 9}}) != 0 && workspace.run({{7}}) != 0,
             "invalid initial layouts are rejected");
+    require(workspace.setLayoutFile(L"layout.xndock") && workspace.setLayoutFile({}), "disable persistence before run");
     const auto timer = SetTimer(nullptr, 0, 20, closeForm);
     require(timer != 0, "test callback timer");
     const int first = workspace.run();

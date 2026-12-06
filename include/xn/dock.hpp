@@ -2,6 +2,7 @@
 
 #include "xn/dock_placement.hpp"
 #include "xn/ui.hpp"
+#include <filesystem>
 #include <variant>
 
 namespace xn::dock {
@@ -42,6 +43,13 @@ public:
     // support the standard widget tree and callbacks, with no top-level menu.
     // FormView::close() requests closure of the containing native window.
     bool addPanel(Panel panel);
+
+    // Before run(), opt in to restoring and saving the layout at this path.
+    // Use stable panel IDs across launches. An empty path disables persistence.
+    // With persistence, closing the first host saves all windows and ends run().
+    // An unusable layout falls back to the initial windows passed to run().
+    // A failed save makes run() return nonzero.
+    bool setLayoutFile(std::filesystem::path path);
 
     // One tab group per initial native window. The first is the persistent host.
     // An empty layout opens all panels in registration order in a single window.

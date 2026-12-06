@@ -2,11 +2,11 @@
 
 A compact C++17 desktop UI library with a declarative widget tree, native windows and optional docking. The public widget and theme descriptions live in `include/xn`. The library uses Win32, X11 and AppKit directly.
 
-## Platform support in 0.6.0
+## Platform support in 0.7.0
 
 | Platform | Available |
 | --- | --- |
-| Windows 10/11 | Widget catalog, settings, stand-alone splitters and docking between top-level windows. |
+| Windows 10/11 | Widget catalog, settings, stand-alone splitters and docking between top-level windows with optional layout persistence. |
 | Linux (X11 or XWayland) | Top-level windows and interactive forms with a column of labels and buttons. X11 handles events and Xft draws UTF-8 text. |
 | macOS | Top-level windows and the same form API using AppKit text fields and buttons on the main thread. |
 
@@ -22,7 +22,7 @@ Download the archive for your platform from [Releases](https://github.com/hutler
 | `XnGallery` | On the Properties tab (Свойства), edit a name, numeric scale, visibility and color. Switch objects to see their independent values. The Collections tab includes tree icons and a 100,000-row virtual table. |
 | `XnSettings` | Adjust the scale with the slider or numeric field. Select the custom theme on the appearance tab to change its accent color. Apply saves preferences for the demos. |
 | `XnSplitter` | Drag a divider independently of the docking system. |
-| `XnNotes` | Write in **Черновик** and watch the word count in **Сведения**. Give the note a title, then dock and detach either panel. Both fields keep their contents. |
+| `XnNotes` | Dock **Сведения** beside **Черновик** and drag the divider, or put both panels in one tab group. Close the main window and reopen Notes to restore your layout. You can also leave a panel floating on another monitor. Note text and title live for the current session. |
 | `XnWidgets` | Select an object in **Иерархия** and edit its name, scale, visibility and color directly in **Инспектор**. Open **Сцена** to see it, or dock Inspector against an edge to keep the scene and controls side by side. Edits live for the current session. |
 
 To detach **Инспектор** from a combined window, drag its tab into the center of its own pane and release. This also works when the window is maximized. You can also drop the tab outside the workspace or double-click it to detach.
@@ -49,7 +49,11 @@ int main() {
 }
 ```
 
-`run()` opens all panels as tabs in registration order. For an explicit layout, list each panel exactly once. During a UI callback, `workspace.dockPanel(20, 10, xn::dock::Placement::right)` splits the editor and places Properties on its right. `floatPanel(20)` detaches it. `form(20)` accesses the same live controls after either operation. Closing a host returns its panels to another open host. Closing the last window ends the session.
+`run()` opens all panels as tabs in registration order. For an explicit layout, list each panel exactly once. During a UI callback, `workspace.dockPanel(20, 10, xn::dock::Placement::right)` splits the editor and places Properties on its right. `floatPanel(20)` detaches it. `form(20)` accesses the same live controls after either operation. By default, closing a host returns its panels to another open host. Closing the last window ends the session.
+
+To remember a layout, call `workspace.setLayoutFile(path)` before `run()` and keep panel IDs stable across releases. With persistence enabled, closing the first window saves the whole workspace and ends the session. Closing a floating window returns its panels to another host. The next launch restores tab order and selection, split directions and proportions, monitor placement, normal window sizes and maximized state. If a monitor is missing, its windows move onto the primary work area at the current DPI.
+
+The path belongs to the application. Notes uses `%LOCALAPPDATA%\XnWidgets\Notes\layout.xndock`. The workspace creates the parent directory and replaces the file atomically on save. A failed save makes `run()` return a nonzero result. A missing, invalid or entirely obsolete layout opens the initial windows passed to `run()`. Removed panels are pruned and new panels join the first tab group of the main host.
 
 To try an independent CMake project, build the [Notes example](examples/notes/main.cpp) directly from the repository root.
 

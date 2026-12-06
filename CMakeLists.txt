@@ -1,12 +1,12 @@
 cmake_minimum_required(VERSION 3.20)
-project(XnWidgets VERSION 0.6.0 LANGUAGES CXX)
+project(XnWidgets VERSION 0.7.0 LANGUAGES CXX)
 
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR AND NOT DEFINED CMAKE_MSVC_RUNTIME_LIBRARY)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 option(XN_BUILD_EXAMPLES "Build the XnWidgets example applications" ON)
 
-add_library(xn_dock STATIC src/dock.cpp)
+add_library(xn_dock STATIC src/dock.cpp src/dock_layout_file.cpp)
 target_include_directories(xn_dock PUBLIC src include)
 target_compile_features(xn_dock PUBLIC cxx_std_17)
 
@@ -35,6 +35,9 @@ if(BUILD_TESTING)
     add_executable(xn_dock_guides_test tests/dock_guides.cpp)
     target_link_libraries(xn_dock_guides_test PRIVATE xn_dock)
     add_test(NAME dock_guide_geometry COMMAND xn_dock_guides_test)
+    add_executable(xn_dock_layout_test tests/dock_layout_file.cpp)
+    target_link_libraries(xn_dock_layout_test PRIVATE xn_dock)
+    add_test(NAME dock_layout_file COMMAND xn_dock_layout_test)
 endif()
 
 if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -77,7 +80,7 @@ if(WIN32)
         _WIN32_WINNT=0x0A00)
     target_link_libraries(xn_ui PUBLIC xn_ui_model PRIVATE user32 gdi32 dwmapi advapi32 comctl32 comdlg32)
 
-    add_library(xn_workspace STATIC src/workspace_win32.cpp src/dock_overlay_win32.cpp)
+    add_library(xn_workspace STATIC src/workspace_win32.cpp src/workspace_layout_win32.cpp src/dock_overlay_win32.cpp)
     target_compile_definitions(xn_workspace PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN
         _WIN32_WINNT=0x0A00)
     target_link_libraries(xn_workspace PUBLIC xn_ui PRIVATE xn_dock user32 gdi32)
@@ -126,6 +129,7 @@ if(WIN32)
         add_test(NAME dock_caption_windows COMMAND xn_monitor_test $<TARGET_FILE:XnWidgets> --caption)
         add_test(NAME dock_live_paint_windows COMMAND xn_monitor_test $<TARGET_FILE:XnWidgets> --paint)
         add_test(NAME notes_docking_windows COMMAND xn_monitor_test $<TARGET_FILE:XnNotes> --notes)
+        add_test(NAME notes_restart_windows COMMAND xn_monitor_test $<TARGET_FILE:XnNotes> --notes-restart)
         add_executable(xn_workspace_api_test tests/workspace_api_win32.cpp)
         target_link_libraries(xn_workspace_api_test PRIVATE xn_workspace user32)
         if(MSVC)
@@ -133,7 +137,7 @@ if(WIN32)
         endif()
         add_test(NAME workspace_api_windows COMMAND xn_workspace_api_test)
         set_tests_properties(dock_roundtrip_windows dock_mixed_dpi_windows dock_undock_windows dock_right_windows
-                             dock_guides_windows dock_caption_windows dock_live_paint_windows notes_docking_windows workspace_api_windows
+                             dock_guides_windows dock_caption_windows dock_live_paint_windows notes_docking_windows notes_restart_windows workspace_api_windows
                              PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30)
         add_executable(xn_property_grid_test tests/property_grid_win32.cpp)
         target_compile_features(xn_property_grid_test PRIVATE cxx_std_17)

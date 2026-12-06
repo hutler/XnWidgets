@@ -2,6 +2,8 @@
 #include "split_layout.hpp"
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <vector>
 
 namespace {
@@ -138,6 +140,165 @@ void checkLayoutPaint(const wchar_t* exe, std::wstring& desktop) {
 }
 
 enum class RightDrop { coveredEdge, outerQuarter, resizeBorder };
+
+struct NotesProfile {
+    std::filesystem::path root = std::filesystem::temp_directory_path() /
+        (L"XnNotes-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
+    std::filesystem::path file = root / L"XnWidgets" / L"Notes" / L"layout.xndock";
+    NotesProfile() {
+        require(std::filesystem::create_directory(root), "create private Notes profile");
+        require(SetEnvironmentVariableW(L"LOCALAPPDATA", root.c_str()), "pass private profile to Notes");
+    }
+    ~NotesProfile() {
+        std::error_code ec;
+        // Only remove the file and directories owned by this test process.
+        for (auto path : {file, file.parent_path(), root / L"XnWidgets", root}) std::filesystem::remove(path, ec);
+    }
+};
+
+void closeNotes(DemoProcess& demo, HWND main, DWORD expectedCode = 0) {
+    SendMessageW(main, WM_CLOSE, 0, 0);
+    DWORD code;
+    require(WaitForSingleObject(demo.process, 5000) == WAIT_OBJECT_0 && GetExitCodeProcess(demo.process, &code) &&
+            code == expectedCode, "Notes exits with the expected layout save result");
+}
+
+void maximizeNotes(HWND main, bool maximize) {
+    require(PostMessageW(main, WM_SYSCOMMAND, maximize ? SC_MAXIMIZE : SC_RESTORE, 0), "queue window command");
+    for (int i = 0; i < 100; ++i) {
+        SendMessageW(main, WM_NULL, 0, 0);
+        if (bool(IsZoomed(main)) == maximize) return;
+        Sleep(10);
+    }
+    require(false, "Notes applied maximize or restore on its own UI thread");
+}
+
+void checkNotesRestarts(const wchar_t* exe, std::wstring& desktop, const NotesProfile& profile) {
+    constexpr auto draftTitle = L"Черновик — Заметки", infoTitle = L"Сведения — Заметки";
+    RECT mainRect{}, toolRect{}, splitRect{};
+    {
+        DemoProcess demo;
+        demo.start(exe, desktop);
+        HWND main = demo.window(hostClass, draftTitle), tool = demo.window(hostClass, infoTitle);
+        for (auto w : {main, tool}) {
+            const auto r = bounds(w);
+            require(SetWindowPos(w, nullptr, r.left + 13, r.top + 17, r.right - r.left - 23, r.bottom - r.top - 29,
+                                 SWP_NOZORDER | SWP_NOACTIVATE), "customize window bounds");
+        }
+        mainRect = bounds(main);
+        toolRect = bounds(tool);
+        maximizeNotes(main, true);
+        closeNotes(demo, main);
+        require(std::filesystem::file_size(profile.file) > 0, "layout saved to isolated user profile");
+    }
+    {
+        DemoProcess demo;
+        demo.start(exe, desktop);
+        HWND main = demo.window(hostClass, draftTitle), tool = demo.window(hostClass, infoTitle);
+        require(IsZoomed(main), "maximized host restored");
+        maximizeNotes(main, false);
+        auto a = bounds(main), b = bounds(tool);
+        require(EqualRect(&a, &mainRect) && EqualRect(&b, &toolRect), "both normal window rectangles restored exactly");
+        RECT r{};
+        GetClientRect(main, &r);
+        drag(tool, toScreen(tool, 12, 12), toScreen(main, r.right - 5, r.bottom / 2));
+        HWND bar = FindWindowExW(main, nullptr, L"XnWidgets.Splitter", nullptr);
+        auto handle = bounds(bar);
+        const POINT grab{(handle.left + handle.right) / 2, (handle.top + handle.bottom) / 2};
+        const POINT end{grab.x - r.right / 9, grab.y};
+        pointer(bar, WM_LBUTTONDOWN, grab);
+        pointer(bar, WM_MOUSEMOVE, end);
+        pointer(bar, WM_LBUTTONUP, end);
+        splitRect = bounds(bar);
+        require(splitRect.left < handle.left - 2 && !IsWindow(tool), "resize right split before shutdown");
+        closeNotes(demo, main);
+    }
+    {
+        DemoProcess demo;
+        demo.start(exe, desktop);
+        HWND main = demo.window(hostClass, L"Черновик + Сведения — Заметки");
+        HWND bar = FindWindowExW(main, nullptr, L"XnWidgets.Splitter", nullptr);
+        HWND draft = FindWindowExW(main, nullptr, L"#32770", L"Черновик");
+        HWND info = FindWindowExW(main, nullptr, L"#32770", L"Сведения");
+        auto r = bounds(bar);
+        if (!EqualRect(&r, &splitRect)) {
+            std::fprintf(stderr, "divider before (%ld,%ld)-(%ld,%ld), after (%ld,%ld)-(%ld,%ld)\n",
+                splitRect.left, splitRect.top, splitRect.right, splitRect.bottom, r.left, r.top, r.right, r.bottom);
+        }
+        require(EqualRect(&r, &splitRect) && IsWindowVisible(draft) && IsWindowVisible(info) &&
+                std::abs(bounds(draft).right - r.left) <= 1 && std::abs(bounds(info).left - r.right) <= 1,
+                "resized divider and both panels return to the same sides");
+        const POINT firstTab = toScreen(main, 16, 12);
+        drag(main, {bounds(info).left + 14, firstTab.y}, firstTab);
+        require(IsWindowVisible(info) && !IsWindowVisible(draft) && !IsWindow(bar), "second tab selected before exit");
+        closeNotes(demo, main);
+    }
+    {
+        DemoProcess demo;
+        demo.start(exe, desktop);
+        HWND main = demo.window(hostClass, infoTitle);
+        HWND draft = FindWindowExW(main, nullptr, L"#32770", L"Черновик");
+        HWND info = FindWindowExW(main, nullptr, L"#32770", L"Сведения");
+        require(draft && info && IsWindowVisible(info) && !IsWindowVisible(draft) &&
+                !FindWindowExW(main, nullptr, L"XnWidgets.Splitter", nullptr), "restored tab group selects second tab");
+        const auto first = toScreen(main, 16, 12);
+        pointer(main, WM_LBUTTONDOWN, first);
+        pointer(main, WM_LBUTTONUP, first);
+        require(IsWindowVisible(draft) && !IsWindowVisible(info), "draft remains the first tab");
+        RECT area{};
+        GetClientRect(main, &area);
+        const auto tab = std::min<LONG>(MulDiv(112, GetDpiForWindow(main), 96), area.right / 2);
+        drag(main, toScreen(main, tab + tab / 2, 12), toScreen(main, area.right / 2, area.bottom / 2));
+        HWND tornOff = GetParent(info);
+        require(tornOff != main && IsWindowVisible(tornOff), "tear second tab out of restored group");
+        toolRect = bounds(tornOff);
+        closeNotes(demo, main);
+    }
+    {
+        DemoProcess demo;
+        demo.start(exe, desktop);
+        HWND main = demo.window(hostClass, draftTitle);
+        auto r = bounds(demo.window(hostClass, infoTitle));
+        require(EqualRect(&r, &toolRect), "newly detached panel reopens at its tear-off position and size");
+        closeNotes(demo, main);
+    }
+    {
+        std::ofstream(profile.file, std::ios::trunc) << "XnDock 1 1\nwindow";
+        DemoProcess demo;
+        demo.start(exe, desktop);
+        HWND main = demo.window(hostClass, draftTitle);
+        require(demo.window(hostClass, infoTitle) != main, "truncated layout opens both default windows");
+        closeNotes(demo, main);
+    }
+    {
+        // A saved screen which is no longer present, with a different scale and work area.
+        const auto primary = MonitorFromPoint({0,0}, MONITOR_DEFAULTTOPRIMARY);
+        MONITORINFO screen{sizeof(screen)};
+        require(GetMonitorInfoW(primary, &screen), "read current primary work area");
+        std::ofstream(profile.file, std::ios::trunc) << "XnDock 1 1\nwindow \"absent\" 192 8000 4000 "
+            "7500 3900 600 400 0\ntabs 20 2 10 20\n";
+        DemoProcess demo;
+        demo.start(exe, desktop);
+        HWND main = demo.window(hostClass, infoTitle);
+        const auto r = bounds(main);
+        const auto dpi = GetDpiForWindow(main);
+        require(MonitorFromWindow(main, MONITOR_DEFAULTTONULL) == primary &&
+                r.right == screen.rcWork.right && r.bottom == screen.rcWork.bottom &&
+                r.right - r.left == std::min<LONG>(screen.rcWork.right - screen.rcWork.left, MulDiv(600, dpi, 192)) &&
+                r.bottom - r.top == std::min<LONG>(screen.rcWork.bottom - screen.rcWork.top, MulDiv(400, dpi, 192)),
+                "missing monitor remaps to the current work area with its current DPI");
+        // Deny replacement and verify the previous complete layout survives the failed save.
+        HANDLE lock = CreateFileW(profile.file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        require(lock != INVALID_HANDLE_VALUE, "lock previous layout");
+        closeNotes(demo, main, 1);
+        CloseHandle(lock);
+        std::ifstream previous(profile.file);
+        std::string header, frame;
+        require(std::getline(previous, header) && std::getline(previous, frame) && frame.find("absent") != std::string::npos,
+                "failed replacement preserves the previous layout");
+    }
+}
 
 void checkNotes(const wchar_t* exe, std::wstring& desktop) {
     DemoProcess demo;
@@ -406,7 +567,12 @@ int wmain(int argc, wchar_t** argv) {
     const bool mixed = std::wstring(argv[2]) == L"--mixed";
     bool unavailable = false;
     int status = win32test::onDesktop([&](std::wstring& desktop) {
-        if (std::wstring(argv[2]) == L"--notes") { checkNotes(argv[1], desktop); return; }
+        if (std::wstring(argv[2]) == L"--notes" || std::wstring(argv[2]) == L"--notes-restart") {
+            NotesProfile profile;
+            if (std::wstring(argv[2]) == L"--notes") checkNotes(argv[1], desktop);
+            else checkNotesRestarts(argv[1], desktop, profile);
+            return;
+        }
         if (std::wstring(argv[2]) == L"--caption") {
             for (auto drop : {CaptionDrop::onArrow, CaptionDrop::away, CaptionDrop::cancel})
                 checkCaption(argv[1], desktop, drop);
