@@ -137,6 +137,66 @@ void checkLayoutPaint(const wchar_t* exe, std::wstring& desktop) {
     }
 }
 
+enum class RightDrop { coveredEdge, outerQuarter, resizeBorder };
+
+void checkRightDock(const wchar_t* exe, std::wstring& desktop, RightDrop drop) {
+    DemoProcess demo;
+    demo.start(exe, desktop);
+    HWND main = demo.window(hostClass, L"Сцена — XnWidgets");
+    HWND tool = demo.window(hostClass, L"Инспектор — XnWidgets");
+    HWND form = FindWindowExW(tool, nullptr, L"#32770", L"Свойства объекта");
+    if (drop != RightDrop::resizeBorder) ShowWindow(main, SW_MAXIMIZE);
+    RECT r{};
+    GetClientRect(main, &r);
+    const bool overlap = drop == RightDrop::coveredEdge;
+    int x = r.right * 4 / 5;
+    if (overlap) x = r.right - 1;
+    if (drop == RightDrop::resizeBorder) x = r.right;
+    const POINT end = toScreen(main, x, r.bottom / 2);
+    const POINT pos = overlap ? POINT{end.x - 140, end.y - 110} : toScreen(main, 15, 50);
+    HWND blocker = nullptr;
+    if (overlap) {
+        blocker = CreateWindowExW(WS_EX_NOACTIVATE, L"BUTTON", L"Other application", WS_POPUP | WS_VISIBLE,
+            end.x - 30, end.y - 30, 60, 60, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+        require(blocker && WindowFromPoint(end) == blocker, "external window initially covers the target");
+    }
+    require(SetWindowPos(tool, HWND_TOPMOST, pos.x, pos.y, 350, 260, SWP_NOACTIVATE), "place floating inspector");
+    const POINT start = toScreen(tool, 18, 12);
+    if (overlap) {
+        const LONG_PTR style = GetWindowLongPtrW(tool, GWL_EXSTYLE);
+        require(GetAncestor(WindowFromPoint(end), GA_ROOT) == tool, "floating inspector covers right edge");
+        pointer(tool, WM_LBUTTONDOWN, start);
+        pointer(tool, WM_MOUSEMOVE, end);
+        require(!IsWindowVisible(FindWindowExW(main, nullptr, L"STATIC", nullptr)),
+                "another application between the two hosts blocks docking");
+        pointer(tool, WM_LBUTTONUP, end);
+        require(GetParent(form) == tool, "blocked drop keeps the existing floating window");
+        DestroyWindow(blocker);
+        pointer(tool, WM_LBUTTONDOWN, start);
+        pointer(tool, WM_MOUSEMOVE, end);
+        SendMessageW(tool, WM_KEYDOWN, VK_ESCAPE, 1);
+        pointer(tool, WM_LBUTTONUP, end);
+        require(GetParent(form) == tool && GetWindowLongPtrW(tool, GWL_EXSTYLE) == style &&
+                GetAncestor(WindowFromPoint(end), GA_ROOT) == tool, "cancel restores the floating inspector");
+    }
+    pointer(tool, WM_LBUTTONDOWN, start);
+    pointer(tool, WM_MOUSEMOVE, end);
+    GUITHREADINFO input{sizeof(input)};
+    require(GetGUIThreadInfo(GetWindowThreadProcessId(tool, nullptr), &input) && input.hwndCapture == tool,
+            "floating tab retains capture above the destination");
+    HWND frame = FindWindowExW(main, nullptr, L"STATIC", nullptr);
+    require(frame && IsWindowVisible(frame), "right drop preview is visible");
+    const RECT outline = bounds(frame);
+    const POINT half = toScreen(main, r.right / 2, 0), right = toScreen(main, r.right, 0);
+    require(std::abs(outline.left - half.x) <= MulDiv(10, GetDpiForWindow(main), 96) &&
+            std::abs(outline.right - right.x) <= 1, "preview outlines the right half of the scene");
+    pointer(tool, WM_LBUTTONUP, end);
+    HWND divider = FindWindowExW(main, nullptr, L"XnWidgets.Splitter", nullptr);
+    require(!IsWindow(tool) && GetParent(form) == main && divider && IsWindowVisible(form) &&
+            std::abs(bounds(form).left - bounds(divider).right) <= 1 &&
+            std::abs(bounds(form).right - right.x) <= 1, "live inspector docks to the right of the divider");
+}
+
 void roundTrip(const wchar_t* exe, std::wstring& desktop, const Screen& dest, const Screen& origin) {
     DemoProcess demo;
     demo.start(exe, desktop);
@@ -194,6 +254,11 @@ int wmain(int argc, wchar_t** argv) {
     const bool mixed = std::wstring(argv[2]) == L"--mixed";
     bool unavailable = false;
     int status = win32test::onDesktop([&](std::wstring& desktop) {
+        if (std::wstring(argv[2]) == L"--right") {
+            for (auto drop : {RightDrop::coveredEdge, RightDrop::outerQuarter, RightDrop::resizeBorder})
+                checkRightDock(argv[1], desktop, drop);
+            return;
+        }
         if (std::wstring(argv[2]) == L"--undock") { checkSingleHost(argv[1], desktop); return; }
         if (std::wstring(argv[2]) == L"--paint") { checkLayoutPaint(argv[1], desktop); return; }
         std::vector<Screen> screens;

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(XnWidgets VERSION 0.4.1 LANGUAGES CXX)
+project(XnWidgets VERSION 0.4.2 LANGUAGES CXX)
 
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
@@ -98,8 +98,9 @@ if(WIN32)
         add_test(NAME dock_roundtrip_windows COMMAND xn_monitor_test $<TARGET_FILE:XnWidgets> --roundtrip)
         add_test(NAME dock_mixed_dpi_windows COMMAND xn_monitor_test $<TARGET_FILE:XnWidgets> --mixed)
         add_test(NAME dock_undock_windows COMMAND xn_monitor_test $<TARGET_FILE:XnWidgets> --undock)
+        add_test(NAME dock_right_windows COMMAND xn_monitor_test $<TARGET_FILE:XnWidgets> --right)
         add_test(NAME dock_live_paint_windows COMMAND xn_monitor_test $<TARGET_FILE:XnWidgets> --paint)
-        set_tests_properties(dock_roundtrip_windows dock_mixed_dpi_windows dock_undock_windows dock_live_paint_windows
+        set_tests_properties(dock_roundtrip_windows dock_mixed_dpi_windows dock_undock_windows dock_right_windows dock_live_paint_windows
                              PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30)
         add_executable(xn_property_grid_test tests/property_grid_win32.cpp)
         target_compile_features(xn_property_grid_test PRIVATE cxx_std_17)

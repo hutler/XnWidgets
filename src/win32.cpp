@@ -53,6 +53,7 @@ struct Drag {
     Node* target = nullptr;
     Zone zone = Zone::tabs;
     bool canDetach = false;
+    LONG_PTR dragStyles = 0;
 };
 
 std::list<Host> hosts; // Nodes stay at stable addresses while windows are open.
@@ -275,8 +276,13 @@ void cancelDrag() {
     auto hwnd = drag.from->hwnd;
     if (drag.over && drag.over->previewFrame) ShowWindow(drag.over->previewFrame, SW_HIDE);
     if (drag.canDetach) redrawFooter(*drag.from);
+    const LONG_PTR dragStyles = drag.dragStyles;
     drag = {};
     if (GetCapture() == hwnd) ReleaseCapture();
+    if (dragStyles) {
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & ~dragStyles);
+        RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
+    }
 }
 
 // A hollow child paints above the embedded controls without intercepting the drag.
@@ -303,6 +309,16 @@ void trackDrag(POINT screen) {
         if (std::abs(screen.x - drag.start.x) < GetSystemMetricsForDpi(SM_CXDRAG, dpi) &&
             std::abs(screen.y - drag.start.y) < GetSystemMetricsForDpi(SM_CYDRAG, dpi)) return;
         drag.moving = true;
+        // A floating single-tab host is the item being dragged. Let native hit
+        // testing see the window below it while the tab retains mouse capture.
+        if (!drag.from->keepWhenEmpty && !drag.from->root.first && drag.source->tabs.size() == 1) {
+            HWND hwnd = drag.from->hwnd;
+            const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            const LONG_PTR flags = WS_EX_LAYERED | WS_EX_TRANSPARENT;
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | flags);
+            if (SetLayeredWindowAttributes(hwnd, 0, 144, LWA_ALPHA)) drag.dragStyles = flags & ~style;
+            else SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style);
+        }
     }
     Host* over = nullptr;
     Node* target = nullptr;
@@ -314,6 +330,11 @@ void trackDrag(POINT screen) {
     for (Host& h : hosts) {
         if (!root || root != h.hwnd) continue;
         Point p = local(h, screen);
+        // Include the host's side resize borders and the last physical pixel
+        // when conversion at fractional DPI rounds up to the logical width.
+        const int width = client(h).w;
+        if (width <= 0) break;
+        p.x = std::clamp(p.x, 0, width - 1);
         for (const Area& a : areas(h)) {
             if (!a.bounds.contains(p)) continue;
             if (!a.group->tabs.empty() && p.y >= a.bounds.y + tabHeight) {
@@ -340,6 +361,11 @@ void trackDrag(POINT screen) {
         drag.target = target;
         drag.zone = zone;
         if (over) showPreview(*over, preview(targetBounds, zone));
+    }
+    if (!over && drag.dragStyles) {
+        RECT floating{};
+        GetWindowRect(drag.from->hwnd, &floating);
+        if (PtInRect(&floating, screen)) canDetach = false;
     }
     canDetach = !over && canDetach;
     if (drag.canDetach != canDetach) {

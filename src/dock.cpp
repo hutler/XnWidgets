@@ -61,11 +61,10 @@ Zone dropZone(Rect r, Point p) {
     // At a corner, prefer the nearest edge. Keep a generous central tab target.
     const int left = p.x - r.x, right = r.x + r.w - 1 - p.x;
     const int top = p.y - r.y, bottom = r.y + r.h - 1 - p.y;
-    const int nearest = std::min({left, right, top, bottom});
-    if (nearest == left && left < std::min(68, r.w / 4)) return Zone::left;
-    if (nearest == right && right < std::min(68, r.w / 4)) return Zone::right;
-    if (nearest == top && top < std::min(68, r.h / 4)) return Zone::top;
-    if (nearest == bottom && bottom < std::min(68, r.h / 4)) return Zone::bottom;
+    const int side = std::min(left, right), end = std::min(top, bottom);
+    const bool nearSide = side < r.w / 4, nearEnd = end < r.h / 4;
+    if (nearSide && (!nearEnd || side <= end)) return left <= right ? Zone::left : Zone::right;
+    if (nearEnd) return top <= bottom ? Zone::top : Zone::bottom;
     return Zone::tabs;
 }
 
