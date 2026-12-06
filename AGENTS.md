@@ -16,6 +16,7 @@ The binary archives include this guide and both walkthroughs. The linked C++ fil
 | A tree that moves multiple application IDs together | `xn_keyed_tree` and `xn_workspace` | [Model and drag/drop contract](docs/keyed-tree.md) |
 | A new form widget or optional editor module | `xn_ui` or `xn_surface` | [Author a widget or extension](docs/authoring-widgets.md) |
 | An easing curve, RGBA gradient or range selector | `xn_curves`, `xn_gradient`, `xn_range_slider` | [Curve Studio integration](docs/curve-tools.md) |
+| 3D transform handles inside an engine-owned viewport | `xn_gizmo` | [World-space rays, overlay primitives and undo integration](docs/engine-gizmo.md) |
 | A drawn, interactive panel or editor extension | `xn_surface` for the interface, `xn_workspace` to host it | [Canvas and input](include/xn/surface.hpp), [nodes and sequencer](examples/tools.cpp) |
 
 ## Conventions for generated applications

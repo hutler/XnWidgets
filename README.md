@@ -16,7 +16,7 @@ XnWidgets is an AI-first C++17 library for building native desktop tools. A codi
 
 ## What runs where
 
-| Platform | Native UI in 0.17.0 |
+| Platform | Native UI in 0.18.0 |
 | --- | --- |
 | Windows 10/11 | Forms, themes, menus, property grids, trees and virtual tables. Dock panels between top-level windows and monitors, then save and restore the layout. |
 | Linux (X11 or XWayland) | Native windows, a basic form with labels and buttons, and a dockable workspace for native X11 render targets, painted surfaces and multi-select trees. Dock layouts survive restarts. |
@@ -40,15 +40,17 @@ The [platform readiness assessment](docs/platform-readiness.md) describes the te
 | A custom-drawn panel | `xn_surface` for drawing and input, `xn_workspace` to host it | [Scene panel](examples/workspace.cpp) |
 | A node graph or a timeline | `xn_nodes` or `xn_sequencer` | [Two-panel demo](examples/tools.cpp) and [extension API](docs/editor-extensions.md) |
 | Easing curves, color gradients or a viewport range slider | `xn_curves`, `xn_gradient`, `xn_range_slider` | [Curve Studio and public APIs](docs/curve-tools.md) |
+| Engine-rendered 3D translation, rotation and scale handles | `xn_gizmo` | [Viewport integration and standalone build](docs/engine-gizmo.md) |
 
 ## Try the demos
 
-On Windows x64, extract the release ZIP and run an executable. The Linux x86-64 and Apple Silicon archives contain `XnBasic`, `XnPlatformDemo` and `XnCurveStudio`. The Linux binaries are built on Ubuntu 24.04 with X11, Xft and RandR.
+On Windows x64, extract the release ZIP and run an executable. The Linux x86-64 and Apple Silicon archives contain `XnBasic`, `XnPlatformDemo`, `XnCurveStudio` and `XnGizmo`. The Linux binaries are built on Ubuntu 24.04 with X11, Xft and RandR.
 
 | Program | Try |
 | --- | --- |
 | `XnBasic` | Try the same two-button counter as on Linux and macOS. |
 | `XnCurveStudio` | Drag a Bézier handle, double-click the gradient to add a color stop, then drag the preview range handles. |
+| `XnGizmo` | Move, rotate and scale a box using 3D handles. Switch to local axes after rotating, or enable snapping. |
 | `XnObjectInspector` | Type **prop 27** in **Search by name** to see both matching props with their parent branches. Choose **Clear** to restore your previous selection, open branches and scroll position. |
 | `XnGallery` | On **Коллекции**, select a document in the 100,000-row virtual table. **Добавить…** inserts after the selection, **Изменить…** edits the name and status, and **Удалить** removes the selected document. Edits live for this session. On **Свойства**, edit a name, numeric scale, visibility and color. |
 | `XnSettings` | Adjust the scale with the slider or numeric field. Select the custom theme on the appearance tab to change its accent color. Apply saves preferences for the demos. |

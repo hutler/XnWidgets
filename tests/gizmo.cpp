@@ -24,6 +24,7 @@ void translation() {
     require(!m.begin(Operation::scale,f,ortho(.75,0)),"keep original capture");
     auto a=m.update(ortho(1.48,.5));
     require(a && near(a->amount,.5) && near(a->applyToPoint({2,3,4}),{2.5,3,4}),"snap constrained movement");
+    require(near(a->applyToVector({1,2,3}),{1,2,3}),"translation preserves the basis");
     auto b=m.update(ortho(1.95,-.2));
     require(b && near(b->amount,1),"absolute displacement");
     require(!m.update({{}, {1,0,0}}),"temporarily parallel");
@@ -47,6 +48,7 @@ void rotation() {
     }
     auto d=m.finish();
     require(d && near(d->applyToPoint({3,3,2}),{2,4,2}) && near(d->applyToPoint(f.pivot),f.pivot),"rotate about pivot");
+    require(near(d->applyToVector({2,0,1}),{0,2,1}),"basis vector uses only the linear part");
     require(m.begin(Operation::rotate,f,ortho(3,3)),"reverse ring press");
     d=m.update(ortho(2,2)); require(d && near(d->amount,-pi/2),"signed rotation");
 }

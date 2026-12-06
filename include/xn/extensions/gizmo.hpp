@@ -28,6 +28,7 @@ struct Delta {
     Vec3 pivot, direction;
     double amount; // World distance, right-handed radians, or a positive scale factor (identity = 1).
     Vec3 applyToPoint(Vec3 initialWorldPoint) const;
+    Vec3 applyToVector(Vec3 initialWorldVector) const; // Linear part for transform basis vectors.
 };
 
 class Manipulator {

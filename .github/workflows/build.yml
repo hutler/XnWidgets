@@ -44,6 +44,12 @@ jobs:
           cmake -S examples/notes -B notes-build
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cmake --build notes-build --config Release --target XnNotes --parallel 4
+      - name: Build standalone engine manipulator
+        shell: bash
+        run: |
+          cmake -S extensions/gizmo -B gizmo-build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build gizmo-build --config Release --parallel 4
+          ctest --test-dir gizmo-build -C Release --output-on-failure --no-tests=error
       - name: Check standalone object inspector walkthrough
         if: runner.os == 'Windows'
         run: |
@@ -59,7 +65,7 @@ jobs:
         run: |
           $version = ((Select-String '^CMAKE_PROJECT_VERSION:STATIC=(.+)$' build/CMakeCache.txt).Matches[0]).Groups[1].Value
           New-Item -ItemType Directory -Path dist | Out-Null
-          $files = 'XnBasic','XnGallery','XnSettings','XnSplitter','XnWidgets','XnNotes','XnTools','XnObjectInspector','XnCurveStudio' | ForEach-Object { "build/Release/$_.exe" }
+          $files = 'XnBasic','XnGallery','XnSettings','XnSplitter','XnWidgets','XnNotes','XnTools','XnObjectInspector','XnCurveStudio','XnGizmo' | ForEach-Object { "build/Release/$_.exe" }
           Compress-Archive -LiteralPath ($files + 'README.md' + 'AGENTS.md' + 'docs' + 'LICENSE') -DestinationPath "dist/XnWidgets-$version-windows-x64.zip"
       - name: Package Linux and macOS examples
         if: runner.os != 'Windows'
@@ -69,7 +75,7 @@ jobs:
           test -n "$version"
           mkdir -p dist
           platform=$(echo "$RUNNER_OS" | tr '[:upper:]' '[:lower:]')
-          tar -czf "dist/XnWidgets-$version-$platform-$(uname -m).tar.gz" LICENSE README.md AGENTS.md docs -C build XnBasic XnPlatformDemo XnCurveStudio
+          tar -czf "dist/XnWidgets-$version-$platform-$(uname -m).tar.gz" LICENSE README.md AGENTS.md docs -C build XnBasic XnPlatformDemo XnCurveStudio XnGizmo
       - uses: actions/upload-artifact@v4
         with:
           name: examples-${{ matrix.os }}

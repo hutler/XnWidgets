@@ -194,10 +194,13 @@ if(NOT XN_BUILD_EXAMPLES)
 endif()
 
 if(WIN32)
+    add_executable(XnGizmo WIN32 examples/gizmo.cpp examples/gui_entry_win32.cpp)
     add_executable(XnCurveStudio WIN32 examples/curve_studio.cpp examples/gui_entry_win32.cpp)
 else()
+    add_executable(XnGizmo examples/gizmo.cpp)
     add_executable(XnCurveStudio examples/curve_studio.cpp)
 endif()
+target_link_libraries(XnGizmo PRIVATE xn_workspace xn_history xn_gizmo)
 target_link_libraries(XnCurveStudio PRIVATE xn_workspace xn_history xn_curves xn_gradient xn_range_slider)
 
 if(WIN32)

@@ -126,13 +126,16 @@ void buildLines(Operation op,const Frame& f,std::vector<Line>& out) {
 Axis hitTest(Operation op,const Frame& frame,Ray ray) {
     return valid(frame) && normalize(ray) ? pick(op,frame,ray).axis : Axis::none;
 }
+Vec3 Delta::applyToVector(Vec3 v) const {
+    if (operation==Operation::translate) return v;
+    const Vec3 axial=mul(direction,dot(direction,v));
+    if (operation==Operation::scale) return add(v,mul(axial,amount-1));
+    const Vec3 planar=sub(v,axial);
+    return add(axial,add(mul(planar,std::cos(amount)),mul(cross(direction,planar),std::sin(amount))));
+}
 Vec3 Delta::applyToPoint(Vec3 initial) const {
     if (operation==Operation::translate) return add(initial,mul(direction,amount));
-    const Vec3 relative=sub(initial,pivot);
-    const Vec3 axial=mul(direction,dot(direction,relative));
-    if (operation==Operation::scale) return add(initial,mul(axial,amount-1));
-    const Vec3 planar=sub(relative,axial);
-    return add(pivot,add(axial,add(mul(planar,std::cos(amount)),mul(cross(direction,planar),std::sin(amount)))));
+    return add(pivot,applyToVector(sub(initial,pivot)));
 }
 bool Manipulator::begin(Operation op,const Frame& f,Ray ray,double step) {
     if (edit_ || !valid(f) || !normalize(ray) || !std::isfinite(step) || step<0) return false;
