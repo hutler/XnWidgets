@@ -1,0 +1,18 @@
+cmake_minimum_required(VERSION 3.20)
+if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+    project(XnGizmo LANGUAGES CXX)
+    include(CTest)
+endif()
+
+add_library(xn_gizmo STATIC gizmo.cpp)
+target_include_directories(xn_gizmo PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../../include")
+target_compile_features(xn_gizmo PUBLIC cxx_std_17)
+if(MSVC)
+    target_compile_options(xn_gizmo PRIVATE /utf-8 /W4)
+endif()
+
+if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR AND BUILD_TESTING)
+    add_executable(xn_gizmo_test ../../tests/gizmo.cpp)
+    target_link_libraries(xn_gizmo_test PRIVATE xn_gizmo)
+    add_test(NAME engine_gizmo COMMAND xn_gizmo_test)
+endif()
