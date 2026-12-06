@@ -55,11 +55,24 @@ void appendMenuItem(NSMenu* menu, SurfaceAction action, bool checked = false) {
 @private NSMenuItem* entry;
     NSMenu* ownedBar;
     NSMenu* previousBar;
+    NSHashTable<NSWindow*>* windows;
 }
+- (void)track:(NSWindow*)window;
 - (void)install;
 - (void)remove;
 @end
 @implementation XNViewMenuController
+- (void)track:(NSWindow*)window {
+    if (!windows) {
+        windows = [NSHashTable weakObjectsHashTable];
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(keyWindowChanged:)
+            name:NSWindowDidBecomeKeyNotification object:nil];
+    }
+    [windows addObject:window];
+}
+- (void)keyWindowChanged:(NSNotification*)notification {
+    if ([windows containsObject:notification.object]) [self install]; else [self remove];
+}
 - (void)install {
     if (!host || !host->viewMenu || entry.menu) return;
     NSMenu* bar = NSApp.mainMenu;
@@ -69,8 +82,11 @@ void appendMenuItem(NSMenu* menu, SurfaceAction action, bool checked = false) {
         auto* app = [bar addItemWithTitle:@"" action:NULL keyEquivalent:@""];
         app.submenu = [NSMenu new];
         app.submenu.autoenablesItems = NO;
-        DesktopHost* owner = host;
-        appendMenuItem(app.submenu, {L"Quit", [owner] { if (owner->events.quit) owner->events.quit(); }});
+        __weak XNViewMenuController* controller = self;
+        appendMenuItem(app.submenu, {L"Quit", [controller] {
+            XNViewMenuController* live = controller;
+            if (live && live->host && live->host->events.quit) live->host->events.quit();
+        }});
         [app.submenu itemAtIndex:0].keyEquivalent = @"q";
         NSApp.mainMenu = bar;
     }
@@ -190,7 +206,6 @@ void appendMenuItem(NSMenu* menu, SurfaceAction action, bool checked = false) {
 @interface XNWorkspaceView : NSView <NSWindowDelegate> {
 @public
     DesktopEvents* events;
-    XNViewMenuController* menus;
     int host;
     std::vector<DesktopTab> headers;
 }
@@ -198,8 +213,6 @@ void appendMenuItem(NSMenu* menu, SurfaceAction action, bool checked = false) {
 @implementation XNWorkspaceView
 - (BOOL)isFlipped { return YES; }
 - (BOOL)acceptsFirstResponder { return YES; }
-- (void)windowDidBecomeKey:(NSNotification*)notification { [menus install]; }
-- (void)windowDidResignKey:(NSNotification*)notification { [menus remove]; }
 - (void)drawRect:(NSRect)dirty {
     [[NSColor windowBackgroundColor] setFill]; NSRectFill(dirty);
     for (const auto& tab:headers) {
@@ -221,7 +234,8 @@ void appendMenuItem(NSMenu* menu, SurfaceAction action, bool checked = false) {
 }
 - (void)mouseUp:(NSEvent*)e {
     auto p=[self.window convertPointToScreen:e.locationInWindow];
-    if (events && events->release) events->release({int(p.x),int(p.y)});
+    auto local=[self convertPoint:e.locationInWindow fromView:nil];
+    if (events && events->release) events->release(host,{int(local.x),int(local.y)},{int(p.x),int(p.y)});
 }
 - (void)cancelOperation:(id)sender { if (events && events->cancel) events->cancel(); }
 - (BOOL)windowShouldClose:(id)sender {
@@ -271,18 +285,21 @@ public:
         if (!window) return false;
         window.releasedWhenClosed=NO; window.title=nsText(title);
         auto* view=[[XNWorkspaceView alloc] initWithFrame:window.contentView.bounds];
-        view->host=id; view->events=&events; view->menus=menus_; window.contentView=view; window.delegate=view;
+        view->host=id; view->events=&events; window.contentView=view; window.delegate=view;
+        if (viewMenu) [menus_ track:window];
         hosts_[id]=window; return true;
     }
     void destroyHost(int id) override {
         auto* window=hosts_.at(id);
-        if (window.keyWindow) [menus_ remove];
         root(id)->events=nullptr; window.delegate=nil; [window close]; hosts_.erase(id);
     }
     void showHost(int id,bool shown) override {
         auto* w=hosts_.at(id);
         if (shown && !w.visible && !w.miniaturized) {
-            if (!NSApp.keyWindow && viewMenu) [w makeKeyAndOrderFront:nil];
+            if (!NSApp.keyWindow && viewMenu) {
+                [menus_ install];
+                [w makeKeyAndOrderFront:nil];
+            }
             else [w orderFront:nil];
         }
         if (!shown && w.visible) [w orderOut:nil];

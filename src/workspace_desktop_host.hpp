@@ -16,7 +16,8 @@ using DesktopMenu = std::vector<DesktopMenuItem>;
 struct DesktopEvents {
     std::function<void(int)> close, resized;
     std::function<void(int,Point)> press, motion;
-    std::function<void(Point)> release; // Screen coordinates on the same connection.
+    // Both positions belong to the same event, even if the WM moves the host before dispatch.
+    std::function<void(int host, Point local, Point screen)> release;
     std::function<void()> cancel;
     std::function<bool(ui::Shortcut)> command;
     std::function<void()> quit;

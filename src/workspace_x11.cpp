@@ -358,7 +358,7 @@ class X11Host final : public DesktopHost {
         else if (e.type==MotionNotify && events.motion)
             events.motion(id,{e.xmotion.x,e.xmotion.y});
         else if (e.type==ButtonRelease && e.xbutton.button==Button1 && events.release)
-            events.release({e.xbutton.x_root,e.xbutton.y_root});
+            events.release(id,{e.xbutton.x,e.xbutton.y},{e.xbutton.x_root,e.xbutton.y_root});
         else if (e.type==KeyPress && XLookupKeysym(&e.xkey,0)==XK_Escape && events.cancel) events.cancel();
     }
 public:

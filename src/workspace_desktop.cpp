@@ -152,17 +152,17 @@ struct Session {
             break;
         }
     }
-    void release(Point screen) {
+    void release(int eventHost, Point local, Point screen) {
         if (divider) {
             const int host=divider->host;
-            if (hosts.count(host)) moveDivider(host,platform->fromScreen(host,screen));
+            if (hosts.count(host)) moveDivider(host,host==eventHost ? local : platform->fromScreen(host,screen));
             divider.reset(); return;
         }
         const auto panel = std::exchange(drag,0);
         if (!panel) return;
         const auto source = owner(panel);
         if (!source) return;
-        const auto p = platform->fromScreen(source,screen);
+        const auto p = source==eventHost ? local : platform->fromScreen(source,screen);
         if (std::abs(p.x-down.x) + std::abs(p.y-down.y) < 6) return;
         if (const auto dest=platform->hostAt(screen)) {
             const auto local=platform->fromScreen(dest,screen);
@@ -331,7 +331,7 @@ int Workspace::run(std::vector<std::vector<PanelId>> windows,const WorkspaceEven
         s.platform->events.resized=[&](int h){ s.arrange(h); };
         s.platform->events.press=[&](int h,Point p){ s.press(h,p); };
         s.platform->events.motion=[&](int h,Point p){ s.moveDivider(h,p); };
-        s.platform->events.release=[&](Point p){ s.release(p); };
+        s.platform->events.release=[&](int h,Point local,Point screen){ s.release(h,local,screen); };
         s.platform->events.cancel=[&]{
             if (s.divider) s.moveDivider(s.divider->host,{},true);
             s.divider.reset(); s.drag=0;

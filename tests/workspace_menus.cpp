@@ -39,6 +39,7 @@ struct Driver {
     void view(NativeHandle probe) {
         [host(probe) makeKeyAndOrderFront:nil];
         menu=[NSApp.mainMenu itemWithTitle:@"View"].submenu;
+        if (!menu) NSLog(@"key=%@ main=%@ bar=%@ items=%@",NSApp.keyWindow,NSApp.mainWindow,NSApp.mainMenu,NSApp.mainMenu.itemArray);
         require(menu!=nil,"View in active workspace menu bar");
         [menu update];
     }
