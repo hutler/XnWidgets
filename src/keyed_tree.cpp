@@ -5,6 +5,13 @@
 namespace xn::ui {
 namespace { constexpr int rowHeight=23, indent=16; }
 
+bool KeyedTree::setLabel(const std::string& id,std::wstring label) {
+    auto it=indices_.find(id);
+    if (it==indices_.end()) return false;
+    items_[it->second].label=std::move(label);
+    return true;
+}
+
 bool KeyedTree::setItems(std::vector<KeyedTreeItem> items) {
     if (items.size()>INT_MAX) return false;
     std::map<std::string,size_t> index;

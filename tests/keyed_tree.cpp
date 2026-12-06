@@ -35,7 +35,10 @@ int main() {
     drag(); dock::SurfaceInput escape{I::key}; escape.key=dock::Key::escape; panel.onInput(escape);input(I::up,3);
     require(!approvals && !moves && tree.selected()==both,"Escape cancels before approval");
     drag();input(I::up,3); require(approvals==1 && !moves,"rejected drop never commits");
-    accept=true;drag();input(I::up,3);
+    accept=true;drag();
+    require(tree.setLabel("world",L"Renamed while dragging") && !tree.setLabel("missing",L"Unused") &&
+            tree.selected()==both,"editing an unrelated label preserves the active drag");
+    input(I::up,3);
     require(approvals==2 && moves==1 && tree.selected()==both,"approved drop commits once and retains stable selection");
     require(!tree.setItems({{"a","b",L"Invalid"}}) && !tree.select({"unknown"}) && tree.selected()==both,"invalid changes are atomic");
 }

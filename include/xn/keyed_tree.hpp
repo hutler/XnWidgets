@@ -13,6 +13,8 @@ public:
     using Keys = std::vector<std::string>;
     // Parent-first document order. Invalid snapshots leave the tree untouched.
     bool setItems(std::vector<KeyedTreeItem> items);
+    // Rename in place, including during a drag. Request a workspace repaint after an external label change.
+    bool setLabel(const std::string& id, std::wstring label);
     Keys selected() const;
     bool select(const Keys& keys);
     bool expand(const std::string& id, bool open);
