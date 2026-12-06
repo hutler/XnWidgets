@@ -6,7 +6,29 @@
 namespace {
 using namespace xn::ui;
 enum Field { advance = 1, reset, editNote, quit, progress, notes, details, pages,
-             category, folders, records, status, noteText, accept, cancel, preset25, preset50, preset75 };
+             category, folders, records, status, noteText, accept, cancel, preset25, preset50, preset75,
+             objectChoice, objectGroup, lookGroup, objectName, objectScale, objectVisible, objectColor };
+
+struct ObjectProperties {
+    std::wstring name;
+    double scale;
+    bool visible;
+    Color color;
+};
+
+Widget propertyPage(const ObjectProperties& first) {
+    auto general = propertyGrid({
+        {L"&Имя", textField(objectName, first.name)},
+        {L"&Масштаб", numberField(objectScale, first.scale, {0.1, 10.0, 0.1})}
+    });
+    auto appearance = propertyGrid({
+        {L"&Видимость", checkBox(objectVisible, L"Показывать объект", first.visible)},
+        {L"&Цвет", colorPicker(objectColor, L"Выбрать", first.color)}
+    });
+    return scrollArea(column({propertyGrid({{L"&Объект", comboBox(objectChoice,
+        {L"Объект 1", L"Объект 2"}, 0)}}), section(objectGroup, L"Основные", std::move(general)),
+        section(lookGroup, L"Оформление", std::move(appearance))}, 10));
+}
 
 std::shared_ptr<const Icon> plusIcon() {
     auto icon = std::make_shared<Icon>();
@@ -104,9 +126,12 @@ Form gallery() {
     inset.padding = 6;
     inset.maxWidth = 500;
     inset.horizontal = Align::stretch;
+    std::vector<ObjectProperties> objects{{L"Платформа", 1.0, true, 0x428bca},
+                                          {L"Источник света", 2.0, false, 0xffc857}};
     form.content = column({toolbar({step, clear, edit}), tabs(pages, {
         {L"Элементы управления", scrollArea(frame(std::move(controls), inset))},
-        {L"Коллекции", std::move(collections)}}), label(L"Выполнено 25 %", status)}, 10);
+        {L"Коллекции", std::move(collections)}, {L"Свойства", propertyPage(objects.front())}}),
+        label(L"Выполнено 25 %", status)}, 10);
 
     form.onAction = [theme = form.theme, scale = form.scale](FormView& view, Id id) {
         if (id == quit) { view.close(); return; }
@@ -121,7 +146,27 @@ Form gallery() {
         view.setProgressValue(progress, value);
         view.setText(status, L"Выполнено " + std::to_wstring(value) + L" %");
     };
-    form.onChange = [](FormView& view, Id id) {
+    form.onChange = [objects = std::move(objects), updating = false](FormView& view, Id id) mutable {
+        if (updating) return;
+        if (id == objectChoice || id == objectName || id == objectScale || id == objectVisible || id == objectColor) {
+            const int index = view.selectedIndex(objectChoice);
+            if (index < 0 || static_cast<size_t>(index) >= objects.size()) return;
+            auto& obj = objects[index];
+            if (id == objectChoice) {
+                updating = true;
+                view.setText(objectName, obj.name);
+                view.setText(objectScale, formatNumber(obj.scale));
+                view.setChecked(objectVisible, obj.visible);
+                view.setColorValue(objectColor, obj.color);
+                updating = false;
+            } else if (id == objectName) obj.name = view.text(id);
+            else if (id == objectVisible) obj.visible = view.checked(id);
+            else if (id == objectColor) obj.color = view.colorValue(id).value_or(obj.color);
+            else if (auto v = view.number(id); v && *v >= 0.1 && *v <= 10.0) obj.scale = *v;
+            else { view.setText(status, L"Масштаб должен быть от 0,1 до 10"); return; }
+            view.setText(status, obj.name + L" · " + formatNumber(obj.scale) + L"× · " + formatColor(obj.color));
+            return;
+        }
         if (id != category && id != folders && id != records) return;
         const int index = view.selectedIndex(id);
         const wchar_t* name = id == category ? L"Категория" : id == folders ? L"Папка" : L"Документ";

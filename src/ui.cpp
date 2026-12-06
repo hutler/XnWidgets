@@ -41,6 +41,21 @@ Widget flow(std::vector<Widget> children, int gap) {
     return result;
 }
 
+Widget propertyGrid(std::vector<PropertyRow> rows, int labelWidth, int gap) {
+    std::vector<Widget> lines;
+    lines.reserve(rows.size());
+    BoxLayout name;
+    name.minWidth = name.maxWidth = std::max(1, labelWidth);
+    name.vertical = Align::center;
+    gap = std::max(0, gap);
+    for (auto& field : rows) {
+        field.editor.grow = true;
+        auto caption = frame(label(std::move(field.name)), name);
+        lines.push_back(row({std::move(caption), std::move(field.editor)}, gap));
+    }
+    return column(std::move(lines), gap);
+}
+
 Widget frame(Widget content, BoxLayout layout) {
     Widget result{Type::frame};
     result.grow = content.grow;

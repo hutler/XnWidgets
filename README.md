@@ -2,7 +2,7 @@
 
 A compact C++17 desktop UI library with a declarative widget tree, native windows and optional docking. The public widget and theme descriptions live in `include/xn`. The library uses Win32, X11 and AppKit directly.
 
-## Platform support in 0.2.0
+## Platform support in 0.3.0
 
 | Platform | Available |
 | --- | --- |
@@ -19,7 +19,7 @@ Download the archive for your platform from [Releases](https://github.com/hutler
 | Program | Try |
 | --- | --- |
 | `XnBasic` | Try the same two-button counter as on Linux and macOS. |
-| `XnGallery` | Open the collections tab, expand a folder with open and closed icons and scroll a 100,000-row virtual table. Explore keyboard shortcuts, menus and modal dialogs. |
+| `XnGallery` | On the Properties tab (Свойства), edit a name, numeric scale, visibility and color. Switch objects to see their independent values. The Collections tab includes tree icons and a 100,000-row virtual table. |
 | `XnSettings` | Adjust the scale with the slider or numeric field. Select the custom theme on the appearance tab to change its accent color. Apply saves preferences for the demos. |
 | `XnSplitter` | Drag a divider independently of the docking system. |
 | `XnWidgets` | Move Inspector between the two native windows. The host survives an empty tab group. |
@@ -37,6 +37,10 @@ ctest --test-dir build -C Release --output-on-failure
 Visual Studio places the example executables in `build/Release/`. On Linux and macOS with a single-config generator, run `./build/XnBasic`. Linux tests require a display. Install `xdotool` to enable the interactive counter test. For headless Linux install `xvfb` and `xauth`, then use `xvfb-run -a ctest --test-dir build --output-on-failure`.
 
 The full Windows widget API is illustrated in [settings.cpp](examples/settings.cpp) and [gallery.cpp](examples/gallery.cpp). The `xn_ui_model`, `xn_theme` and `xn_dock` CMake targets can be used individually.
+
+`propertyGrid` accepts label/editor pairs. Editors retain their usual IDs and `FormView` events. Give grids the same label width to align columns across collapsible `section` groups.
+
+On Windows, `ctest --test-dir build -C Release -R dock_mixed_dpi -V` exercises Inspector docking and detaching in both directions. It reads the effective DPI of actual windows on the active monitors and skips when all screens have the same DPI. The test runs on a private desktop and leaves Windows display settings to the user.
 
 ## License
 

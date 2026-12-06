@@ -87,6 +87,10 @@ struct Widget {
 Widget row(std::vector<Widget> children, int gap = 8);
 Widget column(std::vector<Widget> children, int gap = 8);
 Widget grid(int columns, std::vector<Widget> children, int gap = 8);
+struct PropertyRow { std::wstring name; Widget editor; };
+// A two-column property list. The label column uses logical pixels; editors share the
+// remaining width and retain their IDs and callbacks. Use section() to group lists.
+Widget propertyGrid(std::vector<PropertyRow> rows, int labelWidth = 120, int gap = 6);
 Widget flow(std::vector<Widget> children, int gap = 8);
 Widget frame(Widget content, BoxLayout layout);
 // checked()/setChecked() read and change the expanded state. A user toggle fires onChange.
