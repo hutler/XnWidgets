@@ -51,6 +51,7 @@ struct TreeNode {
     std::wstring text;
     std::shared_ptr<const Icon> icon;
     std::shared_ptr<const Icon> expandedIcon; // Defaults to icon. Resources may be shared across nodes.
+    Id id = 0; // For an updatable tree, give every node a unique positive ID. Parent is still a row index.
 };
 
 struct Widget {
@@ -150,6 +151,12 @@ public:
     // Tabs ignore out-of-range changes.
     virtual int selectedIndex(Id) const { return -1; }
     virtual void setSelectedIndex(Id, int) {}
+    // Replace a keyed tree snapshot silently. The selected ID, expanded branches and scroll anchor
+    // survive. Removing the selection selects its nearest surviving ancestor, or clears it.
+    // An empty snapshot is valid. Invalid keys or parent indices leave the old tree intact.
+    virtual bool setTreeNodes(Id, std::vector<TreeNode>) { return false; }
+    virtual Id selectedTreeId(Id) const { return 0; } // Zero means no keyed selection.
+    virtual bool setSelectedTreeId(Id, Id) { return false; } // Zero clears. Unknown IDs are rejected.
     std::optional<double> number(Id id) const { return parseNumber(text(id)); }
     virtual void setText(Id id, const std::wstring& value) = 0;
     virtual void setEnabled(Id id, bool enabled) = 0;

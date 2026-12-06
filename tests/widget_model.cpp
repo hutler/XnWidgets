@@ -14,5 +14,8 @@ int main() {
     if (queries || table.table->cell(99999, 0) != L"99999" || queries != 1) return 5;
     auto icon = std::make_shared<Icon>(Icon{1, 1, {0xff224466}});
     auto tree = treeView(5, {{-1, L"Root", icon, icon}, {0, L"Leaf", icon, {}}}, 1);
-    return tree.selectedIndex != 1 || tree.nodes->at(1).parent != 0 || tree.nodes->at(0).expandedIcon != icon;
+    if (tree.selectedIndex != 1 || tree.nodes->at(1).parent != 0 || tree.nodes->at(0).expandedIcon != icon ||
+        tree.nodes->at(1).id != 0) return 6;
+    auto keyed = treeView(6, {{-1,L"Group",{},{},42}, {0,L"Child",{},{},17}}, 1);
+    return keyed.nodes->at(0).id != 42 || keyed.nodes->at(1).id != 17;
 }

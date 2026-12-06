@@ -2,7 +2,7 @@
 
 A compact C++17 desktop UI library with a declarative widget tree, native windows and optional docking. The public widget and theme descriptions live in `include/xn`. The library uses Win32, X11 and AppKit directly.
 
-## Platform support in 0.10.0
+## Platform support in 0.11.0
 
 | Platform | Available |
 | --- | --- |
@@ -24,7 +24,7 @@ Download the archive for your platform from [Releases](https://github.com/hutler
 | `XnSplitter` | Drag a divider independently of the docking system. |
 | `XnTools` | In **Граф**, double-click **Обработка** to edit the signal chain inside. Click **Назад** or press Backspace to return. Right-click to add a node at either level. In **Секвенсер**, drag a clip by its center to move it or by its ends to trim it. |
 | `XnNotes` | Dock **Сведения** beside **Черновик** and drag the divider, or put both panels in one tab group. Close the main window and reopen Notes to restore your layout. You can also leave a panel floating on another monitor. Note text and title live for the current session. |
-| `XnWidgets` | Select an object in **Иерархия** and edit its name, scale, visibility and color directly in **Инспектор**. Open **Сцена** to see it, or dock Inspector against an edge to keep the scene and controls side by side. Edits live for the current session. |
+| `XnWidgets` | In **Иерархия**, select **Сцена** to add a top-level object or select an object to add a child. Use **Добавить**, **Переименовать…** and **Удалить** to edit the tree. Open **Инспектор** to edit the same object's name, scale, visibility and color. Edits live for the current session. |
 
 To detach **Инспектор** from a combined window, drag its tab into the center of its own pane and release. This also works when the window is maximized. You can also drop the tab outside the workspace or double-click it to detach.
 
@@ -121,6 +121,19 @@ Visual Studio places the example executables in `build/Release/`. On Linux and m
 The full Windows widget API is illustrated in [settings.cpp](examples/settings.cpp) and [gallery.cpp](examples/gallery.cpp). The `xn_ui_model`, `xn_theme` and `xn_dock` CMake targets can be used individually.
 
 `propertyGrid` accepts label/editor pairs. Editors retain their usual IDs and `FormView` events. Give grids the same label width to align columns across collapsible `section` groups.
+
+On Windows, a `treeView` can accept updates while its form is open. Give each `TreeNode` a unique positive `id` that identifies the same object across updates. In each snapshot, `parent` is the index of an earlier row, or −1 for a root. Trees created with the original index-only API continue to work.
+
+```cpp
+std::vector<xn::ui::TreeNode> rows{{-1, L"Scene", {}, {}, 10}, {0, L"Light", {}, {}, 42}};
+auto tree = xn::ui::treeView(1, rows, 1);  // Initial selection is a row index.
+// In a FormView callback, with the application's rows still available:
+rows[1].text = L"Key light";
+view.setTreeNodes(1, rows);
+auto objectId = view.selectedTreeId(1);    // 42
+```
+
+`setTreeNodes` preserves the selected ID, expanded branches and the top visible row when possible. Deleting the selection chooses its nearest surviving ancestor, or clears it. Deleting the top row anchors the view at its next surviving visible neighbour, then its predecessor. Use `setSelectedTreeId` to select explicitly. Programmatic updates are silent. Invalid IDs and parent indices return `false` and preserve the current tree.
 
 On Windows, `ctest --test-dir build -C Release -R dock_mixed_dpi -V` exercises Inspector docking and detaching in both directions. It reads the effective DPI of actual windows on the active monitors and skips when all screens have the same DPI. The test runs on a private desktop and leaves Windows display settings to the user.
 

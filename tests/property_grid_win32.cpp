@@ -114,14 +114,26 @@ void checkInspector(const wchar_t* exe, std::wstring& desktop) {
     HWND color = FindWindowExW(appearance, visible, L"Button", nullptr);
     require(form && name && scale && visible && color && value(name) == L"Платформа", "initial docked object");
     clickLogical(main, 145, 12); // Hierarchy tab
-    clickLogical(main, 35, 88); // Second row
+    HWND hierarchy = FindWindowExW(main,nullptr,L"#32770",L"Объекты сцены");
+    HWND tree = FindWindowExW(hierarchy,nullptr,WC_TREEVIEWW,nullptr);
+    auto waitName = [&](const wchar_t* expected) {
+        for (int i = 0; i < 100 && value(name) != expected; ++i) Sleep(10);
+        require(value(name) == expected, "inspector shows the selected tree item");
+    };
+    auto selectObject = [&](int index, const wchar_t* expected) {
+        auto row = TreeView_GetChild(tree,TreeView_GetRoot(tree));
+        for (int i = 0; row && i < index; ++i) row = TreeView_GetNextSibling(tree,row);
+        require(row && TreeView_SelectItem(tree,row), "select object in the hierarchy tree");
+        waitName(expected);
+    };
+    selectObject(1,L"Точка старта");
     require(value(name) == L"Точка старта", "hierarchy selection loads the inspector");
     SendMessageW(name, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"Старт А"));
     SendMessageW(scale, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"2"));
     changeColor(tool, color);
-    clickLogical(main, 35, 120);
+    selectObject(2,L"Источник света");
     require(value(name) == L"Источник света" && value(scale) == L"1", "other object retains own values");
-    clickLogical(main, 35, 88);
+    selectObject(1,L"Старт А");
     require(value(name) == L"Старт А" && value(scale) == L"2" &&
             value(color).find(L"#E937A2") != std::wstring::npos, "selected object's edits retained");
     clickLogical(main, 35, 12); // Scene tab
@@ -146,7 +158,7 @@ void checkInspector(const wchar_t* exe, std::wstring& desktop) {
     SendMessageW(main, WM_LBUTTONUP, 0, MAKELPARAM(center.x, center.y));
     require(demo.window(workspace, L"Иерархия — XnWidgets") == tool && !IsWindowVisible(form),
             "hierarchy docks over editor and hides inactive inspector");
-    clickLogical(tool, 35, 55);
+    selectObject(0,L"Платформа");
     clickLogical(tool, 35, 12);
     require(IsWindowVisible(name) && value(name) == L"Платформа" && value(scale) == L"1",
             "reactivated inspector shows current selection");
@@ -164,12 +176,33 @@ void checkInspector(const wchar_t* exe, std::wstring& desktop) {
     require(demo.window(workspace, L"Сцена + Инспектор — XnWidgets") == main && GetParent(form) == main &&
             IsWindowVisible(scale) && value(scale) == L"1," && !IsWindowVisible(color),
             "reparent preserves the numeric draft and collapsed category");
-    clickLogical(tool, 35, 88);
+    selectObject(1,L"Старт А");
     require(value(name) == L"Старт А", "hierarchy on another host updates the split inspector");
     SendMessageW(name, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"После стыковки"));
-    clickLogical(tool, 35, 55);
-    clickLogical(tool, 35, 88);
+    selectObject(0,L"Платформа");
+    selectObject(1,L"После стыковки");
     require(value(name) == L"После стыковки", "edits from reparented controls reach the selected object");
+
+    HWND add = FindWindowExW(hierarchy,nullptr,L"Button",L"Добавить");
+    HWND rename = FindWindowExW(hierarchy,nullptr,L"Button",L"Переименовать…");
+    HWND remove = FindWindowExW(hierarchy,nullptr,L"Button",L"Удалить");
+    require(add && rename && remove, "hierarchy editing actions are mounted");
+    SendMessageW(add,BM_CLICK,0,0);
+    require(value(name) == L"После стыковки", "adding keeps the parent selected");
+    auto parent = TreeView_GetSelection(tree);
+    require(TreeView_Expand(tree,parent,TVE_EXPAND), "open the newly populated branch");
+    const auto child = TreeView_GetChild(tree,parent);
+    require(child && TreeView_SelectItem(tree,child), "select new object");
+    waitName(L"Объект 1");
+    PostMessageW(rename,BM_CLICK,0,0);
+    HWND prompt = demo.window(L"#32770",L"Переименовать объект");
+    SendMessageW(FindWindowExW(prompt,nullptr,L"Edit",nullptr),WM_SETTEXT,0,reinterpret_cast<LPARAM>(L"Вложенный"));
+    SendMessageW(GetDlgItem(prompt,IDOK),BM_CLICK,0,0);
+    waitName(L"Вложенный");
+    require(TreeView_GetSelection(tree) == child, "renaming keeps the native selection");
+    SendMessageW(remove,BM_CLICK,0,0);
+    waitName(L"После стыковки");
+    require(!TreeView_GetChild(tree,TreeView_GetSelection(tree)), "deleting the last child restores its parent");
 }
 }
 

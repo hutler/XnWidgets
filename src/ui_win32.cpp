@@ -113,6 +113,19 @@ private:
     void setColorValue(Id id, Color value) override;
     int selectedIndex(Id id) const override;
     void setSelectedIndex(Id id, int index) override;
+    win32::Collection* tree(Id id) const;
+    bool setTreeNodes(Id id, std::vector<TreeNode> nodes) override {
+        auto* view = tree(id);
+        return view && view->setTreeNodes(std::move(nodes));
+    }
+    Id selectedTreeId(Id id) const override {
+        auto* view = tree(id);
+        return view ? view->selectedTreeId() : 0;
+    }
+    bool setSelectedTreeId(Id id, Id node) override {
+        auto* view = tree(id);
+        return view && view->selectTreeId(node);
+    }
     void setText(Id id, const std::wstring& value) override;
     void setEnabled(Id id, bool enabled) override;
     void focus(Id id) override;
@@ -238,6 +251,12 @@ void Dialog::setColorValue(Id id, Color value) {
         layout();
         return;
     }
+}
+
+win32::Collection* Dialog::tree(Id id) const {
+    for (auto* item : collections_)
+        if (id > 0 && item->widget->id == id && item->widget->type == Type::tree) return item->collection.get();
+    return nullptr;
 }
 
 int Dialog::selectedIndex(Id id) const {

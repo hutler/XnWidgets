@@ -195,6 +195,94 @@ void checkCatalogue() {
     require(run(std::move(form)) == 0 && ran, "run catalogue form");
     if (failure) std::rethrow_exception(failure);
 }
+
+void checkTreeUpdates() {
+    std::vector<TreeNode> rows{{-1,L"Branch",{},{},10},{0,L"Inner",{},{},11},{1,L"Leaf",{},{},12},
+                               {-1,L"Second",{},{},20},{3,L"Nested",{},{},21}};
+    for (int i = 0; i < 90; ++i) rows.push_back({-1,L"Row "+std::to_wstring(i),{},{},100+i});
+    rows.back().text.append(160,L'W'); // Enable horizontal scrolling.
+    Form form;
+    form.width = 360;
+    form.height = 260;
+    form.title = title;
+    form.content = column({treeView(tree,rows,2),button(check,L"Test",ButtonRole::accept)});
+    int changes = 0;
+    form.onChange = [&](FormView&,Id) { ++changes; };
+    std::exception_ptr failure;
+    bool ran = false;
+    form.onAction = [&](FormView& view,Id) {
+        ran = true;
+        try {
+            HWND dialog = FindWindowW(L"#32770",title);
+            view.focus(tree);
+            HWND tv = GetFocus();
+            auto textOf = [&](HTREEITEM handle) {
+                wchar_t text[64]{};
+                TVITEMW item{};
+                item.mask = TVIF_TEXT;
+                item.hItem = handle;
+                item.pszText = text;
+                item.cchTextMax = 64;
+                require(TreeView_GetItem(tv,&item), "read visible tree item");
+                return std::wstring(text);
+            };
+            const auto open = [&](HTREEITEM h) { return TreeView_GetItemState(tv,h,TVIS_EXPANDED) & TVIS_EXPANDED; };
+            require(view.selectedTreeId(tree) == 12, "initial index resolves to a stable ID");
+            auto branch = TreeView_GetRoot(tv);
+            TreeView_Expand(tv,TreeView_GetNextSibling(tv,branch),TVE_EXPAND);
+            require(view.setSelectedTreeId(tree,152), "select by stable ID");
+            TreeView_Expand(tv,branch,TVE_COLLAPSE); // Remember the hidden Inner expansion.
+            TreeView_SelectSetFirstVisible(tv,TreeView_GetSelection(tv));
+            const auto anchor = textOf(TreeView_GetFirstVisible(tv));
+            require(anchor == L"Row 52", "place a nonzero scroll anchor");
+            SendMessageW(tv,WM_HSCROLL,SB_LINERIGHT,0);
+            const int horizontal = GetScrollPos(tv,SB_HORZ);
+            require(horizontal > 0, "scroll horizontally before update");
+            rows.insert(rows.begin(),{-1,L"Inserted",{},{},999});
+            for (auto& row : rows) if (row.parent >= 0) ++row.parent;
+            require(view.setTreeNodes(tree,rows), "insert before the selected row");
+            drain(dialog);
+            require(changes == 0, "insert does not emit a change");
+            require(view.selectedTreeId(tree) == 152 && view.selectedIndex(tree) == 58, "insert preserves selected ID");
+            require(textOf(TreeView_GetFirstVisible(tv)) == anchor, "insert preserves the top row");
+            require(GetScrollPos(tv,SB_HORZ) == horizontal, "insert preserves horizontal scroll");
+            branch = TreeView_GetNextSibling(tv,TreeView_GetRoot(tv));
+            require(!open(branch) && open(TreeView_GetNextSibling(tv,branch)), "independent collapsed and expanded branches survive");
+            TreeView_Expand(tv,branch,TVE_EXPAND);
+            require(open(TreeView_GetChild(tv,branch)), "an expansion below a collapsed branch survives");
+            const auto selectedHandle = TreeView_GetSelection(tv);
+            rows[58].text = L"Renamed";
+            require(view.setTreeNodes(tree,rows) && TreeView_GetSelection(tv) == selectedHandle &&
+                    textOf(selectedHandle) == L"Renamed", "rename in place");
+            auto bad = rows;
+            bad.back().id = 10;
+            require(!view.setTreeNodes(tree,bad), "reject duplicate keys");
+            bad.back().id = 0;
+            require(!view.setTreeNodes(tree,bad), "reject missing keys");
+            bad.back().id = 2000;
+            bad.back().parent = static_cast<int>(bad.size());
+            require(!view.setTreeNodes(tree,bad) && !view.setSelectedTreeId(tree,9999) &&
+                    view.selectedTreeId(tree) == 152 && TreeView_GetSelection(tv) == selectedHandle, "invalid input is atomic");
+            TreeView_SelectSetFirstVisible(tv,selectedHandle);
+            rows.erase(rows.begin()+58);
+            require(view.setTreeNodes(tree,rows) && view.selectedTreeId(tree) == 0 &&
+                    textOf(TreeView_GetFirstVisible(tv)) == L"Row 53", "surviving neighbour anchors scroll after deletion");
+            require(view.setSelectedTreeId(tree,12), "select nested leaf by ID");
+            rows.erase(rows.begin()+3);
+            --rows[4].parent;
+            require(view.setTreeNodes(tree,rows) && view.selectedTreeId(tree) == 11, "deleting selection selects its surviving parent");
+            require(view.setTreeNodes(tree,{}) && !view.selectedTreeId(tree) && !TreeView_GetCount(tv), "empty the tree");
+            require(view.setTreeNodes(tree,rows) && view.setSelectedTreeId(tree,10) && view.setSelectedTreeId(tree,0) &&
+                    !view.selectedTreeId(tree), "repopulate the same tree and clear its selection");
+            drain(dialog);
+            require(changes == 0, "programmatic edits do not emit user changes");
+        } catch (...) { failure = std::current_exception(); }
+        view.close();
+    };
+    require(SetTimer(nullptr,0,50,start) != 0, "schedule tree checks");
+    require(run(std::move(form)) == 0 && ran, "run updatable tree form");
+    if (failure) std::rethrow_exception(failure);
+}
 }
 
-int main() { return win32test::onDesktop([](std::wstring&) { checkCatalogue(); }); }
+int main() { return win32test::onDesktop([](std::wstring&) { checkCatalogue(); checkTreeUpdates(); }); }
