@@ -70,6 +70,7 @@ class X11Popup {
     XftFont* font_;
     ::Window window_ = 0, owner_ = 0;
     DesktopMenu items_;
+    ui::Palette palette_ = ui::darkPalette;
     int width_ = 0, row_ = 0, visible_ = 0, first_ = 0, active_ = -1, pressed_ = -1;
     int hit(int x, int y) const {
         if (x < 0 || x >= width_ || y < 0 || y >= visible_ * row_) return -1;
@@ -81,10 +82,11 @@ class X11Popup {
         for (int n=0; n<visible_; ++n) {
             const int i=first_+n, y=n*row_;
             const auto& item=items_[i];
-            canvas.fill(0,y,width_,row_,i==active_ ? 0x356a70 : 0x303338);
-            if (item.separator) { canvas.fill(6,y+row_/2,width_-12,1,0x596069); continue; }
-            if (item.checked) canvas.text(5,y,row_-5,row_,L"✓",0xe4e9ec);
-            canvas.text(row_,y,width_-row_-5,row_,item.action.title,item.action.invoke ? 0xe4e9ec : 0x999da3);
+            canvas.fill(0,y,width_,row_,i==active_ ? palette_.selection : palette_.raised);
+            if (item.separator) { canvas.fill(6,y+row_/2,width_-12,1,palette_.border); continue; }
+            const auto ink=i==active_ ? palette_.onSelection : palette_.text;
+            if (item.checked) canvas.text(5,y,row_-5,row_,L"✓",ink);
+            canvas.text(row_,y,width_-row_-5,row_,item.action.title,item.action.invoke ? ink : palette_.muted);
         }
     }
     void choose(int i) {
@@ -109,7 +111,7 @@ public:
         for (size_t i=0;i<items.size();++i) items_[i].checked=items[i].checked;
         paint();
     }
-    void open(::Window owner, Point anchor, Rect work, int row, DesktopMenu items) {
+    void open(::Window owner, Point anchor, Rect work, int row, const ui::Palette& palette, DesktopMenu items) {
         close();
         if (items.empty() || work.w < 1 || work.h < 1) return;
         row_ = std::clamp(row,1,work.h);
@@ -138,7 +140,7 @@ public:
         if (XGrabKeyboard(display_,window_,False,GrabModeAsync,GrabModeAsync,CurrentTime)!=GrabSuccess) {
             XUngrabPointer(display_,CurrentTime); XDestroyWindow(display_,window_); window_=0; return;
         }
-        owner_=owner; items_=std::move(items); first_=0; active_=pressed_=-1;
+        owner_=owner; palette_=palette; items_=std::move(items); first_=0; active_=pressed_=-1;
         paint();
     }
     bool dispatch(XEvent& e) {
@@ -190,6 +192,7 @@ class X11Host final : public DesktopHost {
     GC gc_;
     XftFont* font_;
     X11Popup popup_;
+    ui::Palette menuPalette_ = ui::darkPalette;
     int menuPress_ = 0;
     std::map<int,Host> hosts_;
     std::map<PanelId,Child> children_;
@@ -204,7 +207,7 @@ class X11Host final : public DesktopHost {
     }
     void openView(Host& host) {
         auto at=screenPoint(host.window,0,menuHeight());
-        popup_.open(host.window,at,placement_.workAt(at),menuHeight(),viewMenu());
+        popup_.open(host.window,at,placement_.workAt(at),menuHeight(),menuPalette_,viewMenu());
     }
     void openContext(Child& child, int x, int y) {
         if (!child.surface->contextMenu) return;
@@ -216,7 +219,7 @@ class X11Host final : public DesktopHost {
             menu.push_back({std::move(action)});
         }
         auto at=screenPoint(child.window,x,y);
-        popup_.open(child.window,at,placement_.workAt(at),std::max(22,int(std::lround(24*scale_))),std::move(menu));
+        popup_.open(child.window,at,placement_.workAt(at),std::max(22,int(std::lround(24*scale_))),child.palette,std::move(menu));
     }
     void paintChild(Child& child) {
         XWindowAttributes a{};
@@ -289,8 +292,10 @@ class X11Host final : public DesktopHost {
     void paint(Host& host) {
         if (viewMenu) {
             XCanvas canvas(display_,host.window,gc_,font_,1);
-            canvas.fill(0,0,menuWidth(),menuHeight(),0x36393e);
-            canvas.text(8,0,menuWidth()-12,menuHeight(),menuTitle,0xe4e9ec);
+            XWindowAttributes a{}; XGetWindowAttributes(display_,host.window,&a);
+            canvas.fill(0,0,a.width,menuHeight(),menuPalette_.raised);
+            canvas.fill(0,menuHeight()-1,a.width,1,menuPalette_.border);
+            canvas.text(8,0,menuWidth()-12,menuHeight(),menuTitle,menuPalette_.text);
         }
         XftDraw* draw=XftDrawCreate(display_,host.window,DefaultVisual(display_,screen_),DefaultColormap(display_,screen_));
         XftColor ink{};
@@ -452,6 +457,7 @@ public:
         XClearWindow(display_,host.window); paint(host);
     }
     bool createChild(PanelId panel,int host,Surface* surface,ui::Palette palette) override {
+        if (children_.empty()) menuPalette_=palette;
         const auto w=XCreateSimpleWindow(display_,hosts_.at(host).window,0,0,1,1,0,0,0);
         if (!w) return false;
         if (surface) XSelectInput(display_,w,ExposureMask|ButtonPressMask|ButtonReleaseMask|KeyPressMask|

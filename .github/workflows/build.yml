@@ -27,7 +27,7 @@ jobs:
         if: runner.os == 'Linux'
         # Sequential GUI tests close and reopen the last X connection.
         run: xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" ctest --test-dir build -C Release --output-on-failure --no-tests=error
-      - name: Restore decorated windows under Openbox
+      - name: Check window restoration and XnTools menus under Openbox
         if: runner.os == 'Linux'
         run: |
           xvfb-run -a sh -ec '
@@ -38,6 +38,7 @@ jobs:
             done
             xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id"
             ctest --test-dir build -R "^desktop_layout_restart$" --output-on-failure --no-tests=error
+            timeout 20s bash tests/tools_x11.sh ./build/XnTools
           '
       - name: Build standalone docking example
         if: runner.os == 'Windows'
