@@ -1,0 +1,46 @@
+# Docking in a Windows application
+
+Link the CMake target `xn_workspace` and include `<xn/dock.hpp>`. Register each panel with a positive ID, a tab title and either a widget form or a custom-painted surface. Widget IDs are local to each form. This example starts two independent windows.
+
+```cpp
+#include "xn/dock.hpp"
+
+int main() {
+    xn::dock::Workspace workspace(L"My app");
+    xn::ui::Form editor, properties;
+    editor.content = xn::ui::multilineField(1, L"Draft");
+    properties.content = xn::ui::textField(1, L"Untitled");
+    if (!workspace.addPanel({10, L"Editor", std::move(editor)}) ||
+        !workspace.addPanel({20, L"Properties", std::move(properties)})) return 1;
+    return workspace.run({{10}, {20}});
+}
+```
+
+`run()` opens all panels as tabs in registration order. For an explicit layout, list each panel exactly once. During a UI callback, `workspace.dockPanel(20, 10, xn::dock::Placement::right)` splits the editor and places Properties on its right. `floatPanel(20)` detaches it. `form(20)` accesses the same live controls after either operation. By default, closing a host returns its panels to another open host. Closing the last window ends the session.
+
+To remember a layout, call `workspace.setLayoutFile(path)` before `run()` and keep panel IDs stable across releases. With persistence enabled, closing the first window saves the whole workspace and ends the session. Closing a floating window returns its panels to another host. The next launch restores tab order and selection, split directions and proportions, monitor placement, normal window sizes and maximized state. If a monitor is missing, its windows move onto the primary work area at the current DPI.
+
+The path belongs to the application. Notes uses `%LOCALAPPDATA%\XnWidgets\Notes\layout.xndock`. The workspace creates the parent directory and replaces the file atomically on save. A failed save makes `run()` return a nonzero result. A missing, invalid or entirely obsolete layout opens the initial windows passed to `run()`. Removed panels are pruned and new panels join the first tab group of the main host.
+
+In Notes, choose **Вид → Сведения** in either window to hide or show the details panel. Try hiding it after docking it on the right and moving the divider. Close the main window, launch Notes again and toggle **Сведения** to restore the previous split. Floating panels also remember their window position. **Вид → Сбросить раскладку** restores the two original windows and keeps the current session’s edits.
+
+To expose these commands in another application, call `workspace.setViewMenu(L"View", {20}, L"Reset layout")` after registering your panels and before `run()`. During the session, `setPanelVisible(id, visible)`, `isPanelVisible(id)` and `resetLayout()` provide the same operations through the API. An inactive tab still counts as visible. A hidden panel keeps its place in the saved layout and its form stays available for in-session updates. Layouts saved by version 0.7.0 are supported.
+
+To try an independent CMake project, build the [Notes example](../examples/notes/main.cpp) directly from the repository root.
+
+```sh
+cmake -S examples/notes -B build-notes
+cmake --build build-notes --config Release
+```
+
+Its [CMake file](../examples/notes/CMakeLists.txt) consumes XnWidgets with `add_subdirectory` and links only `xn_workspace`. The workspace API uses portable C++ types. The native workspace backend in this release is available on Windows.
+
+## Drag and drop in the demo
+
+To detach **Инспектор** from a combined window, drag its tab into the center of its own pane and release. This also works when the window is maximized. You can also drop the tab outside the workspace or double-click it to detach.
+
+To dock **Инспектор** on the right, drag its tab over **Сцена**. A cross appears in the receiving pane. Point at the right arrow and release when the outline frames the intended area. The other arrows split left, above or below. The center adds a tab. Tab drags also accept the pane edges and tab strip as drop targets.
+
+You can also drag a floating single-panel window by its title bar. Release on a target in the cross to dock, or away from the cross to place the window normally. The floating window becomes translucent during the drag. Press **Esc** to cancel.
+
+On Windows, `ctest --test-dir build -C Release -R dock_mixed_dpi -V` exercises Inspector docking and detaching in both directions. It reads the effective DPI of actual windows on the active monitors and skips when all screens have the same DPI. The test runs on a private desktop and leaves Windows display settings to the user.
