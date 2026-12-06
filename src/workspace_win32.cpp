@@ -29,6 +29,7 @@ struct Host {
     UINT dpi = 96;
     bool keepWhenEmpty = false;
     bool startMaximized = false;
+    std::optional<WindowFrame> hiddenFrame;
     DockOverlay overlay;
     std::optional<POINT> captionGrab;
     RECT moveStart{};
@@ -240,11 +241,15 @@ void showHost(const Host& h, int command);
 void syncHostVisibility(Host& h) {
     if (!h.keepWhenEmpty && !h.root.hasVisiblePanels()) {
         if (IsWindowVisible(h.hwnd)) {
-            if (auto frame = captureFrame(h.hwnd)) h.startMaximized = frame->maximized;
+            // Some window managers discard the normal placement as soon as a
+            // maximized overlapped window is hidden. Capture it while visible.
+            h.hiddenFrame = captureFrame(h.hwnd);
+            if (h.hiddenFrame) h.startMaximized = h.hiddenFrame->maximized;
             ShowWindow(h.hwnd, SW_HIDE);
         }
     } else if (!IsWindowVisible(h.hwnd)) {
         showHost(h, SW_SHOWNOACTIVATE);
+        h.hiddenFrame.reset();
     }
 }
 
@@ -582,9 +587,8 @@ void Session::closeHost(Host& closing) {
 bool Session::saveLayout() const {
     std::vector<WindowSnapshot> windows;
     for (const Host& h : hosts) if (h.hwnd) {
-        auto frame = captureFrame(h.hwnd);
+        auto frame = h.hiddenFrame ? h.hiddenFrame : captureFrame(h.hwnd);
         if (!frame) return false;
-        if (!IsWindowVisible(h.hwnd)) frame->maximized = h.startMaximized;
         windows.push_back({std::move(*frame), h.root});
     }
     return replaceLayout(layoutFile, windows);
@@ -960,6 +964,7 @@ int Session::run(std::vector<std::vector<PanelId>> windows) {
             if (!positionWindow(h->hwnd, monitor, saved[i].frame)) { failed = true; break; }
             h->startMaximized = saved[i].frame.maximized;
             h->root = std::move(saved[i].root);
+            if (!h->keepWhenEmpty && !h->root.hasVisiblePanels()) h->hiddenFrame = saved[i].frame;
         }
         updateTitle(*h);
         if (failed) break;

@@ -317,7 +317,7 @@ void viewCommand(HWND host, bool visible, int item = 0) {
     SendMessageW(host, WM_COMMAND, command, 0);
 }
 
-void checkNotesView(const wchar_t* exe, std::wstring& desktop) {
+void checkNotesView(const wchar_t* exe, std::wstring& desktop, const NotesProfile& profile) {
     constexpr auto draftTitle = L"Черновик — Заметки", infoTitle = L"Сведения — Заметки";
     RECT initialMain{}, initialTool{}, floating{}, divider{};
     {
@@ -350,6 +350,12 @@ void checkNotesView(const wchar_t* exe, std::wstring& desktop) {
         require(IsZoomed(tool), "previously maximized floating panel stays maximized when shown");
         maximizeNotes(tool, false);
         RECT r = bounds(tool);
+        if (!EqualRect(&r, &floating)) {
+            std::fprintf(stderr, "floating normal bounds before (%ld,%ld)-(%ld,%ld), restored (%ld,%ld)-(%ld,%ld)\n",
+                floating.left, floating.top, floating.right, floating.bottom, r.left, r.top, r.right, r.bottom);
+            std::ifstream snapshot(profile.file);
+            for (std::string line; std::getline(snapshot, line);) std::fprintf(stderr, "%s\n", line.c_str());
+        }
         require(EqualRect(&r, &floating), "floating panel returns to previous outer rectangle");
         GetClientRect(main, &r);
         drag(tool, toScreen(tool, 12, 12), toScreen(main, r.right - 5, r.bottom / 2));
@@ -687,7 +693,7 @@ int wmain(int argc, wchar_t** argv) {
         if (std::wstring(argv[2]) == L"--notes" || std::wstring(argv[2]) == L"--notes-restart" || std::wstring(argv[2]) == L"--notes-view") {
             NotesProfile profile;
             if (std::wstring(argv[2]) == L"--notes") checkNotes(argv[1], desktop);
-            else if (std::wstring(argv[2]) == L"--notes-view") checkNotesView(argv[1], desktop);
+            else if (std::wstring(argv[2]) == L"--notes-view") checkNotesView(argv[1], desktop, profile);
             else checkNotesRestarts(argv[1], desktop, profile);
             return;
         }
