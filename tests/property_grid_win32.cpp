@@ -217,7 +217,8 @@ void checkWalkthrough(const wchar_t* exe, std::wstring& desktop) {
         ~Profile() {
             auto directory = root / L"XnWidgets" / L"ObjectInspector";
             std::error_code ec;
-            for (auto path : {directory / L"objects.ini", directory / L"layout.xndock", directory, directory.parent_path(), root})
+            for (auto path : {directory / L"view.ini", directory / L"objects.ini", directory / L"layout.xndock",
+                              directory, directory.parent_path(), root})
                 std::filesystem::remove(path, ec);
         }
     } profile;
@@ -278,30 +279,67 @@ void checkWalkthrough(const wchar_t* exe, std::wstring& desktop) {
     require(TreeView_SelectItem(tree, camera), "select camera before saving");
     SendMessageW(name, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(renamed));
     SendMessageW(visible, BM_CLICK, 0, 0);
-    SendMessageW(objects, WM_CLOSE, 0, 0);
-    DWORD code;
-    require(WaitForSingleObject(demo.process, 5000) == WAIT_OBJECT_0 && GetExitCodeProcess(demo.process, &code) &&
-            code == 0, "main window saves and ends inspector session");
+    require(TreeView_SelectItem(tree, light), "leave renamed light selected at shutdown");
+    auto closeSession = [&](DemoProcess& session) {
+        SendMessageW(objects, WM_CLOSE, 0, 0);
+        DWORD code;
+        require(WaitForSingleObject(session.process, 5000) == WAIT_OBJECT_0 && GetExitCodeProcess(session.process, &code) &&
+                code == 0, "main window saves and ends inspector session");
+    };
+    auto reopen = [&](DemoProcess& session) {
+        session.start(exe, desktop);
+        objects = session.window(host, L"Objects — Object Inspector");
+        floating = session.window(host, L"Inspector — Object Inspector");
+        const RECT restored = bounds(floating);
+        require(EqualRect(&expected, &restored), "restore detached inspector position and size");
+        fields = FindWindowExW(floating, nullptr, L"#32770", nullptr);
+        name = FindWindowExW(fields, nullptr, L"Edit", nullptr);
+        visible = FindWindowExW(fields, nullptr, L"Button", L"Show object");
+        hierarchy = FindWindowExW(objects, nullptr, L"#32770", nullptr);
+        tree = FindWindowExW(hierarchy, nullptr, WC_TREEVIEWW, nullptr);
+        root = TreeView_GetRoot(tree);
+        camera = TreeView_GetChild(tree, root);
+        light = TreeView_GetNextSibling(tree, camera);
+        require(root && name && visible, "restored panels are mounted");
+    };
+    closeSession(demo);
 
     DemoProcess restarted;
-    restarted.start(exe, desktop);
-    objects = restarted.window(host, L"Objects — Object Inspector");
-    floating = restarted.window(host, L"Inspector — Object Inspector");
-    const RECT restored = bounds(floating);
-    require(EqualRect(&expected, &restored), "restore detached inspector position and size");
-    fields = FindWindowExW(floating, nullptr, L"#32770", nullptr);
-    name = FindWindowExW(fields, nullptr, L"Edit", nullptr);
-    visible = FindWindowExW(fields, nullptr, L"Button", L"Show object");
-    require(visible && value(name) == renamed && SendMessageW(visible, BM_GETCHECK, 0, 0) == BST_UNCHECKED,
-            "restored camera name includes spaces, quotes and Unicode, visibility restored");
-    hierarchy = FindWindowExW(objects, nullptr, L"#32770", nullptr);
-    tree = FindWindowExW(hierarchy, nullptr, WC_TREEVIEWW, nullptr);
-    SendMessageW(tree, WM_CHAR, L'R', 0);
-    require(value(name) == L"Rim light" && SendMessageW(visible, BM_GETCHECK, 0, 0) == BST_CHECKED,
-            "renamed light in restored tree selects its own saved property record");
-    SendMessageW(objects, WM_CLOSE, 0, 0);
-    require(WaitForSingleObject(restarted.process, 5000) == WAIT_OBJECT_0 && GetExitCodeProcess(restarted.process, &code) &&
-            code == 0, "unchanged restored session closes cleanly");
+    reopen(restarted);
+    require(light && TreeView_GetSelection(tree) == light && value(name) == L"Rim light" &&
+            SendMessageW(visible, BM_GETCHECK, 0, 0) == BST_CHECKED, "first frame shows the previously selected light");
+    require(TreeView_SelectItem(tree, camera) && value(name) == renamed &&
+            SendMessageW(visible, BM_GETCHECK, 0, 0) == BST_UNCHECKED, "restore camera name, Unicode and visibility");
+    require(TreeView_SelectItem(tree, root), "change only selection to the Scene folder");
+    closeSession(restarted);
+
+    DemoProcess folderSession;
+    reopen(folderSession);
+    require(TreeView_GetSelection(tree) == root && value(name).empty() && !IsWindowEnabled(name) &&
+            !IsWindowEnabled(visible), "selection-only session restores folder with empty disabled editors");
+    require(TreeView_SelectItem(tree, nullptr), "clear selection before closing");
+    closeSession(folderSession);
+
+    DemoProcess emptySession;
+    reopen(emptySession);
+    require(!TreeView_GetSelection(tree) && value(name).empty() && !IsWindowEnabled(name) && !IsWindowEnabled(visible),
+            "an explicitly cleared selection remains empty on restart");
+    closeSession(emptySession);
+
+    const auto viewFile = profile.root / L"XnWidgets" / L"ObjectInspector" / L"view.ini";
+    require(std::filesystem::remove(viewFile), "simulate a 0.12.2 profile without saved selection");
+    for (bool unknownId : {false, true}) {
+        if (unknownId) {
+            int missing = 9999;
+            require(WritePrivateProfileStructW(L"Tree.v1", L"SelectedId", &missing, sizeof(missing), viewFile.c_str()),
+                    "simulate a saved node that no longer exists");
+        }
+        DemoProcess fallback;
+        reopen(fallback);
+        require(camera && TreeView_GetSelection(tree) == camera && value(name) == renamed &&
+                IsWindowEnabled(name), "missing or obsolete selection falls back to the existing camera properties");
+        closeSession(fallback);
+    }
 }
 }
 

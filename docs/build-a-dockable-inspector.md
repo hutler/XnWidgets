@@ -1,13 +1,13 @@
 # Build a dockable object inspector on Windows
 
-Build a two-window tool with an object tree and a property grid. Selecting an object loads its fields. Editing its name updates the tree as you type. Close the main Objects window to save the object properties and the arrangement of the panels. The next launch restores both.
+Build a two-window tool with an object tree and a property grid. Editing a name updates the tree as you type. Close the main Objects window with an object selected. The next launch restores the selection, its properties and the arrangement of the panels.
 
 ## 1. Build the example
 
 Use Windows 10/11, CMake 3.20+ and Visual Studio 2022 with **Desktop development with C++**. Run these commands in PowerShell. If you already have this release checked out, start at the first CMake command in the repository root.
 
 ```powershell
-git clone --branch v0.12.2 --depth 1 https://github.com/hutler/XnWidgets.git
+git clone --branch v0.12.3 --depth 1 https://github.com/hutler/XnWidgets.git
 cd XnWidgets
 cmake -S examples/object-inspector -B build/inspector -G "Visual Studio 17 2022" -A x64
 cmake --build build/inspector --config Release --target XnObjectInspector
@@ -26,7 +26,7 @@ In `main.cpp`, the application owns an `Objects` map and a `selected` object ID 
 | 1 · Camera | 0 | 40 | Camera, checked |
 | 2 · Key light | 0 | 70 | Key light, unchecked |
 
-`treeNodes()` builds a parent-first snapshot. Each `TreeNode::parent` points to an earlier **row index**. Each `TreeNode::id` holds a unique positive **object or folder ID**. The initial selection argument to `treeView(tree, treeNodes(objects), 1)` is a row index. During editing, read the stable ID via `selectedTreeId(tree)`.
+`treeNodes()` builds a parent-first snapshot. Each `TreeNode::parent` points to an earlier **row index**. Each `TreeNode::id` holds a unique positive **object or folder ID**. Find the saved ID in the current snapshot and pass its row index to `treeView`. A cleared selection uses index −1. During editing, read the stable ID via `selectedTreeId(tree)`.
 
 ## 3. Send tree selection to the inspector
 
@@ -38,7 +38,7 @@ auto* inspector = workspace.form(inspectorPanel);
 if (!inspector) return;
 ```
 
-Look up `selected` in the map. Load the name with `setText` and visibility with `setChecked`. For the folder or an empty selection, clear and disable both editors. Initialize the inspector from the selected Camera when constructing its form, so both panels agree before the first user event.
+Look up `selected` in the map. Load the name with `setText` and visibility with `setChecked`. For the folder or an empty selection, clear and disable both editors. When constructing the forms, initialize the tree and the fields from the same restored ID so they agree before the first user event.
 
 ## 4. Send property edits back to the model
 
@@ -53,6 +53,8 @@ An empty name appears as **(unnamed)** in the tree. The field keeps the empty va
 ## 5. Restore and save across launches
 
 Use the application-specific directory `%LOCALAPPDATA%\XnWidgets\ObjectInspector\`. Load `objects.ini` into the default model **before** constructing either form. Each entry is keyed by stable object ID and holds its UTF-16 name and visibility. Missing or invalid entries leave that object's defaults in place.
+
+Read the selected node ID from `view.ini`. An older profile, an unreadable entry or an ID that no longer exists opens on the camera. The Scene folder and a cleared selection (ID 0) are valid saved states. On close, save a changed selection even if no properties were edited. Keeping it in its own file lets a selection-only session update the view without rewriting object records.
 
 Before entering the message loop, call `workspace.setLayoutFile(directory / L"layout.xndock")` and check its result. Then register the panels and run the workspace:
 
@@ -72,9 +74,10 @@ Keep the object model alive until `run()` returns. Successful edits mark it as c
 2. Select **Scene**. The inspector clears and disables both fields. Select **Rim light** again. The new name and checked state return.
 3. Drag the **Inspector** tab over **Objects**. Release on the right arrow of the docking guide. Select **Camera** in the tree and rename it **Orbit camera**. Switch between the two objects to check that each retains its own values.
 4. Double-click the docked **Inspector** tab to float it again. Select **Rim light** and confirm the floating inspector follows the selection.
-5. Move and resize the floating **Inspector**. Leave it open, close the main **Objects** window, then launch the same executable again. The Inspector returns to its saved position and size. The tree opens on the camera, now named **Orbit camera**. Select **Rim light** to verify its saved name and checked visibility.
+5. Move and resize the floating **Inspector**. Leave **Rim light** selected, close **Objects**, then relaunch. Before clicking anything, check that **Rim light** is selected and its name and checked visibility are already displayed in the restored inspector.
+6. Select **Orbit camera**, close **Objects** without editing any fields, and relaunch. The inspector now opens on **Orbit camera**.
 
-The native interaction test uses an isolated profile, renames both objects, moves the detached inspector and checks its exact bounds and both records in a second process. Run it from the repository root:
+The native interaction test uses an isolated profile. It checks the floating window bounds, selection and field values across process restarts, including a selection-only session, a cleared selection and older profiles. Run it from the repository root:
 
 ```powershell
 cmake -S . -B build/check -G "Visual Studio 17 2022" -A x64 -DXN_BUILD_EXAMPLES=ON -DBUILD_TESTING=ON

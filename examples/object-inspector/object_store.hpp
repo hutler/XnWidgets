@@ -42,26 +42,41 @@ inline void loadObjects(const std::filesystem::path& file, Objects& objects) {
     }
 }
 
-inline bool saveObjects(const std::filesystem::path& file, const Objects& objects) {
+template<class Write>
+bool replaceProfile(const std::filesystem::path& file, Write write) {
     std::error_code error;
     std::filesystem::create_directories(file.parent_path(), error);
     if (error) return false;
     auto temporary = file;
     temporary += L"." + std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(GetTickCount64()) + L".tmp";
-    bool complete = true;
-    for (const auto& [id, object] : objects) {
-        SavedObject record{};
-        if (object.name.size() > nameLimit) { complete = false; break; }
-        std::copy(object.name.begin(), object.name.end(), record.name);
-        record.visible = object.visible;
-        if (!WritePrivateProfileStructW(section, std::to_wstring(id).c_str(), &record, sizeof(record), temporary.c_str())) {
-            complete = false;
-            break;
-        }
-    }
-    if (complete && MoveFileExW(temporary.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+    if (write(temporary) && MoveFileExW(temporary.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
         return true;
     DeleteFileW(temporary.c_str());
     return false;
+}
+
+inline bool saveObjects(const std::filesystem::path& file, const Objects& objects) {
+    return replaceProfile(file, [&](const std::filesystem::path& temporary) {
+        for (const auto& [id, object] : objects) {
+            SavedObject record{};
+            if (object.name.size() > nameLimit) return false;
+            std::copy(object.name.begin(), object.name.end(), record.name);
+            record.visible = object.visible;
+            if (!WritePrivateProfileStructW(section, std::to_wstring(id).c_str(), &record, sizeof(record), temporary.c_str()))
+                return false;
+        }
+        return true;
+    });
+}
+
+inline xn::ui::Id loadSelection(const std::filesystem::path& file, xn::ui::Id fallback) {
+    xn::ui::Id id{};
+    return GetPrivateProfileStructW(L"Tree.v1", L"SelectedId", &id, sizeof(id), file.c_str()) ? id : fallback;
+}
+
+inline bool saveSelection(const std::filesystem::path& file, xn::ui::Id id) {
+    return replaceProfile(file, [&](const std::filesystem::path& temporary) {
+        return WritePrivateProfileStructW(L"Tree.v1", L"SelectedId", &id, sizeof(id), temporary.c_str());
+    });
 }
 }
