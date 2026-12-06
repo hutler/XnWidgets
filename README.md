@@ -2,7 +2,7 @@
 
 A compact C++17 desktop UI library with a declarative widget tree, native windows and optional docking. The public widget and theme descriptions live in `include/xn`. The library uses Win32, X11 and AppKit directly.
 
-## Platform support in 0.8.0
+## Platform support in 0.9.0
 
 | Platform | Available |
 | --- | --- |
@@ -22,6 +22,7 @@ Download the archive for your platform from [Releases](https://github.com/hutler
 | `XnGallery` | On the Properties tab (Свойства), edit a name, numeric scale, visibility and color. Switch objects to see their independent values. The Collections tab includes tree icons and a 100,000-row virtual table. |
 | `XnSettings` | Adjust the scale with the slider or numeric field. Select the custom theme on the appearance tab to change its accent color. Apply saves preferences for the demos. |
 | `XnSplitter` | Drag a divider independently of the docking system. |
+| `XnTools` | Edit a signal graph and a timeline in two dockable panels. Right-click the graph to create nodes. Drag a clip by its center to move it or by its ends to trim it. |
 | `XnNotes` | Dock **Сведения** beside **Черновик** and drag the divider, or put both panels in one tab group. Close the main window and reopen Notes to restore your layout. You can also leave a panel floating on another monitor. Note text and title live for the current session. |
 | `XnWidgets` | Select an object in **Иерархия** and edit its name, scale, visibility and color directly in **Инспектор**. Open **Сцена** to see it, or dock Inspector against an edge to keep the scene and controls side by side. Edits live for the current session. |
 
@@ -67,6 +68,31 @@ cmake --build build-notes --config Release
 ```
 
 Its [CMake file](examples/notes/CMakeLists.txt) consumes XnWidgets with `add_subdirectory` and links only `xn_workspace`. The workspace API uses portable C++ types. The native workspace backend in this release is available on Windows.
+
+## Optional editor extensions
+
+The C++17 targets `xn_nodes` and `xn_sequencer` can be linked separately. Both use the header-only `xn_surface` contract. `xn_workspace` displays their panels on Windows. The models and edit gestures are also built and tested on Linux and macOS. A consumer linking only `xn_workspace` builds neither editor. See the [two-panel application](examples/tools.cpp).
+
+```cmake
+set(XN_BUILD_EXAMPLES OFF)
+set(BUILD_TESTING OFF)
+add_subdirectory(path/to/XnWidgets xnwidgets)
+target_link_libraries(my_editor PRIVATE xn_workspace xn_nodes)
+```
+
+An application owns the model and its editor for the lifetime of the panel. Register a node type with named, typed sockets, call `Graph::add` to create instances, then pass `editor.surface()` as a panel’s content. Node, socket and link IDs remain stable as users edit. Connections join compatible outputs and inputs. Each input accepts one connection. `Editor::onEdit` reports completed changes and `onOpen` lets the application open details for a node on double-click.
+
+| Action | Graph | Sequencer |
+| --- | --- | --- |
+| Create | Right-click and choose a registered type | Double-click an empty track at the desired frame |
+| Edit | Drag nodes. Connect two sockets. Double-click a wire to insert a reroute, then drag the point. | Drag the middle of a clip to move it between frames or tracks. Drag either edge to trim. |
+| Navigate | Middle-drag to pan. Wheel to zoom at the pointer. Home restores the initial view. | Click or drag the ruler to scrub. Arrow keys step one frame. Middle-drag to pan, wheel to zoom, Shift+wheel to scroll tracks. |
+| Selection | Shift-click extends selection, Ctrl+G adds a group comment. Ctrl+C/X/V copy, cut and paste the selected subgraph. | Click a clip to select it. |
+| Cancel or delete | Esc cancels the gesture. Delete removes selected nodes or a link. | Esc cancels the gesture. Delete removes the selected clip. |
+
+Pass the same `nodes::Fragment` clipboard to two node editors to copy between their graphs. `Graph::snapshot` and `restore` exchange document data, including socket definitions, IDs, positions, connections, bend points and comments. For UTF-8 JSON files, enable `XN_BUILD_NODE_JSON` and install the CMake package `nlohmann_json` 3.11 or newer. Link `xn_nodes_json` and call `nodes::writeJson(stream, graph)` or `nodes::readJson(stream, graph)` from `<xn/extensions/nodes_json.hpp>`. An invalid document leaves the current graph intact.
+
+To write another extension, link `xn_surface`, include `<xn/surface.hpp>` and return a `dock::Surface` with paint and input callbacks. The host supplies the theme, clips drawing to the panel, converts coordinates to logical pixels and captures the pointer for a handled press. Release commits a gesture. A cancel event lets the extension discard its preview when focus or capture is lost. Right-click commands can be supplied through `Surface::contextMenu`. The [node editor](extensions/nodes/editor.cpp) and [sequencer](extensions/sequencer/sequencer.cpp) illustrate the contract. Their interaction designs draw on [VisualNodeSystem](https://github.com/Azzinoth/VisualNodeSystem) and [ImSequencer](https://github.com/CedricGuillemet/ImGuizmo#imsequencer).
 
 ## Build from source
 

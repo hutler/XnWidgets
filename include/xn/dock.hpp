@@ -1,6 +1,7 @@
 #pragma once
 
 #include "xn/dock_placement.hpp"
+#include "xn/surface.hpp"
 #include "xn/ui.hpp"
 #include <filesystem>
 #include <variant>
@@ -8,19 +9,6 @@
 namespace xn::dock {
 
 using PanelId = int;
-
-// Coordinates are logical pixels relative to the panel body, below its tab strip.
-class Canvas {
-public:
-    virtual ~Canvas() = default;
-    virtual void fill(int x, int y, int width, int height, ui::Color color) = 0;
-    virtual void text(int x, int y, int width, int height, std::wstring_view value, ui::Color color) = 0;
-};
-
-struct Surface {
-    std::function<void(Canvas&, int width, int height, const ui::Palette&)> paint;
-    std::function<void(int x, int y, int width, int height)> onPress;
-};
 
 struct Panel {
     PanelId id;

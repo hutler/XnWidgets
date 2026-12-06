@@ -36,6 +36,8 @@ struct Host {
     ui::win32::Appearance appearance{};
     ui::Theme theme;
     Node root;
+    PanelId focusPanel = 0, capturedPanel = 0;
+    MouseButton capturedButton = MouseButton::none;
     struct Bar { std::unique_ptr<ui::win32::Divider> divider; Node* node = nullptr; };
     std::vector<Bar> bars;
     ui::win32::PaintBuffer buffer;
@@ -99,6 +101,8 @@ struct Session {
         PostThreadMessageW(GetCurrentThreadId(), WM_NULL, 0, 0);
     }
     void press(Host& h, POINT screen, bool doubleClick);
+    bool surfaceInput(Host& h, SurfaceInput event, POINT screen);
+    void cancelInput(Host& h);
     void closeHost(Host& closing);
     bool saveLayout() const;
     Host* createHost(RECT bounds);
@@ -175,6 +179,13 @@ public:
 private:
     HDC dc_;
     Rect body_;
+    void line(int x, int y, int endX, int endY, ui::Color color) override {
+        auto previous = SelectObject(dc_, GetStockObject(DC_PEN));
+        SetDCPenColor(dc_, ui::win32::native(color));
+        MoveToEx(dc_, body_.x + x, body_.y + y, nullptr);
+        LineTo(dc_, body_.x + endX, body_.y + endY);
+        SelectObject(dc_, previous);
+    }
 };
 
 void Session::paint(Host& h, HDC dc) {
@@ -316,6 +327,13 @@ void Session::arrangePanels(Host& h) {
 }
 
 void Session::updateTitle(Host& h) {
+    if (h.focusPanel) {
+        Node* group = h.root.findPanel(h.focusPanel);
+        if (!group || group->active != h.focusPanel) {
+            cancelInput(h);
+            h.focusPanel = 0;
+        }
+    }
     mountPanels(h, h.root);
     if (failed) return;
     std::wstring caption;
@@ -556,8 +574,78 @@ POINT screenPoint(HWND hwnd, LPARAM packed) {
     return p;
 }
 
+void Session::cancelInput(Host& h) {
+    const auto id = h.capturedPanel;
+    if (!id) return;
+    h.capturedPanel = 0;
+    h.capturedButton = MouseButton::none;
+    if (GetCapture() == h.hwnd) ReleaseCapture();
+    auto& surface = std::get<Surface>(panels.at(id).definition.content);
+    surface.onInput({InputKind::cancel});
+    redraw(&h);
+}
+
+bool Session::surfaceInput(Host& h, SurfaceInput event, POINT screen) {
+    const bool down = event.kind == InputKind::down || event.kind == InputKind::doubleClick;
+    if (down && h.capturedPanel) return true;
+    const PanelId target = event.kind == InputKind::key ? h.focusPanel : h.capturedPanel;
+    if (event.kind == InputKind::key && !target) return false;
+    const Point p = local(h, screen);
+    for (const auto& a : areas(h)) {
+        const auto id = a.group->active;
+        if (!id || (target && id != target)) continue;
+        const Rect body{a.bounds.x, a.bounds.y + tabHeight, a.bounds.w, a.bounds.h - tabHeight};
+        if (!target && !body.contains(p)) continue;
+        auto* surface = std::get_if<Surface>(&panels.at(id).definition.content);
+        if (!surface || !surface->onInput) return false;
+        event.x = p.x - body.x;
+        event.y = p.y - body.y;
+        event.width = body.w;
+        event.height = body.h;
+        event.ctrl = GetKeyState(VK_CONTROL) < 0;
+        event.shift = GetKeyState(VK_SHIFT) < 0;
+        if (down) { SetFocus(h.hwnd); h.focusPanel = id; }
+        if (event.kind == InputKind::up && h.capturedPanel && event.button != h.capturedButton) return true;
+        const bool consumed = surface->onInput(event);
+        if (down && consumed && h.hwnd && h.focusPanel == id) {
+            h.capturedPanel = id;
+            h.capturedButton = event.button;
+            SetCapture(h.hwnd);
+        }
+        if (event.kind == InputKind::up && h.capturedPanel) {
+            h.capturedPanel = 0;
+            h.capturedButton = MouseButton::none;
+            if (GetCapture() == h.hwnd) ReleaseCapture();
+        }
+        if (consumed) redraw(&h);
+        return consumed;
+    }
+    return false;
+}
+
+Key surfaceKey(WPARAM key) {
+    if (key >= 'A' && key <= 'Z') return static_cast<Key>(key);
+    switch (key) {
+    case VK_ESCAPE: return Key::escape;
+    case VK_DELETE: return Key::erase;
+    case VK_INSERT: return Key::insert;
+    case VK_LEFT: return Key::left;
+    case VK_RIGHT: return Key::right;
+    case VK_UP: return Key::up;
+    case VK_DOWN: return Key::down;
+    case VK_HOME: return Key::home;
+    case VK_RETURN: return Key::enter;
+    case VK_END: return Key::end;
+    case VK_SPACE: return Key::space;
+    case VK_TAB: return Key::tab;
+    case VK_BACK: return Key::backspace;
+    default: return Key::none;
+    }
+}
+
 void Session::closeHost(Host& closing) {
     cancelDrag();
+    cancelInput(closing);
     const bool lastVisible = std::none_of(hosts.begin(), hosts.end(), [&](const Host& h) {
         return &h != &closing && h.hwnd && IsWindowVisible(h.hwnd);
     });
@@ -630,6 +718,40 @@ LRESULT Session::message(Host* h, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (command == menuPanels.size() + 1) { resetLayout(); return 0; }
         }
         break;
+    case WM_CONTEXTMENU: {
+        if (reinterpret_cast<HWND>(wp) != hwnd) break;
+        POINT at{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+        const bool keyboard = at.x == -1 && at.y == -1;
+        for (const auto& a : areas(*h)) {
+            const auto id = a.group->active;
+            if (!id || (keyboard && id != h->focusPanel)) continue;
+            auto* surface = std::get_if<Surface>(&panels.at(id).definition.content);
+            if (!surface || !surface->contextMenu) continue;
+            const Rect body{a.bounds.x, a.bounds.y+tabHeight, a.bounds.w, a.bounds.h-tabHeight};
+            if (keyboard) {
+                at = {physical(body.x+body.w/2,h->dpi), physical(body.y+body.h/2,h->dpi)};
+                ClientToScreen(hwnd, &at);
+            }
+            const auto p = local(*h,at);
+            if (!body.contains(p)) continue;
+            auto actions = surface->contextMenu(p.x-body.x,p.y-body.y);
+            if (actions.empty()) return 0;
+            HMENU popup = CreatePopupMenu();
+            if (!popup) return 0;
+            for (size_t i = 0; i < actions.size(); ++i)
+                AppendMenuW(popup, MF_STRING | (actions[i].invoke ? MF_ENABLED : MF_GRAYED), i+1, actions[i].title.c_str());
+            h->focusPanel = id;
+            const UINT choice = TrackPopupMenu(popup, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,
+                                               at.x, at.y, 0, hwnd, nullptr);
+            DestroyMenu(popup);
+            if (choice && choice <= actions.size() && actions[choice-1].invoke) {
+                actions[choice-1].invoke();
+                redraw(h);
+            }
+            return 0;
+        }
+        break;
+    }
     case WM_DRAWITEM: {
         const auto& item = *reinterpret_cast<DRAWITEMSTRUCT*>(lp);
         if (h->overlay.draw(item, h->appearance.colors)) return TRUE;
@@ -721,18 +843,48 @@ LRESULT Session::message(Host* h, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_LBUTTONDOWN:
     case WM_LBUTTONDBLCLK:
+    case WM_MBUTTONDOWN:
+    case WM_RBUTTONDOWN: {
+        SurfaceInput e{msg == WM_LBUTTONDBLCLK ? InputKind::doubleClick : InputKind::down};
+        e.button = msg == WM_MBUTTONDOWN ? MouseButton::middle : msg == WM_RBUTTONDOWN ? MouseButton::secondary : MouseButton::primary;
         cancelDrag();
+        if (surfaceInput(*h, e, screenPoint(hwnd, lp))) return 0;
+        if (e.button != MouseButton::primary) break;
+        h->focusPanel = 0;
         SetFocus(hwnd);
         press(*h, screenPoint(hwnd, lp), msg == WM_LBUTTONDBLCLK);
         return 0;
+    }
     case WM_MOUSEMOVE:
         if (drag.from == h && !drag.caption) trackDrag(screenPoint(hwnd, lp));
+        else if (!drag.from) surfaceInput(*h, {InputKind::move}, screenPoint(hwnd, lp));
         return 0;
     case WM_LBUTTONUP:
+    case WM_MBUTTONUP:
+    case WM_RBUTTONUP: {
+        SurfaceInput e{InputKind::up};
+        e.button = msg == WM_MBUTTONUP ? MouseButton::middle : msg == WM_RBUTTONUP ? MouseButton::secondary : MouseButton::primary;
+        if (!drag.from && surfaceInput(*h, e, screenPoint(hwnd, lp))) return 0;
+        if (msg == WM_RBUTTONUP) break;
         if (drag.from == h && !drag.caption) finishDrag(screenPoint(hwnd, lp));
         return 0;
-    case WM_KEYDOWN:
+    }
+    case WM_MOUSEWHEEL: {
+        SurfaceInput e{InputKind::wheel};
+        e.wheel = double(GET_WHEEL_DELTA_WPARAM(wp)) / WHEEL_DELTA;
+        if (surfaceInput(*h, e, {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)})) return 0;
+        break;
+    }
+    case WM_KEYDOWN: {
+        if (wp == VK_ESCAPE && h->capturedPanel) { cancelInput(*h); return 0; }
+        SurfaceInput e{InputKind::key};
+        e.key = surfaceKey(wp);
+        if (e.key != Key::none && surfaceInput(*h, e, {})) return 0;
         if (wp == VK_ESCAPE) cancelDrag();
+        break;
+    }
+    case WM_KILLFOCUS:
+        cancelInput(*h);
         break;
     case WM_ACTIVATEAPP:
         if (!wp) {
@@ -741,10 +893,12 @@ LRESULT Session::message(Host* h, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         break;
     case WM_CANCELMODE:
+        cancelInput(*h);
         if (drag.from == h && drag.caption) h->captionGrab.reset();
         cancelDrag();
         break;
     case WM_CAPTURECHANGED:
+        if (h->capturedPanel) cancelInput(*h);
         if (drag.from == h && !drag.caption) cancelDrag();
         break;
     case WM_CLOSE:
@@ -822,6 +976,8 @@ bool Session::setVisible(PanelId id, bool visible) {
     if (!group) return false;
     if (visible == !group->hidden.count(id)) return true;
     cancelDrag();
+    cancelInput(*host);
+    host->focusPanel = 0;
     if (visible) {
         group->hidden.erase(id);
         group->active = id;
@@ -881,7 +1037,7 @@ bool Session::resetLayout() {
     if (monitors.empty()) return false;
     cancelDrag();
     std::vector<Host*> previous;
-    for (auto& h : hosts) if (h.hwnd) previous.push_back(&h);
+    for (auto& h : hosts) if (h.hwnd) { cancelInput(h); h.focusPanel = 0; previous.push_back(&h); }
     if (previous.empty()) return false;
     Host& main = *previous.front();
     std::vector<Host*> next{&main};
@@ -1001,7 +1157,7 @@ int Session::run(std::vector<std::vector<PanelId>> windows) {
     cancelDrag();
     if (!failed && !result && !layoutFile.empty() && !saveLayout()) failed = true;
     layoutReady = false;
-    for (Host& h : hosts) if (h.hwnd) DestroyWindow(h.hwnd);
+    for (Host& h : hosts) if (h.hwnd) { cancelInput(h); DestroyWindow(h.hwnd); }
     for (auto& entry : panels) entry.second.view.reset();
     hosts.clear();
     running = false;

@@ -1,0 +1,31 @@
+#include "xn/dock.hpp"
+#include "xn/extensions/nodes.hpp"
+#include "xn/extensions/sequencer.hpp"
+
+int runExample() {
+    using namespace xn;
+    nodes::Graph graph;
+    graph.registerType({L"Сигнал", {{1,L"Значение",L"number",false}}});
+    graph.registerType({L"Усиление", {{1,L"Вход",L"number",true}, {2,L"Выход",L"number",false}}});
+    graph.registerType({L"Результат", {{1,L"Вход",L"number",true}}});
+    const auto source = graph.add(L"Сигнал", {20,50});
+    const auto gain = graph.add(L"Усиление", {250,84});
+    const auto output = graph.add(L"Результат", {475,40});
+    graph.connect({source,1}, {gain,1});
+    graph.connect({gain,2}, {output,1});
+    graph.comment(L"Обработка сигнала", {source,gain});
+    nodes::Editor nodes(graph);
+
+    sequencer::Sequence sequence(0,240);
+    auto camera = sequence.addTrack(L"Камера"), light = sequence.addTrack(L"Свет"), sound = sequence.addTrack(L"Звук");
+    sequence.addClip(camera, 3, 21, L"Общий план");
+    sequence.addClip(camera, 24, 43, L"Деталь");
+    sequence.addClip(light, 8, 29, L"Рассвет");
+    sequence.addClip(sound, 1, 38, L"Атмосфера");
+    sequencer::Editor timeline(sequence);
+
+    dock::Workspace tools(L"Инструменты");
+    if (!tools.addPanel({1,L"Граф",nodes.surface()}) || !tools.addPanel({2,L"Секвенсер",timeline.surface()}) ||
+        !tools.setViewMenu(L"Вид",{1,2},L"Сбросить раскладку")) return 1;
+    return tools.run({{1},{2}});
+}

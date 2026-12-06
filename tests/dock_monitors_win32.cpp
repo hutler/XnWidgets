@@ -53,6 +53,51 @@ void drag(HWND source, POINT start, POINT end) {
     pointer(source, WM_LBUTTONUP, end);
 }
 
+void checkTools(const wchar_t* exe, std::wstring& desktop) {
+    DemoProcess demo;
+    demo.start(exe, desktop);
+    HWND graph = demo.window(hostClass,L"Граф — Инструменты"), sequence = demo.window(hostClass,L"Секвенсер — Инструменты");
+    auto panel = [](HWND host, int x, int y) {
+        const auto dpi = GetDpiForWindow(host);
+        return toScreen(host,MulDiv(x,dpi,96),MulDiv(y+34,dpi,96));
+    };
+    auto pixels = [](HWND window) {
+        RedrawWindow(window,nullptr,nullptr,RDW_INVALIDATE | RDW_UPDATENOW);
+        return clientPixels(window);
+    };
+    const auto node = panel(graph,48,76), moved = panel(graph,79,98);
+    pointer(graph,WM_LBUTTONDOWN,node);
+    pointer(graph,WM_LBUTTONUP,node);
+    const auto baseline = pixels(graph);
+    pointer(graph,WM_LBUTTONDOWN,node);
+    pointer(graph,WM_MOUSEMOVE,moved);
+    require(pixels(graph) != baseline, "node moves under capture");
+    SendMessageW(graph,WM_KEYDOWN,VK_ESCAPE,0);
+    require(pixels(graph) == baseline, "Escape reverts a live graph gesture");
+    drag(graph,node,moved);
+    require(pixels(graph) != baseline, "node move is committed after release");
+    const auto wire = panel(sequence,155,48), later = panel(sequence,203,48);
+    pointer(sequence,WM_LBUTTONDOWN,wire);
+    pointer(sequence,WM_LBUTTONUP,wire);
+    auto before = pixels(sequence);
+    drag(sequence,wire,later);
+    require(pixels(sequence) != before, "timeline clip moves in the floating tool");
+    RECT body{};
+    GetClientRect(graph,&body);
+    drag(sequence,toScreen(sequence,12,12),toScreen(graph,body.right/2,body.bottom/2));
+    require(!IsWindow(sequence) && demo.window(hostClass,L"Секвенсер — Инструменты") == graph, "tool docks into graph window");
+    before = pixels(graph);
+    drag(graph,panel(graph,128,12),panel(graph,215,12));
+    require(pixels(graph) != before, "scrub the timeline after docking");
+    const int tab = std::min<LONG>(MulDiv(112,GetDpiForWindow(graph),96),body.right/2);
+    drag(graph,toScreen(graph,tab+tab/2,12),toScreen(graph,body.right/2,body.bottom/2));
+    sequence = demo.window(hostClass,L"Секвенсер — Инструменты");
+    require(sequence != graph, "timeline detaches into a new host");
+    before = pixels(sequence);
+    drag(sequence,panel(sequence,165,12),panel(sequence,250,12));
+    require(pixels(sequence) != before, "scrub after tear-off");
+}
+
 void checkSingleHost(const wchar_t* exe, std::wstring& desktop) {
     DemoProcess demo;
     demo.start(exe, desktop);
@@ -701,6 +746,7 @@ int wmain(int argc, wchar_t** argv) {
     const bool mixed = std::wstring(argv[2]) == L"--mixed";
     bool unavailable = false;
     int status = win32test::onDesktop([&](std::wstring& desktop) {
+        if (std::wstring(argv[2]) == L"--tools") { checkTools(argv[1],desktop); return; }
         if (std::wstring(argv[2]) == L"--notes" || std::wstring(argv[2]) == L"--notes-restart" || std::wstring(argv[2]) == L"--notes-view") {
             NotesProfile profile;
             if (std::wstring(argv[2]) == L"--notes") checkNotes(argv[1], desktop);
