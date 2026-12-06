@@ -4,13 +4,24 @@ set -eu
 "$1" &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
-hosts() { xdotool search --onlyvisible --name '^Инструменты$' | sort -n; }
+hosts() {
+    # Read the EWMH UTF-8 title. The legacy WM_NAME encoding depends on the client locale.
+    for window in $(xprop -root _NET_CLIENT_LIST | grep -oE '0x[0-9a-fA-F]+'); do
+        if xprop -id "$window" -f _NET_WM_NAME 8u _NET_WM_NAME | grep -Fq 'Инструменты' &&
+           xwininfo -id "$window" | grep -q 'Map State: IsViewable'; then
+            echo "$((window))"
+        fi
+    done | sort -n
+}
 wait_hosts() {
     for ((i=0;i<60;i++)); do
-        if [[ $(hosts | wc -l) -eq $1 ]]; then return 0; fi
+        if [[ $(hosts | wc -l) -eq $1 ]]; then echo "$1 visible XnTools windows"; return 0; fi
+        if ! kill -0 "$pid" 2>/dev/null; then echo "XnTools exited during the menu check" >&2; return 1; fi
         sleep .05
     done
     echo "Expected $1 visible XnTools windows" >&2
+    xprop -root _NET_CLIENT_LIST >&2
+    xwininfo -root -tree >&2
     return 1
 }
 popup() {
