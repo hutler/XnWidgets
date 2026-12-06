@@ -81,6 +81,15 @@ public:
 - (void)keyDown:(NSEvent*)e { [self sendInput:InputKind::key event:e button:MouseButton::none]; }
 - (void)scrollWheel:(NSEvent*)e { [self sendInput:InputKind::wheel event:e button:MouseButton::none]; }
 @end
+@interface XNWorkspaceWindow : NSWindow
+@property NSRect normalFrame;
+@end
+@implementation XNWorkspaceWindow
+- (void)zoom:(id)sender {
+    if (!self.zoomed) self.normalFrame=self.frame;
+    [super zoom:sender];
+}
+@end
 @interface XNWorkspaceView : NSView <NSWindowDelegate> {
 @public
     DesktopEvents* events;
@@ -120,8 +129,16 @@ public:
 
 namespace xn::dock::detail {
 namespace {
+std::string screenKey(NSScreen* screen) {
+    NSNumber* number=screen.deviceDescription[@"NSScreenNumber"];
+    CFUUIDRef uuid=CGDisplayCreateUUIDFromDisplayID(number.unsignedIntValue);
+    if (!uuid) return std::to_string(number.unsignedIntValue);
+    NSString* key=CFBridgingRelease(CFUUIDCreateString(nullptr,uuid));
+    CFRelease(uuid);
+    return key.UTF8String;
+}
 class AppKitHost final : public DesktopHost {
-    std::map<int,NSWindow*> hosts_;
+    std::map<int,XNWorkspaceWindow*> hosts_;
     std::map<PanelId,NSView*> children_;
     XNWorkspaceView* root(int id) const { return (XNWorkspaceView*)hosts_.at(id).contentView; }
     bool shortcut(NSEvent* event) {
@@ -142,7 +159,7 @@ class AppKitHost final : public DesktopHost {
 public:
     bool createHost(int id,const std::wstring& title) override {
         const auto style=NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskResizable|NSWindowStyleMaskMiniaturizable;
-        auto* window=[[NSWindow alloc] initWithContentRect:NSMakeRect(70+(id%6)*35,80+(id%6)*32,760,520)
+        auto* window=[[XNWorkspaceWindow alloc] initWithContentRect:NSMakeRect(70+(id%6)*35,80+(id%6)*32,760,520)
             styleMask:style backing:NSBackingStoreBuffered defer:NO];
         if (!window) return false;
         window.releasedWhenClosed=NO; window.title=nsText(title);
@@ -158,6 +175,40 @@ public:
         auto* w=hosts_.at(id);
         if (shown && !w.visible && !w.miniaturized) [w orderFront:nil];
         if (!shown && w.visible) [w orderOut:nil];
+    }
+    std::optional<WindowFrame> captureFrame(int id) const override {
+        auto* w=hosts_.at(id);
+        const bool zoomed=w.zoomed && !NSIsEmptyRect(w.normalFrame);
+        NSRect r=zoomed ? w.normalFrame : w.frame;
+        // An ordered-out floating window can have no current screen.
+        NSScreen* screen=NSScreen.screens.firstObject;
+        CGFloat largest=0;
+        for (NSScreen* candidate in NSScreen.screens) {
+            NSRect overlap=NSIntersectionRect(r,candidate.frame);
+            CGFloat area=NSWidth(overlap)*NSHeight(overlap);
+            if (area>largest) {largest=area; screen=candidate;}
+        }
+        if (!screen) return {};
+        NSRect work=screen.visibleFrame;
+        const auto px=[scale=screen.backingScaleFactor](CGFloat v){return int(std::lround(v*scale));};
+        return WindowFrame{screenKey(screen),px(96),px(NSWidth(work)),px(NSHeight(work)),
+            {px(NSMinX(r)-NSMinX(work)),px(NSMaxY(work)-NSMaxY(r)),px(NSWidth(r)),px(NSHeight(r))},zoomed};
+    }
+    bool positionHost(int id,const WindowFrame& frame) override {
+        NSScreen* screen=NSScreen.screens.firstObject;
+        for (NSScreen* candidate in NSScreen.screens)
+            if (screenKey(candidate)==frame.monitor) {screen=candidate; break;}
+        if (!screen) return false;
+        NSRect work=screen.visibleFrame;
+        const auto scale=screen.backingScaleFactor;
+        const Rect r=restoredBounds(frame,screenKey(screen),int(std::lround(96*scale)),
+                                    int(std::lround(NSWidth(work)*scale)),int(std::lround(NSHeight(work)*scale)));
+        auto* w=hosts_.at(id);
+        if (w.zoomed) [w zoom:nil];
+        [w setFrame:NSMakeRect(NSMinX(work)+r.x/scale,NSMaxY(work)-(r.y+r.h)/scale,
+                               r.w/scale,r.h/scale) display:NO];
+        if (frame.maximized && !w.zoomed) [w zoom:nil];
+        return true;
     }
     Rect bounds(int id) const override {
         auto size=root(id).bounds.size; return {0,0,int(size.width),int(size.height)};

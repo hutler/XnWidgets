@@ -66,6 +66,20 @@ bool readNode(std::istream& in, Node& node, int depth, int version, const std::s
 }
 } // namespace
 
+Rect restoredBounds(const WindowFrame& frame, const std::string& monitor, int dpi, int width, int height) {
+    const auto scale = [&](int v) { return static_cast<int>(std::lround(double(v) * dpi / frame.dpi)); };
+    Rect r{scale(frame.normal.x), scale(frame.normal.y), std::max(1, scale(frame.normal.w)),
+           std::max(1, scale(frame.normal.h))};
+    if (frame.monitor != monitor || frame.workWidth != width || frame.workHeight != height ||
+        frame.dpi != dpi || r.x + r.w <= 0 || r.x >= width || r.y + r.h <= 0 || r.y >= height) {
+        r.w = std::min(r.w, width);
+        r.h = std::min(r.h, height);
+        r.x = std::clamp(r.x, 0, width - r.w);
+        r.y = std::clamp(r.y, 0, height - r.h);
+    }
+    return r;
+}
+
 std::string encodeLayout(const std::vector<WindowSnapshot>& windows) {
     if (windows.empty() || windows.size() > maxWindows) return {};
     std::ostringstream out;

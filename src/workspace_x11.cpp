@@ -1,4 +1,5 @@
 #include "workspace_desktop_host.hpp"
+#include "workspace_layout_x11.hpp"
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
 #include <X11/Xft/Xft.h>
@@ -53,12 +54,14 @@ public:
     }
 };
 class X11Host final : public DesktopHost {
-    struct Host { ::Window window; std::vector<DesktopTab> tabs; bool shown=false; };
+    struct Host { ::Window window; std::vector<DesktopTab> tabs; bool shown=false; X11FrameState frame; };
     struct Child {
         ::Window window; int host; Surface* surface; ui::Palette palette; Time down=0; int downX=0,downY=0;
         MouseButton lastButton=MouseButton::none;
     };
     Display* display_;
+    X11Placement placement_;
+    int dpi() const { return std::clamp(int(std::lround(96*scale_)),48,960); }
     int screen_;
     Atom close_, protocol_;
     GC gc_;
@@ -171,7 +174,10 @@ class X11Host final : public DesktopHost {
         const int id=it->first;
         if (e.type==ClientMessage && e.xclient.message_type==protocol_ && Atom(e.xclient.data.l[0])==close_) {
             if (events.close) events.close(id);
-        } else if (e.type==ConfigureNotify && events.resized) events.resized(id);
+        } else if (e.type==ConfigureNotify) {
+            placement_.rememberNormal(it->second.window,it->second.frame);
+            if (events.resized) events.resized(id);
+        }
         else if (e.type==Expose && !e.xexpose.count) paint(it->second);
         else if (e.type==ButtonPress && e.xbutton.button==Button1 && events.press)
             events.press(id,{e.xbutton.x,e.xbutton.y});
@@ -180,7 +186,7 @@ class X11Host final : public DesktopHost {
         else if (e.type==KeyPress && XLookupKeysym(&e.xkey,0)==XK_Escape && events.cancel) events.cancel();
     }
 public:
-    explicit X11Host(Display* display) : display_(display),screen_(DefaultScreen(display)),
+    explicit X11Host(Display* display) : display_(display),placement_(display),screen_(DefaultScreen(display)),
         close_(XInternAtom(display,"WM_DELETE_WINDOW",False)),protocol_(XInternAtom(display,"WM_PROTOCOLS",False)),
         gc_(XCreateGC(display,DefaultRootWindow(display),0,nullptr)),font_(XftFontOpenName(display,screen_,"sans:pixelsize=14")) {
         if (const char* value=XGetDefault(display_,"Xft","dpi")) {
@@ -202,14 +208,31 @@ public:
                         8,PropModeReplace,reinterpret_cast<const unsigned char*>(label.data()),label.size());
         XSetWMProtocols(display_,w,&close_,1);
         XSelectInput(display_,w,StructureNotifyMask|ExposureMask|ButtonPressMask|ButtonReleaseMask|KeyPressMask);
-        hosts_.emplace(id,Host{w,{}}); return true;
+        auto& host=hosts_.emplace(id,Host{w,{}}).first->second;
+        placement_.rememberNormal(w,host.frame);
+        return true;
     }
     void destroyHost(int id) override { XDestroyWindow(display_,hosts_.at(id).window); hosts_.erase(id); }
     void showHost(int id,bool shown) override {
         auto& host=hosts_.at(id);
         if (host.shown==shown) return;
         host.shown=shown;
-        if (shown) XMapWindow(display_,host.window); else XUnmapWindow(display_,host.window);
+        if (shown) {
+            if (host.frame.hidden) placement_.position(host.window,host.frame,*host.frame.hidden,dpi(),false);
+            host.frame.hidden.reset();
+            XMapWindow(display_,host.window);
+        } else {
+            host.frame.hidden=captureFrame(id);
+            XUnmapWindow(display_,host.window);
+        }
+    }
+    std::optional<WindowFrame> captureFrame(int id) const override {
+        const auto& host=hosts_.at(id);
+        return placement_.capture(host.window,host.frame,dpi());
+    }
+    bool positionHost(int id,const WindowFrame& frame) override {
+        auto& host=hosts_.at(id);
+        return placement_.position(host.window,host.frame,frame,dpi(),host.shown);
     }
     Rect bounds(int id) const override {
         XWindowAttributes a{}; XGetWindowAttributes(display_,hosts_.at(id).window,&a); return {0,0,a.width,a.height};

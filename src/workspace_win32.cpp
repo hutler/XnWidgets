@@ -1326,14 +1326,7 @@ bool Workspace::setCommands(std::vector<WorkspaceCommand> commands) {
 }
 
 bool Workspace::setLayoutFile(std::filesystem::path path) {
-    if (session_->running) return false;
-    if (!path.empty()) {
-        std::error_code error;
-        path = std::filesystem::absolute(path, error);
-        if (error || !path.has_filename()) return false;
-    }
-    session_->layoutFile = std::move(path);
-    return true;
+    return !session_->running && detail::configureLayoutPath(session_->layoutFile, std::move(path));
 }
 
 bool Workspace::addPanel(Panel panel) {

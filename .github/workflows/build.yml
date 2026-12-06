@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install X11 test environment
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libx11-dev libxft-dev pkg-config xvfb xauth xdotool nlohmann-json3-dev
+        run: sudo apt-get update && sudo apt-get install -y libx11-dev libxft-dev libxrandr-dev pkg-config xvfb xauth xdotool openbox nlohmann-json3-dev
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DXN_BUILD_NODE_JSON=${{ runner.os == 'Linux' && 'ON' || 'OFF' }}
       - name: Build
@@ -26,6 +26,18 @@ jobs:
       - name: Test with an X11 display
         if: runner.os == 'Linux'
         run: xvfb-run -a ctest --test-dir build -C Release --output-on-failure --no-tests=error
+      - name: Restore decorated windows under Openbox
+        if: runner.os == 'Linux'
+        run: |
+          xvfb-run -a sh -ec '
+            openbox > /dev/null 2>&1 &
+            for attempt in $(seq 1 50); do
+              xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id" && break
+              sleep 0.1
+            done
+            xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id"
+            ctest --test-dir build -R "^desktop_layout_restart$" --output-on-failure --no-tests=error
+          '
       - name: Build standalone docking example
         if: runner.os == 'Windows'
         run: |

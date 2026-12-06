@@ -2,6 +2,7 @@
 
 #include "dock.hpp"
 #include <string>
+#include <filesystem>
 
 namespace xn::dock::detail {
 
@@ -22,6 +23,12 @@ struct WindowSnapshot {
     WindowFrame frame;
     const Node& root;
 };
+
+bool configureLayoutPath(std::filesystem::path& destination, std::filesystem::path path);
+std::vector<WindowLayout> loadLayout(const std::filesystem::path& path, const std::vector<PanelId>& panels);
+bool replaceLayout(const std::filesystem::path& path, const std::vector<WindowSnapshot>& windows);
+// Physical pixels, relative to the top-left of the target work area.
+Rect restoredBounds(const WindowFrame& frame, const std::string& monitor, int dpi, int width, int height);
 
 constexpr std::size_t layoutByteLimit = 4 * 1024 * 1024;
 std::string encodeLayout(const std::vector<WindowSnapshot>& windows);

@@ -16,6 +16,8 @@ struct Session {
     std::map<PanelId,NativeRuntime> children;
     std::map<int,Node> hosts;
     std::vector<std::vector<PanelId>> initial;
+    std::filesystem::path layoutFile;
+    std::optional<WindowFrame> initialFrame;
     std::unique_ptr<DesktopHost> platform;
     int nextHost = 1;
     bool running = false, quit = false;
@@ -32,6 +34,15 @@ struct Session {
         if (!platform->createHost(id,title)) return 0;
         hosts.try_emplace(id);
         return id;
+    }
+    bool saveLayout() const {
+        std::vector<WindowSnapshot> windows;
+        for (const auto& [id, root] : hosts) {
+            auto frame = platform->captureFrame(id);
+            if (!frame) return false;
+            windows.push_back({std::move(*frame), root});
+        }
+        return replaceLayout(layoutFile, windows);
     }
     void arrange(int host) {
         auto it = hosts.find(host);
@@ -164,7 +175,9 @@ bool Workspace::addPanel(Panel panel) {
     s.order.push_back(id);
     return true;
 }
-bool Workspace::setLayoutFile(std::filesystem::path path) { return !session_->running && path.empty(); }
+bool Workspace::setLayoutFile(std::filesystem::path path) {
+    return !session_->running && detail::configureLayoutPath(session_->layoutFile, std::move(path));
+}
 bool Workspace::setViewMenu(std::wstring,std::vector<PanelId>,std::wstring) { return false; }
 ui::FormView* Workspace::form(PanelId) const { return nullptr; }
 bool Workspace::floatPanel(PanelId id) { return session_->floatPanel(id); }
@@ -198,6 +211,7 @@ bool Workspace::resetLayout() {
         }
         dest.push_back(id);
     }
+    if (s.initialFrame) s.platform->positionHost(1, *s.initialFrame);
     for (int host:old) s.hosts.erase(host);
     for (size_t i=0;i<dest.size();++i) {
         auto& root=s.hosts.at(dest[i]); root=Node{}; root.tabs=s.initial[i]; root.active=root.tabs.front();
@@ -230,19 +244,28 @@ int Workspace::run(std::vector<std::vector<PanelId>> windows,const WorkspaceEven
     s.nextHost=1; s.quit=false; s.running=true; s.initial=windows;
     s.callbacks.events=&events;
     bool ok=true;
-    for (const auto& tabs:windows) {
+    auto saved = s.layoutFile.empty() ? std::vector<detail::WindowLayout>{} : detail::loadLayout(s.layoutFile, s.order);
+    s.initialFrame.reset();
+    for (size_t i = 0; i < (saved.empty() ? windows.size() : saved.size()); ++i) {
         auto host=s.newHost();
         if (!host) {ok=false;break;}
-        auto& root=s.hosts.at(host); root.tabs=tabs; root.active=tabs.front();
-        for (auto id:tabs) {
-            auto& content=s.panels.at(id).content;
-            auto theme=s.theme ? s.theme() : ui::Theme{};
-            if (!s.platform->createChild(id,host,std::get_if<Surface>(&content),
-                    theme.mode==ui::ThemeMode::dark ? theme.dark : theme.light)) {ok=false;break;}
-            auto& child=s.children[id];
-            if (auto* native=std::get_if<NativePanel>(&content)) child.create(*native,s.platform->state(id));
+        if (host == 1) s.initialFrame = s.platform->captureFrame(host);
+        auto& root=s.hosts.at(host);
+        if (!saved.empty()) {
+            if (!s.platform->positionHost(host, saved[i].frame)) {ok=false;break;}
+            root = std::move(saved[i].root);
+        } else {
+            root.tabs = windows[i]; root.active = root.tabs.front();
         }
+    }
+    for (auto id:s.order) {
         if (!ok) break;
+        auto& content=s.panels.at(id).content;
+        auto theme=s.theme ? s.theme() : ui::Theme{};
+        if (!s.platform->createChild(id,s.owner(id),std::get_if<Surface>(&content),
+                theme.mode==ui::ThemeMode::dark ? theme.dark : theme.light)) {ok=false;break;}
+        auto& child=s.children[id];
+        if (auto* native=std::get_if<NativePanel>(&content)) child.create(*native,s.platform->state(id));
     }
     if (ok) {
         s.platform->events.close=[&](int h){ s.close(h); };
@@ -265,6 +288,7 @@ int Workspace::run(std::vector<std::vector<PanelId>> windows,const WorkspaceEven
             if (!s.quit) s.platform->dispatchUntil(deadline);
         }
         if (events.onClosing) events.onClosing();
+        if (!s.layoutFile.empty()) ok = s.saveLayout();
     }
     s.platform->events={};
     for (auto& [id,child]:s.children) {child.destroy(); s.platform->destroyChild(id);}

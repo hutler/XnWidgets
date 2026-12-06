@@ -1,6 +1,7 @@
 #pragma once
 
-#include "dock.hpp"
+#include "dock_layout_file.hpp"
+#include <optional>
 #include "xn/native_panel.hpp"
 #include "xn/surface.hpp"
 #include "xn/ui.hpp"
@@ -26,6 +27,8 @@ public:
     virtual bool createHost(int id, const std::wstring& title) = 0;
     virtual void destroyHost(int id) = 0;
     virtual void showHost(int id, bool visible) = 0;
+    virtual std::optional<WindowFrame> captureFrame(int id) const = 0;
+    virtual bool positionHost(int id, const WindowFrame& frame) = 0;
     virtual Rect bounds(int id) const = 0;
     virtual Point fromScreen(int id, Point point) const = 0;
     virtual int hostAt(Point screen) const = 0;
