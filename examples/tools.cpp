@@ -8,13 +8,22 @@ int runExample() {
     graph.registerType({L"Сигнал", {{1,L"Значение",L"number",false}}});
     graph.registerType({L"Усиление", {{1,L"Вход",L"number",true}, {2,L"Выход",L"number",false}}});
     graph.registerType({L"Результат", {{1,L"Вход",L"number",true}}});
+    graph.registerType({L"Подграф", {{1,L"Вход",L"number",true}, {2,L"Выход",L"number",false}}, true});
     const auto source = graph.add(L"Сигнал", {20,50});
-    const auto gain = graph.add(L"Усиление", {250,84});
-    const auto output = graph.add(L"Результат", {475,40});
-    graph.connect({source,1}, {gain,1});
-    graph.connect({gain,2}, {output,1});
-    graph.comment(L"Обработка сигнала", {source,gain});
+    const auto group = graph.add(L"Подграф", {212,84}, L"Обработка");
+    const auto output = graph.add(L"Результат", {410,50});
+    graph.connect({source,1}, {group,1});
+    graph.connect({group,2}, {output,1});
+    graph.comment(L"Обработка сигнала", {source,group});
+    auto& child = *graph.subgraph(group);
+    const auto input = child.add(L"Сигнал", {18,42}, L"Вход");
+    const auto gain = child.add(L"Усиление", {212,80});
+    const auto result = child.add(L"Результат", {410,42}, L"Выход");
+    child.connect({input,1}, {gain,1});
+    child.connect({gain,2}, {result,1});
     nodes::Editor nodes(graph);
+    nodes.rootLabel = L"Граф";
+    nodes.backLabel = L"Назад";
 
     sequencer::Sequence sequence(0,240);
     auto camera = sequence.addTrack(L"Камера"), light = sequence.addTrack(L"Свет"), sound = sequence.addTrack(L"Звук");

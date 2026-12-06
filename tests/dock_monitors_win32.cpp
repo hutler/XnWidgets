@@ -76,6 +76,31 @@ void checkTools(const wchar_t* exe, std::wstring& desktop) {
     require(pixels(graph) == baseline, "Escape reverts a live graph gesture");
     drag(graph,node,moved);
     require(pixels(graph) != baseline, "node move is committed after release");
+    auto click = [&](POINT p) {
+        pointer(graph,WM_LBUTTONDOWN,p);
+        pointer(graph,WM_LBUTTONUP,p);
+    };
+    const auto group = panel(graph,250,112);
+    auto openGroup = [&] {
+        click(group);
+        pointer(graph,WM_LBUTTONDBLCLK,group);
+        pointer(graph,WM_LBUTTONUP,group);
+    };
+    click(group);
+    const auto parent = pixels(graph);
+    openGroup();
+    const auto child = pixels(graph);
+    require(child != parent, "double-click opens the nested graph");
+    drag(graph,panel(graph,56,102),panel(graph,88,123));
+    click(panel(graph,190,195)); // Deselect before comparing views.
+    const auto editedChild = pixels(graph);
+    require(editedChild != child, "moving a node changes the child graph");
+    click(panel(graph,42,16));
+    require(pixels(graph) == parent, "Back restores the selected parent and its drawing");
+    openGroup();
+    require(pixels(graph) == editedChild, "reopening the subgraph preserves its edit");
+    SendMessageW(graph,WM_KEYDOWN,VK_BACK,0);
+    require(pixels(graph) == parent, "Backspace returns from the reopened graph");
     const auto wire = panel(sequence,155,48), later = panel(sequence,203,48);
     pointer(sequence,WM_LBUTTONDOWN,wire);
     pointer(sequence,WM_LBUTTONUP,wire);

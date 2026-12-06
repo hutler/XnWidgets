@@ -47,7 +47,86 @@ void check() {
     panel.contextMenu(150,180).front().invoke();
     require(g.nodes().size() == 3, "registered types exposed as creation commands");
 }
+
+void checkNestedGraphs() {
+    using I = dock::InputKind;
+    nodes::Graph root;
+    root.registerType({L"Group", {}, true});
+    root.registerType({L"Value", {{1,L"in",L"N",true},{2,L"out",L"N",false}}});
+    const auto owner = root.add(L"Group", {0,0});
+    auto& child = *root.subgraph(owner);
+    const auto inner = child.add(L"Group", {0,0});
+    auto& leaf = *child.subgraph(inner);
+    const auto a = leaf.add(L"Value", {0,0}), b = leaf.add(L"Value", {200,0});
+    const auto link = leaf.connect({a,2},{b,1});
+    require(link && leaf.insertBend(link,0,{180,90}) && leaf.comment(L"pair",{a,b}), "build a nested document");
+
+    nodes::Editor editor(root);
+    auto panel = editor.surface();
+    auto mouse = [&](I kind, int x, int y, dock::MouseButton button = dock::MouseButton::primary) {
+        return panel.onInput({kind,x,y,700,400,button});
+    };
+    auto key = [&](dock::Key k) {
+        dock::SurfaceInput e{I::key};
+        e.key = k;
+        return panel.onInput(e);
+    };
+    int edits = 0, opens = 0;
+    editor.onEdit = [&] { ++edits; };
+    editor.onOpen = [&](nodes::Id id) {
+        require(id == a && &editor.currentGraph() == &leaf, "ordinary node callback uses its local graph");
+        ++opens;
+    };
+    // Move the root view so the original card position can no longer hit it.
+    mouse(I::down,10,10,dock::MouseButton::middle); mouse(I::move,210,110); mouse(I::up,210,110);
+    dock::SurfaceInput wheel{I::wheel,216,116};
+    wheel.wheel = 2;
+    panel.onInput(wheel);
+    mouse(I::down,235,126); mouse(I::up,235,126);
+    require(mouse(I::doubleClick,235,126) && &editor.currentGraph() == &child && editor.selection().empty(),
+            "open by double-click and clear the child selection");
+    mouse(I::down,30,58); mouse(I::up,30,58);
+    require(key(dock::Key::enter) && &editor.currentGraph() == &leaf && edits == 0, "Enter opens the second level");
+    mouse(I::doubleClick,30,58); mouse(I::up,30,58);
+    require(opens == 1, "double-click still opens ordinary node details");
+    auto addValue = panel.contextMenu(150,185).back();
+    addValue.invoke();
+    require(edits == 1 && leaf.nodes().size() == 3 && root.nodes().size() == 1, "edit only the active graph");
+    mouse(I::down,20,16); mouse(I::cancel,20,16); mouse(I::up,20,16);
+    require(&editor.currentGraph() == &leaf, "cancel the back gesture");
+    require(key(dock::Key::backspace) && &editor.currentGraph() == &child && editor.selection().count(inner),
+            "Backspace restores the immediate parent");
+    addValue.invoke();
+    require(edits == 1 && child.nodes().size() == 1, "dismissed menu cannot edit the wrong level");
+    mouse(I::down,20,16); mouse(I::up,20,16);
+    require(&editor.currentGraph() == &root && editor.selection().count(owner) && !editor.goBack(),
+            "Back button restores the root and its selection");
+    require(mouse(I::doubleClick,416,128) && &editor.currentGraph() == &child, "parent zoom and pan restored");
+    require(editor.goBack(), "return before copying");
+
+    const auto fragment = root.copy({owner});
+    const auto copy = root.paste(fragment,{250,0});
+    require(copy.size() == 1 && !copy.count(owner), "paste assigns a new owner");
+    auto& copiedLeaf = *root.subgraph(*copy.begin())->subgraph(inner);
+    require(copiedLeaf.nodes().size() == 3 && copiedLeaf.links().at(link).bends[0].x == 180 &&
+            copiedLeaf.comments().size() == 1, "duplicate all nested data");
+    copiedLeaf.eraseNode(a);
+    require(leaf.nodes().count(a) && leaf.links().count(link), "copies edit independently");
+    auto broken = fragment;
+    broken.subgraphs.front().graph.content.subgraphs.clear();
+    require(root.paste(broken,{}).empty() && root.nodes().size() == 2, "reject incomplete nested paste atomically");
+    auto badSnapshot = root.snapshot();
+    badSnapshot.content.subgraphs.back().owner = owner;
+    require(!root.restore(badSnapshot) && root.subgraph(*copy.begin()), "reject duplicate child owners atomically");
+    nodes::Graph restored;
+    require(restored.restore(root.snapshot()) && restored.subgraph(owner)->subgraph(inner)->links().count(link),
+            "restore nested IDs and links");
+    require(editor.openSubgraph(owner) && editor.openSubgraph(inner), "open two levels programmatically");
+    root.eraseNode(owner);
+    require(&editor.currentGraph() == &root && editor.selection().empty() && !editor.goBack(),
+            "removing an open ancestor returns to the nearest surviving graph");
+}
 }
 int main() {
-    try { check(); } catch (const std::exception& e) { std::cerr << e.what(); return 1; }
+    try { check(); checkNestedGraphs(); } catch (const std::exception& e) { std::cerr << e.what(); return 1; }
 }

@@ -7,6 +7,26 @@ namespace {
 bool valid(Point p) { return std::abs(p.x) <= 1000000 && std::abs(p.y) <= 1000000; }
 }
 
+Graph::Graph(const Graph& other)
+    : next_(other.next_), types_(other.types_), nodes_(other.nodes_), links_(other.links_), comments_(other.comments_) {
+    for (const auto& [id, child] : other.children_) children_.emplace(id, std::make_unique<Graph>(*child));
+}
+
+Graph& Graph::operator=(const Graph& other) {
+    if (this != &other) *this = Graph(other);
+    return *this;
+}
+
+Graph* Graph::subgraph(Id owner) {
+    const auto it = children_.find(owner);
+    return it == children_.end() ? nullptr : it->second.get();
+}
+
+const Graph* Graph::subgraph(Id owner) const {
+    const auto it = children_.find(owner);
+    return it == children_.end() ? nullptr : it->second.get();
+}
+
 bool Graph::registerType(NodeType type) {
     if (type.name.empty() || types_.count(type.name)) return false;
     std::set<Id> ids;
@@ -18,10 +38,19 @@ bool Graph::registerType(NodeType type) {
 }
 
 Id Graph::add(std::wstring type, Point at, std::wstring title) {
-    if (!types_.count(type) || !valid(at) || next_ == std::numeric_limits<Id>::max()) return 0;
+    const auto definition = types_.find(type);
+    if (definition == types_.end() || !valid(at) || next_ == std::numeric_limits<Id>::max()) return 0;
     if (title.empty()) title = type;
-    const Id id = next_++;
+    const Id id = next_;
+    std::unique_ptr<Graph> child;
+    if (definition->second.ownsSubgraph) {
+        child = std::make_unique<Graph>();
+        child->types_ = types_;
+    }
     nodes_.emplace(id, Node{id, std::move(type), std::move(title), at});
+    try { if (child) children_.emplace(id, std::move(child)); }
+    catch (...) { nodes_.erase(id); throw; }
+    ++next_;
     return id;
 }
 
@@ -54,6 +83,7 @@ Id Graph::comment(std::wstring text, std::set<Id> members) {
 
 bool Graph::eraseNode(Id id) {
     if (!nodes_.erase(id)) return false;
+    children_.erase(id);
     for (auto it = links_.begin(); it != links_.end();) {
         if (it->second.from.node == id || it->second.to.node == id) it = links_.erase(it);
         else ++it;
@@ -108,6 +138,8 @@ Fragment Graph::copy(const std::set<Id>& selection) const {
         if (selection.count(l.from.node) && selection.count(l.to.node)) result.links.push_back(l);
     for (const auto& [id, c] : comments_)
         if (std::includes(selection.begin(), selection.end(), c.nodes.begin(), c.nodes.end())) result.comments.push_back(c);
+    for (const auto& [id, child] : children_)
+        if (selection.count(id)) result.subgraphs.push_back({id, child->snapshot()});
     return result;
 }
 
@@ -123,6 +155,14 @@ std::set<Id> Graph::paste(const Fragment& fragment, Point offset) {
         const Id id = staged.add(n.type, shifted(n.position), n.title);
         if (!id || !remap.emplace(n.id, id).second) return {};
         created.insert(id);
+    }
+    if (fragment.subgraphs.size() != staged.children_.size()) return {};
+    std::set<Id> restored;
+    for (const auto& entry : fragment.subgraphs) {
+        const auto owner = remap.find(entry.owner);
+        if (owner == remap.end() || !restored.insert(entry.owner).second) return {};
+        Graph* child = staged.subgraph(owner->second);
+        if (!child || !child->restore(entry.graph)) return {};
     }
     for (const auto& l : fragment.links) {
         if (!remap.count(l.from.node) || !remap.count(l.to.node)) return {};
@@ -144,6 +184,7 @@ std::set<Id> Graph::paste(const Fragment& fragment, Point offset) {
     nodes_.merge(staged.nodes_);
     links_.merge(staged.links_);
     comments_.merge(staged.comments_);
+    children_.merge(staged.children_);
     next_ = staged.next_;
     return created;
 }
@@ -154,6 +195,7 @@ GraphData Graph::snapshot() const {
     for (const auto& entry : nodes_) result.content.nodes.push_back(entry.second);
     for (const auto& entry : links_) result.content.links.push_back(entry.second);
     for (const auto& entry : comments_) result.content.comments.push_back(entry.second);
+    for (const auto& [id, child] : children_) result.content.subgraphs.push_back({id, child->snapshot()});
     return result;
 }
 
@@ -175,6 +217,12 @@ bool Graph::restore(const GraphData& data) {
     }
     for (const auto& c : data.content.comments)
         if (!reserve(c.id) || !candidate.comment(c.text,c.nodes)) return false;
+    if (data.content.subgraphs.size() != candidate.children_.size()) return false;
+    std::set<Id> restored;
+    for (const auto& entry : data.content.subgraphs) {
+        Graph* child = candidate.subgraph(entry.owner);
+        if (!child || !restored.insert(entry.owner).second || !child->restore(entry.graph)) return false;
+    }
     candidate.next_ = ids.empty() ? 1 : *ids.rbegin()+1;
     *this = std::move(candidate);
     return true;
