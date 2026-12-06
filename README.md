@@ -15,13 +15,15 @@ XnWidgets is an AI-first C++17 library for building native desktop tools. A codi
 
 ## What runs where
 
-| Platform | Native UI in 0.13.0 |
+| Platform | Native UI in 0.13.1 |
 | --- | --- |
 | Windows 10/11 | Forms, themes, menus, property grids, trees and virtual tables. Dock panels between top-level windows and monitors, then save and restore the layout. |
 | Linux (X11 or XWayland) | Native windows and a form with one column of labels and buttons, rendered with X11 and Xft. |
 | macOS | Native windows and the same basic form using AppKit. |
 
 The [two-button counter](examples/basic.cpp) uses the same source on all three platforms. The node editor and sequencer have portable models and input handling. Their dockable demo runs on Windows.
+
+The [platform readiness assessment](docs/platform-readiness.md) describes the tested window lifecycle, rendering and monitor scenarios, and the current limits of each backend.
 
 ## Choose a module
 
@@ -39,7 +41,7 @@ On Windows x64, extract the release ZIP and run an executable. The Linux x86-64 
 | Program | Try |
 | --- | --- |
 | `XnBasic` | Try the same two-button counter as on Linux and macOS. |
-| `XnObjectInspector` | Select **Key light**, expand **Set dressing → Foreground**, and scroll down to a prop. Close **Objects** and relaunch. The tree opens on the same visible rows while the inspector still shows the light. |
+| `XnObjectInspector` | Type **prop 27** in **Search by name** to see both matching props with their parent branches. Choose **Clear** to restore your previous selection, open branches and scroll position. |
 | `XnGallery` | On **Коллекции**, select a document in the 100,000-row virtual table. **Добавить…** inserts after the selection, **Изменить…** edits the name and status, and **Удалить** removes the selected document. Edits live for this session. On **Свойства**, edit a name, numeric scale, visibility and color. |
 | `XnSettings` | Adjust the scale with the slider or numeric field. Select the custom theme on the appearance tab to change its accent color. Apply saves preferences for the demos. |
 | `XnSplitter` | Drag a divider independently of the docking system. |

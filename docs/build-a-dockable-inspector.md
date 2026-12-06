@@ -7,14 +7,14 @@ Build a two-window tool with an object tree and a property grid. Editing a name 
 Use Windows 10/11, CMake 3.20+ and Visual Studio 2022 with **Desktop development with C++**. Run these commands in PowerShell. If you already have this release checked out, start at the first CMake command in the repository root.
 
 ```powershell
-git clone --branch v0.13.0 --depth 1 https://github.com/hutler/XnWidgets.git
+git clone --branch v0.13.1 --depth 1 https://github.com/hutler/XnWidgets.git
 cd XnWidgets
 cmake -S examples/object-inspector -B build/inspector -G "Visual Studio 17 2022" -A x64
 cmake --build build/inspector --config Release --target XnObjectInspector
 .\build\inspector\Release\XnObjectInspector.exe
 ```
 
-Copy the contents of the [example directory](../examples/object-inspector) to start your own project. It contains the [application](../examples/object-inspector/main.cpp), the [property store](../examples/object-inspector/object_store.hpp) and the [CMake project](../examples/object-inspector/CMakeLists.txt). Configure the copy with `cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DXNWIDGETS_SOURCE_DIR="C:/src/XnWidgets"`, substituting your checkout path. Link `xn_workspace` to use the form widgets and docking host.
+Copy the contents of the [example directory](../examples/object-inspector) to start your own project. It contains the [application](../examples/object-inspector/main.cpp), [name search](../examples/object-inspector/tree_search.hpp), [property store](../examples/object-inspector/object_store.hpp) and [CMake project](../examples/object-inspector/CMakeLists.txt). Configure the copy with `cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DXNWIDGETS_SOURCE_DIR="C:/src/XnWidgets"`, substituting your checkout path. Link `xn_workspace` to use the form widgets and docking host.
 
 ## 2. Give objects stable IDs
 
@@ -71,7 +71,10 @@ events.onOpened = [&] {
         view->setTreeViewport(tree, *savedViewport);
 };
 events.onClosing = [&] {
-    if (auto* view = workspace.form(hierarchyPanel)) {
+    if (beforeSearch) {
+        selected = beforeSearch->selected;
+        finalViewport = beforeSearch->viewport;
+    } else if (auto* view = workspace.form(hierarchyPanel)) {
         selected = view->selectedTreeId(tree);
         finalViewport = view->treeViewport(tree);
     }
@@ -85,7 +88,13 @@ Restore the viewport after the workspace applies the native window layout. Captu
 
 Keep the object model alive until `run()` returns. Successful edits mark it as changed. On exit, write a changed model to a temporary file, replace `objects.ini` only after all records have been written, and report any failure. The [workspace API](../include/xn/dock.hpp) and [docking guide](docking.md) cover the layout lifecycle and monitor changes.
 
-## 6. Verify the result
+## 6. Search and return to the hierarchy
+
+On the first nonempty query, capture the full tree's selected ID and viewport once. Match the query against the complete model using a case-insensitive Unicode substring. Keep matching rows and their ancestors, remap parent indices and expand the matching paths. Two objects with the same name retain distinct IDs. An empty result disables the inspector. A result being renamed stays available while you type. Changing the query runs the search again.
+
+When the query becomes empty, rebuild from the current model so edits survive, restore the original selection, then restore the viewport. The same saved location is used if the workspace closes during a search. The next launch opens the full hierarchy.
+
+## 7. Verify the result
 
 1. Select **Key light**, type **Rim light** into Name and check **Show object**. The selected tree row immediately reads **Rim light**.
 2. Select **Scene**. The inspector clears and disables both fields. Select **Rim light** again. The new name and checked state return.
@@ -94,6 +103,7 @@ Keep the object model alive until `run()` returns. Successful edits mark it as c
 5. Move and resize the floating **Inspector**. Leave **Rim light** selected, close **Objects**, then relaunch. Before clicking anything, check that **Rim light** is selected and its name and checked visibility are already displayed in the restored inspector.
 6. Select **Orbit camera**, close **Objects** without editing any fields, and relaunch. The inspector now opens on **Orbit camera**.
 7. Leave the camera selected. Expand **Set dressing → Foreground** using the arrows and scroll until **Prop 20** is the first visible row. Close **Objects** and relaunch. **Prop 20** is still at the top, **Foreground** is expanded and the inspector still shows the camera. Try scrolling in **Background** and restarting again without selecting or editing a prop.
+8. Type **prop 27** in **Search by name**. Inspect the two matches under **Foreground** and **Background**. Click **Clear** or erase the query. The original branches, top row, horizontal position and selected object return.
 
 The native interaction test uses an isolated profile. It checks the floating window bounds, selection and field values across process restarts, including a selection-only session, a cleared selection and older profiles. Run it from the repository root:
 

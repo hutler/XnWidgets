@@ -296,7 +296,53 @@ void checkWalkthrough(const wchar_t* exe, std::wstring& desktop) {
         require(item && TreeView_SelectSetFirstVisible(tree,item) && TreeView_GetFirstVisible(tree) == item,
                 "scroll to a prop independently of selection");
     };
+    require(TreeView_SelectItem(tree,prop(foreground,8)), "select a row for horizontal scroll coverage");
+    const std::wstring wideName(160,L'W');
+    SendMessageW(name,WM_SETTEXT,0,reinterpret_cast<LPARAM>(wideName.c_str()));
+    require(TreeView_SelectItem(tree,light), "select light before searching");
     setTop(prop(foreground,20));
+    SendMessageW(tree,WM_HSCROLL,SB_LINERIGHT,0);
+    const int horizontal = GetScrollPos(tree,SB_HORZ);
+    require(horizontal > 0, "tree starts horizontally scrolled");
+    HWND search = FindWindowExW(hierarchy,nullptr,L"Edit",nullptr);
+    HWND clear = FindWindowExW(hierarchy,nullptr,L"Button",L"Clear");
+    require(search && clear && !IsWindowEnabled(clear), "empty search has a disabled Clear button");
+    auto typeSearch = [&](const wchar_t* text) {
+        SendMessageW(search,WM_SETTEXT,0,reinterpret_cast<LPARAM>(text));
+    };
+    typeSearch(L"rOp 27");
+    root = TreeView_GetRoot(tree);
+    set = TreeView_GetChild(tree,root);
+    foreground = TreeView_GetChild(tree,set);
+    background = TreeView_GetNextSibling(tree,foreground);
+    const auto secondMatch = TreeView_GetChild(tree,background);
+    require(TreeView_GetCount(tree) == 6 && secondMatch && value(name) == L"Prop 27" &&
+            TreeView_SelectItem(tree,secondMatch), "substring search reveals both paths, including the collapsed branch");
+    SendMessageW(name,WM_SETTEXT,0,reinterpret_cast<LPARAM>(L"Дет"));
+    SendMessageW(name,WM_SETTEXT,0,reinterpret_cast<LPARAM>(L"Деталь B"));
+    typeSearch(L"еТаЛ");
+    require(TreeView_GetCount(tree) == 4 && value(name) == L"Деталь B",
+            "Unicode search finds the renamed object by its new name");
+    typeSearch(L"Prop 27");
+    require(TreeView_GetCount(tree) == 4 && value(name) == L"Prop 27",
+            "editing the second result leaves its identically named sibling intact");
+    typeSearch(L"missing object");
+    require(!TreeView_GetRoot(tree) && value(name).empty() && !IsWindowEnabled(name) && IsWindowEnabled(clear),
+            "no matches clears the inspector");
+    SendMessageW(clear,BM_CLICK,0,0);
+    root = TreeView_GetRoot(tree);
+    camera = TreeView_GetChild(tree,root);
+    light = TreeView_GetNextSibling(tree,camera);
+    set = TreeView_GetNextSibling(tree,light);
+    foreground = TreeView_GetChild(tree,set);
+    background = TreeView_GetNextSibling(tree,foreground);
+    require(value(search).empty() && !IsWindowEnabled(clear) && TreeView_GetSelection(tree) == light &&
+            value(name) == L"Rim light" && TreeView_GetFirstVisible(tree) == prop(foreground,20) &&
+            std::abs(GetScrollPos(tree,SB_HORZ) - horizontal) <= 1 &&
+            !(TreeView_GetItemState(tree,background,TVIS_EXPANDED) & TVIS_EXPANDED),
+            "Clear restores original branches, both scroll axes, selection and inspector");
+    typeSearch(L"еТаЛ");
+    require(value(name) == L"Деталь B", "leave a filtered result selected at shutdown");
     auto closeSession = [&](DemoProcess& session) {
         SendMessageW(objects, WM_CLOSE, 0, 0);
         DWORD code;
@@ -326,6 +372,9 @@ void checkWalkthrough(const wchar_t* exe, std::wstring& desktop) {
 
     DemoProcess restarted;
     reopen(restarted);
+    require(value(FindWindowExW(hierarchy,nullptr,L"Edit",nullptr)).empty() &&
+            std::abs(GetScrollPos(tree,SB_HORZ) - horizontal) <= 1,
+            "relaunch after searching starts with the normal tree and its original horizontal offset");
     require(light && TreeView_GetSelection(tree) == light && value(name) == L"Rim light" &&
             SendMessageW(visible, BM_GETCHECK, 0, 0) == BST_CHECKED, "first frame shows the previously selected light");
     require(foreground && background && (TreeView_GetItemState(tree,foreground,TVIS_EXPANDED) & TVIS_EXPANDED) &&
@@ -412,6 +461,11 @@ void checkWalkthrough(const wchar_t* exe, std::wstring& desktop) {
     foreground = TreeView_GetChild(tree,TreeView_GetNextSibling(tree,TreeView_GetNextSibling(tree,camera)));
     require(IsWindowVisible(tree) && prop(foreground,22) && TreeView_GetFirstVisible(tree) == prop(foreground,22),
             "previously inactive tree opens at the saved top row");
+    search = FindWindowExW(hierarchy,nullptr,L"Edit",nullptr);
+    typeSearch(L"еТаЛ");
+    HWND tabInspector = FindWindowExW(objects,nullptr,L"#32770",L"Inspector");
+    require(TreeView_GetCount(tree) == 4 && value(FindWindowExW(tabInspector,nullptr,L"Edit",nullptr)) == L"Деталь B",
+            "rename performed inside search was saved under the correct stable ID");
     closeSession(tabRestart);
 }
 }
