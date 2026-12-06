@@ -2,7 +2,7 @@
 
 XnWidgets is an AI-first C++17 library for building native desktop tools. A coding agent can start with a working example, declare a form in C++, and run a test that exercises the resulting window. The library uses Win32, X11/Xft and AppKit directly.
 
-![The XnWidgets mascot arranging two glowing panels at a workbench](docs/assets/xnwidgets-mascot.jpg)
+![The XnWidgets mascot touching a floating panel at her workbench](docs/assets/xnwidgets-mascot.jpg?v=2)
 
 ## Start here
 
