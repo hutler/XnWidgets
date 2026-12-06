@@ -6,6 +6,10 @@
 #include <cmath>
 #include <cwchar>
 #include <utility>
+#ifdef __APPLE__
+#include <locale>
+#include <sstream>
+#endif
 
 namespace xn::ui {
 
@@ -236,9 +240,17 @@ std::optional<double> parseNumber(std::wstring_view input) {
         ascii.push_back(static_cast<char>(ch));
     }
     double value = 0;
+#ifdef __APPLE__
+    // The libc++ shipped with Apple's SDK lacks floating-point from_chars.
+    std::istringstream stream(ascii);
+    stream.imbue(std::locale::classic());
+    if (!(stream >> std::noskipws >> value) || !stream.eof() || !std::isfinite(value)) return {};
+    if (value == 0 && ascii.find_first_of("123456789") != ascii.npos) return {};
+#else
     const auto end = ascii.data() + ascii.size();
     const auto parsed = std::from_chars(ascii.data(), end, value, std::chars_format::fixed);
     if (parsed.ec != std::errc{} || parsed.ptr != end || !std::isfinite(value)) return {};
+#endif
     return value;
 }
 
