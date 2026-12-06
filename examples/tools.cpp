@@ -3,7 +3,11 @@
 #include "xn/extensions/sequencer.hpp"
 #include "edit_history.hpp"
 
+#ifdef _WIN32
 int runExample() {
+#else
+int main() {
+#endif
     using namespace xn;
     nodes::Graph graph;
     graph.registerType({L"Сигнал", {{1,L"Значение",L"number",false}}});

@@ -29,6 +29,74 @@ public:
     }
 };
 }
+@interface XNWorkspaceMenuItem : NSMenuItem {
+@public std::function<void()> invoke;
+}
+- (void)choose:(id)sender;
+@end
+@implementation XNWorkspaceMenuItem
+- (void)choose:(id)sender { auto action = invoke; if (action) action(); }
+@end
+
+namespace {
+void appendMenuItem(NSMenu* menu, SurfaceAction action, bool checked = false) {
+    auto* item = [[XNWorkspaceMenuItem alloc] initWithTitle:nsText(action.title)
+        action:@selector(choose:) keyEquivalent:@""];
+    item->invoke = std::move(action.invoke);
+    item.target = item;
+    item.enabled = bool(item->invoke);
+    item.state = checked ? NSControlStateValueOn : NSControlStateValueOff;
+    [menu addItem:item];
+}
+}
+
+@interface XNViewMenuController : NSObject <NSMenuDelegate> {
+@public DesktopHost* host;
+@private NSMenuItem* entry;
+    NSMenu* ownedBar;
+    NSMenu* previousBar;
+}
+- (void)install;
+- (void)remove;
+@end
+@implementation XNViewMenuController
+- (void)install {
+    if (!host || !host->viewMenu || entry.menu) return;
+    NSMenu* bar = NSApp.mainMenu;
+    if (!bar.numberOfItems) {
+        previousBar = bar;
+        ownedBar = bar = [NSMenu new];
+        auto* app = [bar addItemWithTitle:@"" action:NULL keyEquivalent:@""];
+        app.submenu = [NSMenu new];
+        app.submenu.autoenablesItems = NO;
+        DesktopHost* owner = host;
+        appendMenuItem(app.submenu, {L"Quit", [owner] { if (owner->events.quit) owner->events.quit(); }});
+        [app.submenu itemAtIndex:0].keyEquivalent = @"q";
+        NSApp.mainMenu = bar;
+    }
+    entry = [bar addItemWithTitle:nsText(host->menuTitle) action:NULL keyEquivalent:@""];
+    entry.submenu = [[NSMenu alloc] initWithTitle:entry.title];
+    entry.submenu.autoenablesItems = NO;
+    entry.submenu.delegate = self;
+    [self menuNeedsUpdate:entry.submenu];
+}
+- (void)menuNeedsUpdate:(NSMenu*)menu {
+    [menu removeAllItems];
+    if (!host) return;
+    for (auto& item : host->viewMenu()) {
+        if (item.separator) [menu addItem:NSMenuItem.separatorItem];
+        else appendMenuItem(menu, std::move(item.action), item.checked);
+    }
+}
+- (void)remove {
+    entry.submenu.delegate = nil;
+    if (entry.menu) [entry.menu removeItem:entry];
+    entry = nil;
+    if (ownedBar && NSApp.mainMenu == ownedBar && ownedBar.numberOfItems == 1) NSApp.mainMenu = previousBar;
+    ownedBar = previousBar = nil;
+}
+@end
+
 @interface XNWorkspaceSurface : NSView {
 @public Surface* surface; ui::Palette palette;
 }
@@ -70,10 +138,39 @@ public:
     if (surface && surface->onInput && surface->onInput({InputKind::cancel})) self.needsDisplay=YES;
     return [super resignFirstResponder];
 }
-- (void)mouseDown:(NSEvent*)e { [self sendInput:InputKind::down event:e button:MouseButton::primary]; }
+- (NSMenu*)menuForEvent:(NSEvent*)e {
+    if (!surface || !surface->contextMenu) return nil;
+    auto at = [self convertPoint:e.locationInWindow fromView:nil];
+    auto actions = surface->contextMenu(int(at.x), int(at.y));
+    if (actions.empty()) return nil;
+    NSMenu* menu = [NSMenu new];
+    menu.autoenablesItems = NO;
+    __weak XNWorkspaceSurface* view = self;
+    for (auto& action : actions) {
+        if (action.invoke) action.invoke = [view, fn = std::move(action.invoke)] {
+            fn();
+            [view setNeedsDisplay:YES];
+        };
+        appendMenuItem(menu, std::move(action));
+    }
+    return menu;
+}
+- (BOOL)openContextMenu:(NSEvent*)e {
+    NSMenu* menu = [self menuForEvent:e];
+    if (!menu) return NO;
+    [self.window makeFirstResponder:self];
+    [NSMenu popUpContextMenu:menu withEvent:e forView:self];
+    return YES;
+}
+- (void)mouseDown:(NSEvent*)e {
+    if ((e.modifierFlags & NSEventModifierFlagControl) && [self openContextMenu:e]) return;
+    [self sendInput:InputKind::down event:e button:MouseButton::primary];
+}
 - (void)mouseUp:(NSEvent*)e { [self sendInput:InputKind::up event:e button:MouseButton::primary]; }
 - (void)mouseDragged:(NSEvent*)e { [self sendInput:InputKind::move event:e button:MouseButton::primary]; }
-- (void)rightMouseDown:(NSEvent*)e { [self sendInput:InputKind::down event:e button:MouseButton::secondary]; }
+- (void)rightMouseDown:(NSEvent*)e {
+    if (![self openContextMenu:e]) [self sendInput:InputKind::down event:e button:MouseButton::secondary];
+}
 - (void)rightMouseUp:(NSEvent*)e { [self sendInput:InputKind::up event:e button:MouseButton::secondary]; }
 - (void)otherMouseDown:(NSEvent*)e { [self sendInput:InputKind::down event:e button:MouseButton::middle]; }
 - (void)otherMouseDragged:(NSEvent*)e { [self sendInput:InputKind::move event:e button:MouseButton::middle]; }
@@ -93,6 +190,7 @@ public:
 @interface XNWorkspaceView : NSView <NSWindowDelegate> {
 @public
     DesktopEvents* events;
+    XNViewMenuController* menus;
     int host;
     std::vector<DesktopTab> headers;
 }
@@ -100,6 +198,8 @@ public:
 @implementation XNWorkspaceView
 - (BOOL)isFlipped { return YES; }
 - (BOOL)acceptsFirstResponder { return YES; }
+- (void)windowDidBecomeKey:(NSNotification*)notification { [menus install]; }
+- (void)windowDidResignKey:(NSNotification*)notification { [menus remove]; }
 - (void)drawRect:(NSRect)dirty {
     [[NSColor windowBackgroundColor] setFill]; NSRectFill(dirty);
     for (const auto& tab:headers) {
@@ -142,6 +242,7 @@ std::string screenKey(NSScreen* screen) {
     return key.UTF8String;
 }
 class AppKitHost final : public DesktopHost {
+    XNViewMenuController* menus_ = [XNViewMenuController new];
     std::map<int,XNWorkspaceWindow*> hosts_;
     std::map<PanelId,NSView*> children_;
     XNWorkspaceView* root(int id) const { return (XNWorkspaceView*)hosts_.at(id).contentView; }
@@ -161,6 +262,8 @@ class AppKitHost final : public DesktopHost {
         return false;
     }
 public:
+    AppKitHost() { menus_->host = this; }
+    ~AppKitHost() override { [menus_ remove]; menus_->host = nullptr; }
     bool createHost(int id,const std::wstring& title) override {
         const auto style=NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskResizable|NSWindowStyleMaskMiniaturizable;
         auto* window=[[XNWorkspaceWindow alloc] initWithContentRect:NSMakeRect(70+(id%6)*35,80+(id%6)*32,760,520)
@@ -168,16 +271,20 @@ public:
         if (!window) return false;
         window.releasedWhenClosed=NO; window.title=nsText(title);
         auto* view=[[XNWorkspaceView alloc] initWithFrame:window.contentView.bounds];
-        view->host=id; view->events=&events; window.contentView=view; window.delegate=view;
+        view->host=id; view->events=&events; view->menus=menus_; window.contentView=view; window.delegate=view;
         hosts_[id]=window; return true;
     }
     void destroyHost(int id) override {
         auto* window=hosts_.at(id);
+        if (window.keyWindow) [menus_ remove];
         root(id)->events=nullptr; window.delegate=nil; [window close]; hosts_.erase(id);
     }
     void showHost(int id,bool shown) override {
         auto* w=hosts_.at(id);
-        if (shown && !w.visible && !w.miniaturized) [w orderFront:nil];
+        if (shown && !w.visible && !w.miniaturized) {
+            if (!NSApp.keyWindow && viewMenu) [w makeKeyAndOrderFront:nil];
+            else [w orderFront:nil];
+        }
         if (!shown && w.visible) [w orderOut:nil];
     }
     std::optional<WindowFrame> captureFrame(int id) const override {

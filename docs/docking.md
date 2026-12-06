@@ -28,6 +28,8 @@ The path belongs to the application. Notes uses `%LOCALAPPDATA%\XnWidgets\Notes\
 
 In Notes, choose **Вид → Сведения** in either window to hide or show the details panel. Try hiding it after docking it on the right and moving the divider. Close the main window, launch Notes again and toggle **Сведения** to restore the previous split. Floating panels also remember their window position. **Вид → Сбросить раскладку** restores the two original windows and keeps the current session’s edits.
 
+In `XnTools` on all three platforms, **Вид → Секвенсер** hides or restores the same timeline. The macOS application menu bar follows the active workspace. On Linux/X11 use the menu bar in either host or press F10, then use the arrow keys and Enter.
+
 To expose these commands in another application, call `workspace.setViewMenu(L"View", {20}, L"Reset layout")` after registering your panels and before `run()`. During the session, `setPanelVisible(id, visible)`, `isPanelVisible(id)` and `resetLayout()` provide the same operations through the API. An inactive tab still counts as visible. A hidden panel keeps its place in the saved layout and its form stays available for in-session updates. Layouts saved by version 0.7.0 are supported.
 
 To try an independent CMake project, build the [Notes example](../examples/notes/main.cpp) directly from the repository root.

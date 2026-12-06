@@ -2,8 +2,18 @@
 
 #include "xn/dock.hpp"
 #include <utility>
+#include <set>
 
 namespace xn::dock::detail {
+template<class Panels>
+bool validViewMenu(const std::wstring& title, const std::vector<PanelId>& ids,
+                   const std::wstring& reset, const Panels& registered) {
+    if (title.empty() || reset.empty() || ids.empty() || ids.size() >= 0xffff) return false;
+    std::set<PanelId> seen;
+    for (auto id : ids) if (!registered.count(id) || !seen.insert(id).second) return false;
+    return true;
+}
+
 class WorkspaceCommands {
 public:
     bool set(std::vector<WorkspaceCommand> commands) {

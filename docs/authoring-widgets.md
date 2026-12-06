@@ -57,7 +57,7 @@ int main() {
 }
 ```
 
-Link this example with `xn_workspace` and `xn_sequencer`. The optional target builds when a consumer links it. Surface painting and basic pointer/keyboard input run on Windows, Linux/X11 and macOS. Native surface context menus currently require Windows, so make essential commands accessible through pointer or keyboard input too.
+Link this example with `xn_workspace` and `xn_sequencer`. The optional target builds when a consumer links it. Surface painting and basic pointer/keyboard input run on Windows, Linux/X11 and macOS. Set `Surface::contextMenu` to return the commands for the clicked logical coordinates. Each desktop backend invokes the selected action and repaints the surface. An empty action callback disables its item.
 
 6. Exercise a committed edit and a cancelled edit through the public surface callbacks. Verify the model after each, including callback count. Then mount the same editor in a workspace, float it and redock it. Run the tests on each backend listed in the module's documentation.
 

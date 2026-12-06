@@ -32,6 +32,12 @@ X11Placement::X11Placement(Display* d) : display_(d),
     vertical_(XInternAtom(d,"_NET_WM_STATE_MAXIMIZED_VERT",False)),
     workArea_(XInternAtom(d,"_NET_WORKAREA",False)), desktop_(XInternAtom(d,"_NET_CURRENT_DESKTOP",False)) {}
 
+Rect X11Placement::workAt(Point p) const {
+    const auto screens = monitors();
+    for (const auto& screen : screens) if (screen.work.contains(p)) return screen.work;
+    return screens.front().work;
+}
+
 std::vector<X11Placement::Monitor> X11Placement::monitors() const {
     const int screen=DefaultScreen(display_);
     const auto root=RootWindow(display_,screen);

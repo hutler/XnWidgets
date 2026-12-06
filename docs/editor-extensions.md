@@ -1,6 +1,8 @@
 # Optional editor extensions
 
-The Windows tools demo uses a single document history for the graph and sequencer. Press Ctrl+Z or Ctrl+Y in either panel to undo or redo the latest edit. A completed drag records one change and Escape discards its preview. The demo retains up to 100 edits and shares model snapshots between adjacent edits. For larger documents, use `xn::History::record(undo, redo)` with callbacks that keep only the changed IDs and values. [Example bindings](../examples/edit_history.hpp)
+`XnTools` runs on Windows, Linux/X11 and macOS. Right-click an empty spot in the graph and select a node type to create it there. Choose **Вид → Секвенсер** to hide or return the timeline. On macOS **Вид** appears in the application menu bar while a workspace window is active. On X11 each window has its own menu bar. Escape dismisses an open menu.
+
+The tools demo uses a single document history for the graph and sequencer. Press Ctrl+Z or Ctrl+Y in either panel to undo or redo the latest edit. A completed drag records one change and Escape discards its preview. The demo retains up to 100 edits and shares model snapshots between adjacent edits. For larger documents, use `xn::History::record(undo, redo)` with callbacks that keep only the changed IDs and values. [Example bindings](../examples/edit_history.hpp)
 
 The C++17 targets `xn_nodes` and `xn_sequencer` can be linked separately. Both use the header-only `xn_surface` contract. `xn_workspace` hosts painted panels on Windows, Linux/X11 and macOS. The models and edit gestures are also built and tested on Linux and macOS. A consumer linking only `xn_workspace` builds neither editor. See the [two-panel application](../examples/tools.cpp).
 

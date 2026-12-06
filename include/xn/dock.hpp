@@ -56,7 +56,8 @@ public:
     // A failed save makes run() return nonzero.
     bool setLayoutFile(std::filesystem::path path);
 
-    // Install a native menu on each host. Each listed registered panel gets a
+    // Install a View menu for each host (in the macOS menu bar for the active host).
+    // Each listed registered panel gets a
     // checked visibility toggle; the last command restores the initial layout.
     // Call before run(). Captions are supplied by the application.
     bool setViewMenu(std::wstring title, std::vector<PanelId> panels, std::wstring resetCaption);

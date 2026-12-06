@@ -1305,10 +1305,8 @@ Workspace::Workspace(std::wstring title, std::function<ui::Theme()> theme)
 Workspace::~Workspace() = default;
 
 bool Workspace::setViewMenu(std::wstring title, std::vector<PanelId> panels, std::wstring resetCaption) {
-    if (session_->running || title.empty() || resetCaption.empty() || panels.empty() || panels.size() >= 0xffff)
+    if (session_->running || !detail::validViewMenu(title, panels, resetCaption, session_->panels))
         return false;
-    std::set<PanelId> seen;
-    for (PanelId id : panels) if (!session_->panels.count(id) || !seen.insert(id).second) return false;
     session_->menuTitle = std::move(title);
     session_->menuPanels = std::move(panels);
     session_->resetCaption = std::move(resetCaption);

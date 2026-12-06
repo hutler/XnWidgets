@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <codecvt>
 #include <locale>
+#include <utility>
 #include <map>
 #include <climits>
 #include <cstdlib>
@@ -54,6 +55,121 @@ public:
         XSetForeground(d_,gc_,color(c).pixel); XDrawLine(d_,target_,gc_,px(x),px(y),px(endX),px(endY));
     }
 };
+int textWidth(Display* display, XftFont* font, const std::wstring& text) {
+    if (!font) return 0;
+    const auto bytes = utf8(text);
+    XGlyphInfo extent{};
+    XftTextExtentsUtf8(display,font,reinterpret_cast<const FcChar8*>(bytes.data()),bytes.size(),&extent);
+    return extent.xOff;
+}
+
+// A transient X11 menu shares the workspace event loop, including native viewport ticks.
+class X11Popup {
+    Display* display_;
+    GC gc_;
+    XftFont* font_;
+    ::Window window_ = 0, owner_ = 0;
+    DesktopMenu items_;
+    int width_ = 0, row_ = 0, visible_ = 0, first_ = 0, active_ = -1, pressed_ = -1;
+    int hit(int x, int y) const {
+        if (x < 0 || x >= width_ || y < 0 || y >= visible_ * row_) return -1;
+        const int i = first_ + y / row_;
+        return items_[i].action.invoke ? i : -1;
+    }
+    void paint() {
+        XCanvas canvas(display_,window_,gc_,font_,1);
+        for (int n=0; n<visible_; ++n) {
+            const int i=first_+n, y=n*row_;
+            const auto& item=items_[i];
+            canvas.fill(0,y,width_,row_,i==active_ ? 0x356a70 : 0x303338);
+            if (item.separator) { canvas.fill(6,y+row_/2,width_-12,1,0x596069); continue; }
+            if (item.checked) canvas.text(5,y,row_-5,row_,L"✓",0xe4e9ec);
+            canvas.text(row_,y,width_-row_-5,row_,item.action.title,item.action.invoke ? 0xe4e9ec : 0x999da3);
+        }
+    }
+    void choose(int i) {
+        auto action = i >= 0 ? std::move(items_[i].action.invoke) : std::function<void()>{};
+        close();
+        if (action) action();
+    }
+public:
+    X11Popup(Display* display, GC gc, XftFont* font) : display_(display), gc_(gc), font_(font) {}
+    void close() {
+        if (!window_) return;
+        XUngrabPointer(display_,CurrentTime);
+        XUngrabKeyboard(display_,CurrentTime);
+        XDestroyWindow(display_,window_);
+        window_=owner_=0;
+        items_.clear();
+    }
+    void closeFor(::Window owner) { if (owner_==owner) close(); }
+    void open(::Window owner, Point anchor, Rect work, int row, DesktopMenu items) {
+        close();
+        if (items.empty() || work.w < 1 || work.h < 1) return;
+        row_ = std::clamp(row,1,work.h);
+        visible_ = std::min(int(items.size()),work.h/row_);
+        width_ = row_;
+        for (const auto& item : items)
+            width_ = std::max(width_, textWidth(display_,font_,item.action.title)+row_+12);
+        width_ = std::min(width_,work.w);
+        const int height = visible_*row_;
+        const int x=std::clamp(anchor.x,work.x,work.x+work.w-width_);
+        const int y=std::clamp(anchor.y,work.y,work.y+work.h-height);
+        XSetWindowAttributes attributes{};
+        attributes.override_redirect=True;
+        attributes.event_mask=ExposureMask|PointerMotionMask|ButtonPressMask|ButtonReleaseMask|KeyPressMask;
+        window_=XCreateWindow(display_,DefaultRootWindow(display_),x,y,width_,height,0,CopyFromParent,
+                              InputOutput,CopyFromParent,CWOverrideRedirect|CWEventMask,&attributes);
+        XSetTransientForHint(display_,window_,owner);
+        Atom type=XInternAtom(display_,"_NET_WM_WINDOW_TYPE_POPUP_MENU",False);
+        XChangeProperty(display_,window_,XInternAtom(display_,"_NET_WM_WINDOW_TYPE",False),XA_ATOM,32,
+                        PropModeReplace,reinterpret_cast<const unsigned char*>(&type),1);
+        XMapRaised(display_,window_);
+        if (XGrabPointer(display_,window_,False,PointerMotionMask|ButtonPressMask|ButtonReleaseMask,
+                         GrabModeAsync,GrabModeAsync,None,None,CurrentTime)!=GrabSuccess) {
+            XDestroyWindow(display_,window_); window_=0; return;
+        }
+        if (XGrabKeyboard(display_,window_,False,GrabModeAsync,GrabModeAsync,CurrentTime)!=GrabSuccess) {
+            XUngrabPointer(display_,CurrentTime); XDestroyWindow(display_,window_); window_=0; return;
+        }
+        owner_=owner; items_=std::move(items); first_=0; active_=pressed_=-1;
+        paint();
+    }
+    bool dispatch(XEvent& e) {
+        if (!window_ || e.xany.window!=window_) return false;
+        if (e.type==Expose && !e.xexpose.count) paint();
+        if (e.type==MotionNotify) {
+            const int i=hit(e.xmotion.x,e.xmotion.y);
+            if (active_!=i) {active_=i; paint();}
+        }
+        if (e.type==ButtonPress) {
+            const auto& b=e.xbutton;
+            if (b.button==Button4 || b.button==Button5) {
+                first_=std::clamp(first_+(b.button==Button4?-1:1),0,int(items_.size())-visible_);
+                active_=hit(b.x,b.y); paint();
+            } else if (b.x<0 || b.x>=width_ || b.y<0 || b.y>=row_*visible_ || b.button!=Button1) close();
+            else {active_=pressed_=hit(b.x,b.y); paint();}
+        } else if (e.type==ButtonRelease && e.xbutton.button==Button1) {
+            const int i=hit(e.xbutton.x,e.xbutton.y);
+            if (i>=0 && i==pressed_) choose(i);
+            else pressed_=-1;
+        } else if (e.type==KeyPress) {
+            const auto key=XLookupKeysym(&e.xkey,0);
+            if (key==XK_Escape) close();
+            else if ((key==XK_Return || key==XK_KP_Enter || key==XK_space) && active_>=0) choose(active_);
+            else if (key==XK_Down || key==XK_Up) {
+                const int count=int(items_.size()), delta=key==XK_Down?1:-1;
+                int i=active_<0 && delta<0 ? 0 : active_;
+                for (int n=0;n<count;++n) {
+                    i=(i+count+delta)%count;
+                    if (items_[i].action.invoke) {active_=i; first_=std::clamp(first_,i-visible_+1,i); paint(); break;}
+                }
+            }
+        }
+        return true;
+    }
+};
+
 class X11Host final : public DesktopHost {
     struct Host { ::Window window; std::vector<DesktopTab> tabs; bool shown=false; X11FrameState frame; };
     struct Child {
@@ -67,9 +183,35 @@ class X11Host final : public DesktopHost {
     Atom close_, protocol_;
     GC gc_;
     XftFont* font_;
+    X11Popup popup_;
+    int menuPress_ = 0;
     std::map<int,Host> hosts_;
     std::map<PanelId,Child> children_;
     double scale_=1;
+    ::Window contextPress_ = 0;
+    int menuHeight() const { return viewMenu ? std::max(22,int(std::lround(24*scale_))) : 0; }
+    int menuWidth() const { return textWidth(display_,font_,menuTitle) + menuHeight(); }
+    Point screenPoint(::Window window, int x, int y) const {
+        ::Window ignored;
+        XTranslateCoordinates(display_,window,DefaultRootWindow(display_),x,y,&x,&y,&ignored);
+        return {x,y};
+    }
+    void openView(Host& host) {
+        auto at=screenPoint(host.window,0,menuHeight());
+        popup_.open(host.window,at,placement_.workAt(at),menuHeight(),viewMenu());
+    }
+    void openContext(Child& child, int x, int y) {
+        if (!child.surface->contextMenu) return;
+        DesktopMenu menu;
+        for (auto& action : child.surface->contextMenu(int(x/scale_),int(y/scale_))) {
+            if (action.invoke) action.invoke = [this, &child, fn=std::move(action.invoke)] {
+                fn(); paintChild(child);
+            };
+            menu.push_back({std::move(action)});
+        }
+        auto at=screenPoint(child.window,x,y);
+        popup_.open(child.window,at,placement_.workAt(at),std::max(22,int(std::lround(24*scale_))),std::move(menu));
+    }
     void paintChild(Child& child) {
         XWindowAttributes a{};
         if (!child.surface || !XGetWindowAttributes(display_,child.window,&a) || a.map_state!=IsViewable) return;
@@ -85,8 +227,15 @@ class X11Host final : public DesktopHost {
         XWindowAttributes a{}; XGetWindowAttributes(display_,child.window,&a);
         input.width=int(a.width/scale_); input.height=int(a.height/scale_);
         unsigned flags=0;
+        if (e.type==KeyPress && child.surface->contextMenu) {
+            const auto key=XLookupKeysym(&e.xkey,0);
+            if (key==XK_Menu || (key==XK_F10 && (e.xkey.state&ShiftMask))) {
+                openContext(child,a.width/2,a.height/2); return;
+            }
+        }
         if (e.type==ButtonPress || e.type==ButtonRelease) {
             const auto& b=e.xbutton;
+            if (b.button==Button3 && e.type==ButtonPress) contextPress_=child.window;
             flags=b.state; input.x=int(b.x/scale_); input.y=int(b.y/scale_);
             if (b.button==Button4 || b.button==Button5) {
                 if (e.type==ButtonRelease) return;
@@ -127,8 +276,16 @@ class X11Host final : public DesktopHost {
             surface->onPress(input.x,input.y,input.width,input.height); handled=true;
         }
         if (handled) paintChild(child);
+        if (e.type==ButtonRelease && e.xbutton.button==Button3 && std::exchange(contextPress_,0)==child.window &&
+            e.xbutton.x>=0 && e.xbutton.x<a.width && e.xbutton.y>=0 && e.xbutton.y<a.height)
+            openContext(child,e.xbutton.x,e.xbutton.y);
     }
     void paint(Host& host) {
+        if (viewMenu) {
+            XCanvas canvas(display_,host.window,gc_,font_,1);
+            canvas.fill(0,0,menuWidth(),menuHeight(),0x36393e);
+            canvas.text(8,0,menuWidth()-12,menuHeight(),menuTitle,0xe4e9ec);
+        }
         XftDraw* draw=XftDrawCreate(display_,host.window,DefaultVisual(display_,screen_),DefaultColormap(display_,screen_));
         XftColor ink{};
         bool haveInk=draw && font_ && XftColorAllocName(display_,DefaultVisual(display_,screen_),DefaultColormap(display_,screen_),"white",&ink);
@@ -166,6 +323,14 @@ class X11Host final : public DesktopHost {
         return false;
     }
     void dispatch(XEvent& e) {
+        if (popup_.dispatch(e)) return;
+        if (viewMenu && e.type==KeyPress && XLookupKeysym(&e.xkey,0)==XK_F10 &&
+            !(e.xkey.state & (ControlMask|ShiftMask|Mod1Mask))) {
+            for (auto& entry : children_) if (entry.second.window==e.xkey.window) {
+                openView(hosts_.at(entry.second.host)); return;
+            }
+            for (auto& entry : hosts_) if (entry.second.window==e.xkey.window) {openView(entry.second); return;}
+        }
         if (e.type==KeyPress && shortcut(e.xkey)) return;
         for (auto& [id,child]:children_) if (child.window==e.xany.window && child.surface) {
             childEvent(child,e); return;
@@ -173,6 +338,14 @@ class X11Host final : public DesktopHost {
         auto it=std::find_if(hosts_.begin(),hosts_.end(),[&](const auto& h){return h.second.window==e.xany.window;});
         if (it==hosts_.end()) return;
         const int id=it->first;
+        if (viewMenu && (e.type==ButtonPress || e.type==ButtonRelease) && e.xbutton.button==Button1) {
+            const bool inside=Rect{0,0,menuWidth(),menuHeight()}.contains({e.xbutton.x,e.xbutton.y});
+            if (e.type==ButtonPress && inside) {menuPress_=id; return;}
+            if (e.type==ButtonRelease && std::exchange(menuPress_,0)==id) {
+                if (inside) openView(it->second);
+                return;
+            }
+        }
         if (e.type==ClientMessage && e.xclient.message_type==protocol_ && Atom(e.xclient.data.l[0])==close_) {
             if (events.close) events.close(id);
         } else if (e.type==ConfigureNotify) {
@@ -191,13 +364,15 @@ class X11Host final : public DesktopHost {
 public:
     explicit X11Host(Display* display) : display_(display),placement_(display),screen_(DefaultScreen(display)),
         close_(XInternAtom(display,"WM_DELETE_WINDOW",False)),protocol_(XInternAtom(display,"WM_PROTOCOLS",False)),
-        gc_(XCreateGC(display,DefaultRootWindow(display),0,nullptr)),font_(XftFontOpenName(display,screen_,"sans:pixelsize=14")) {
+        gc_(XCreateGC(display,DefaultRootWindow(display),0,nullptr)),font_(XftFontOpenName(display,screen_,"sans:pixelsize=14")),
+        popup_(display,gc_,font_) {
         if (const char* value=XGetDefault(display_,"Xft","dpi")) {
             double dpi=std::strtod(value,nullptr);
             if (dpi>0 && std::isfinite(dpi)) scale_=dpi/96.;
         }
     }
     ~X11Host() override {
+        popup_.close();
         if (font_) XftFontClose(display_,font_);
         XFreeGC(display_,gc_); XCloseDisplay(display_);
     }
@@ -215,7 +390,10 @@ public:
         placement_.rememberNormal(w,host.frame);
         return true;
     }
-    void destroyHost(int id) override { XDestroyWindow(display_,hosts_.at(id).window); hosts_.erase(id); }
+    void destroyHost(int id) override {
+        auto window=hosts_.at(id).window;
+        popup_.closeFor(window); XDestroyWindow(display_,window); hosts_.erase(id);
+    }
     void showHost(int id,bool shown) override {
         auto& host=hosts_.at(id);
         if (host.shown==shown) return;
@@ -225,6 +403,7 @@ public:
             host.frame.hidden.reset();
             XMapWindow(display_,host.window);
         } else {
+            popup_.closeFor(host.window);
             host.frame.hidden=captureFrame(id);
             XUnmapWindow(display_,host.window);
         }
@@ -238,7 +417,8 @@ public:
         return placement_.position(host.window,host.frame,frame,dpi(),host.shown);
     }
     Rect bounds(int id) const override {
-        XWindowAttributes a{}; XGetWindowAttributes(display_,hosts_.at(id).window,&a); return {0,0,a.width,a.height};
+        XWindowAttributes a{}; XGetWindowAttributes(display_,hosts_.at(id).window,&a);
+        return {0,menuHeight(),a.width,std::max(0,a.height-menuHeight())};
     }
     Point fromScreen(int id,Point p) const override {
         ::Window ignored;
@@ -270,6 +450,7 @@ public:
     }
     void place(PanelId panel,int host,Rect r,bool show) override {
         auto& child=children_.at(panel);
+        if (!show || child.host!=host) popup_.closeFor(child.window);
         if (child.host!=host) {
             XReparentWindow(display_,child.window,hosts_.at(host).window,r.x,r.y);
             child.host=host;
@@ -286,7 +467,10 @@ public:
         XGetWindowAttributes(display_,w,&a);
         return {{NativeBackend::x11,nullptr,display_,w},a.width,a.height,scale_,a.map_state==IsViewable};
     }
-    void destroyChild(PanelId id) override { XDestroyWindow(display_,children_.at(id).window); children_.erase(id); }
+    void destroyChild(PanelId id) override {
+        auto window=children_.at(id).window;
+        popup_.closeFor(window); XDestroyWindow(display_,window); children_.erase(id);
+    }
     void dispatchUntil(std::chrono::steady_clock::time_point deadline) override {
         using namespace std::chrono;
         while (steady_clock::now()<deadline) {

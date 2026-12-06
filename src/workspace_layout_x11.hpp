@@ -13,6 +13,7 @@ struct X11FrameState {
 class X11Placement {
 public:
     explicit X11Placement(Display* display);
+    Rect workAt(Point screenPoint) const;
     void rememberNormal(::Window window, X11FrameState& state) const;
     std::optional<WindowFrame> capture(::Window window, const X11FrameState& state, int dpi) const;
     bool position(::Window window, X11FrameState& state, const WindowFrame& frame, int dpi, bool mapped) const;

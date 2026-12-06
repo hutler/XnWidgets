@@ -11,6 +11,8 @@
 
 namespace xn::dock::detail {
 struct DesktopTab { Rect bounds; PanelId panel; std::wstring title; bool active; };
+struct DesktopMenuItem { SurfaceAction action; bool checked = false, separator = false; };
+using DesktopMenu = std::vector<DesktopMenuItem>;
 struct DesktopEvents {
     std::function<void(int)> close, resized;
     std::function<void(int,Point)> press, motion;
@@ -23,6 +25,8 @@ struct DesktopEvents {
 class DesktopHost {
 public:
     DesktopEvents events;
+    std::wstring menuTitle;
+    std::function<DesktopMenu()> viewMenu;
     virtual ~DesktopHost() = default;
     virtual bool createHost(int id, const std::wstring& title) = 0;
     virtual void destroyHost(int id) = 0;

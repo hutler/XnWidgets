@@ -23,6 +23,8 @@ struct Session {
     bool running = false, quit = false;
     WorkspaceCallbacks callbacks;
     WorkspaceCommands commands;
+    std::wstring menuTitle, resetCaption;
+    std::vector<PanelId> menuPanels;
     PanelId drag = 0;
     struct DividerDrag {
         int host, offset;
@@ -214,7 +216,14 @@ bool Workspace::addPanel(Panel panel) {
 bool Workspace::setLayoutFile(std::filesystem::path path) {
     return !session_->running && detail::configureLayoutPath(session_->layoutFile, std::move(path));
 }
-bool Workspace::setViewMenu(std::wstring,std::vector<PanelId>,std::wstring) { return false; }
+bool Workspace::setViewMenu(std::wstring title, std::vector<PanelId> panels, std::wstring resetCaption) {
+    auto& s = *session_;
+    if (s.running || !detail::validViewMenu(title, panels, resetCaption, s.panels)) return false;
+    s.menuTitle = std::move(title);
+    s.menuPanels = std::move(panels);
+    s.resetCaption = std::move(resetCaption);
+    return true;
+}
 ui::FormView* Workspace::form(PanelId) const { return nullptr; }
 bool Workspace::floatPanel(PanelId id) { return session_->floatPanel(id); }
 bool Workspace::dockPanel(PanelId id,PanelId target,Placement placement) { return session_->dock(id,target,placement); }
@@ -280,6 +289,19 @@ int Workspace::run(std::vector<std::vector<PanelId>> windows,const WorkspaceEven
     s.nextHost=1; s.quit=false; s.running=true; s.initial=windows;
     s.divider.reset(); s.drag=0;
     s.callbacks.events=&events;
+    if (!s.menuTitle.empty()) {
+        s.platform->menuTitle = s.menuTitle;
+        s.platform->viewMenu = [this, &s] {
+            detail::DesktopMenu items;
+            for (auto id : s.menuPanels) {
+                items.push_back({{s.panels.at(id).title, [this,id] { setPanelVisible(id, !isPanelVisible(id)); }},
+                                 isPanelVisible(id)});
+            }
+            items.push_back({{}, false, true});
+            items.push_back({{s.resetCaption, [this] { resetLayout(); }}});
+            return items;
+        };
+    }
     bool ok=true;
     auto saved = s.layoutFile.empty() ? std::vector<detail::WindowLayout>{} : detail::loadLayout(s.layoutFile, s.order);
     s.initialFrame.reset();

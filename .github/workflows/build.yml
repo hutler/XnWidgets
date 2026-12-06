@@ -76,7 +76,7 @@ jobs:
           test -n "$version"
           mkdir -p dist
           platform=$(echo "$RUNNER_OS" | tr '[:upper:]' '[:lower:]')
-          tar -czf "dist/XnWidgets-$version-$platform-$(uname -m).tar.gz" LICENSE README.md AGENTS.md docs -C build XnBasic XnToolbar XnPlatformDemo XnCurveStudio XnGizmo
+          tar -czf "dist/XnWidgets-$version-$platform-$(uname -m).tar.gz" LICENSE README.md AGENTS.md docs -C build XnBasic XnToolbar XnPlatformDemo XnCurveStudio XnGizmo XnTools
       - uses: actions/upload-artifact@v4
         with:
           name: examples-${{ matrix.os }}
