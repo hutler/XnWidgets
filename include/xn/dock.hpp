@@ -19,11 +19,20 @@ struct Panel {
 
 namespace detail { struct Session; }
 
+enum class CloseSource { primaryWindow, floatingWindow, application, system };
+enum class CloseDecision { proceed, cancel, exitWorkspace };
+struct CloseRequest {
+    CloseSource source;
+    bool exitsWorkspace; // Default behavior if the callback returns proceed.
+};
+struct WorkspaceCommand { ui::Shortcut shortcut; std::function<void()> invoke; };
 struct WorkspaceEvents {
     std::function<void()> onOpened;  // Panels are mounted and the initial window layout has been applied.
     std::function<void()> onClosing; // Normal exit, while mounted controls can still be read.
     std::function<void()> onTick;    // UI thread, including when every viewport is hidden.
     unsigned frameIntervalMs = 16;  // Best effort. Rendering callbacks run only for visible native panels.
+    // Called before any layout save or window teardown. Returning cancel keeps the session alive.
+    std::function<CloseDecision(CloseRequest)> onCloseRequest;
 };
 
 class Workspace {
@@ -72,6 +81,8 @@ public:
     bool resetLayout();
     // Request application-wide exit from any panel on the UI thread.
     bool requestClose();
+    // Register before run. A matching workspace shortcut takes precedence in all its panels.
+    bool setCommands(std::vector<WorkspaceCommand> commands);
 
     // UI thread only. A mounted form keeps its view and controls across docking.
     // Returns nullptr outside run(), for unknown IDs and for painted surfaces.

@@ -124,6 +124,21 @@ class AppKitHost final : public DesktopHost {
     std::map<int,NSWindow*> hosts_;
     std::map<PanelId,NSView*> children_;
     XNWorkspaceView* root(int id) const { return (XNWorkspaceView*)hosts_.at(id).contentView; }
+    bool shortcut(NSEvent* event) {
+        if (event.type != NSEventTypeKeyDown) return false;
+        if (std::none_of(hosts_.begin(),hosts_.end(),[&](const auto& entry){return entry.second==event.window;})) return false;
+        NSString* chars=event.charactersIgnoringModifiers.uppercaseString;
+        if (chars.length!=1) return false;
+        const auto flags=event.modifierFlags;
+        ui::Shortcut key{static_cast<wchar_t>([chars characterAtIndex:0]),
+                         bool(flags&(NSEventModifierFlagCommand|NSEventModifierFlagControl)),
+                         bool(flags&NSEventModifierFlagOption),bool(flags&NSEventModifierFlagShift)};
+        if (events.command && events.command(key)) return true;
+        if (key.key==L'Q' && (flags&NSEventModifierFlagCommand) && !key.alt && !key.shift && events.quit) {
+            events.quit(); return true;
+        }
+        return false;
+    }
 public:
     bool createHost(int id,const std::wstring& title) override {
         const auto style=NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskResizable|NSWindowStyleMaskMiniaturizable;
@@ -191,7 +206,8 @@ public:
                 NSDate* until=[NSDate dateWithTimeIntervalSinceNow:duration<double>(deadline-steady_clock::now()).count()];
                 auto* e=[NSApp nextEventMatchingMask:NSEventMaskAny untilDate:until inMode:NSDefaultRunLoopMode dequeue:YES];
                 if (!e) break;
-                [NSApp sendEvent:e]; [NSApp updateWindows];
+                if (!shortcut(e)) [NSApp sendEvent:e];
+                [NSApp updateWindows];
             }
         }
     }

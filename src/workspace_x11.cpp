@@ -143,7 +143,26 @@ class X11Host final : public DesktopHost {
         if (haveInk) XftColorFree(display_,DefaultVisual(display_,screen_),DefaultColormap(display_,screen_),&ink);
         if (draw) XftDrawDestroy(draw);
     }
+    bool shortcut(XKeyEvent& event) {
+        if (!events.command) return false;
+        auto sym=XLookupKeysym(&event,0);
+        if (sym>=XK_a && sym<=XK_z) sym+=XK_A-XK_a;
+        if (!((sym>=XK_A && sym<=XK_Z) || (sym>=XK_0 && sym<=XK_9))) return false;
+        auto window=event.window;
+        while (window && window!=DefaultRootWindow(display_)) {
+            for (const auto& entry:hosts_) if (entry.second.window==window)
+                return events.command({static_cast<wchar_t>(sym),bool(event.state&ControlMask),
+                                       bool(event.state&Mod1Mask),bool(event.state&ShiftMask)});
+            ::Window root{},p{},*kids=nullptr;
+            unsigned n=0;
+            if (!XQueryTree(display_,window,&root,&p,&kids,&n)) return false;
+            if (kids) XFree(kids);
+            window=p;
+        }
+        return false;
+    }
     void dispatch(XEvent& e) {
+        if (e.type==KeyPress && shortcut(e.xkey)) return;
         for (auto& [id,child]:children_) if (child.window==e.xany.window && child.surface) {
             childEvent(child,e); return;
         }
@@ -220,6 +239,7 @@ public:
         if (!w) return false;
         if (surface) XSelectInput(display_,w,ExposureMask|ButtonPressMask|ButtonReleaseMask|KeyPressMask|
                                    PointerMotionMask|FocusChangeMask|StructureNotifyMask);
+        else XSelectInput(display_,w,KeyPressMask);
         children_.emplace(panel,Child{w,host,surface,palette}); return true;
     }
     void place(PanelId panel,int host,Rect r,bool show) override {

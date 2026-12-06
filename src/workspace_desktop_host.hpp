@@ -3,6 +3,7 @@
 #include "dock.hpp"
 #include "xn/native_panel.hpp"
 #include "xn/surface.hpp"
+#include "xn/ui.hpp"
 #include <chrono>
 #include <functional>
 #include <string>
@@ -14,6 +15,8 @@ struct DesktopEvents {
     std::function<void(int,Point)> press;
     std::function<void(Point)> release; // Screen coordinates on the same connection.
     std::function<void()> cancel;
+    std::function<bool(ui::Shortcut)> command;
+    std::function<void()> quit;
 };
 // UI-thread bridge. Geometry uses the host's local drawing units. The viewport state uses pixels.
 class DesktopHost {

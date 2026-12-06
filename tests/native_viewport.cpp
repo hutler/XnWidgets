@@ -8,6 +8,7 @@
 #import <AppKit/AppKit.h>
 #else
 #include <X11/Xlib.h>
+#include <X11/keysym.h>
 #endif
 
 namespace {
@@ -102,6 +103,94 @@ bool checkTree() {
     };
     return w.run({{1,2}},events)==0 && ok && checks==1 && drops==1 && tree.selected()==group;
 }
+void postShortcut(NativeHandle h,char key) {
+#ifdef _WIN32
+    auto child=static_cast<HWND>(h.view);
+    SetFocus(child);
+    BYTE state[256]{};
+    GetKeyboardState(state);
+    state[VK_CONTROL]=state[VK_LCONTROL]=0x80;
+    state[VK_MENU]=state[VK_SHIFT]=0;
+    SetKeyboardState(state);
+    PostMessageW(child,WM_KEYDOWN,key,1);
+#elif defined(__APPLE__)
+    auto* window=((__bridge NSView*)h.view).window;
+    auto* text=[NSString stringWithFormat:@"%c",key-'A'+'a'];
+    auto* event=[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+        modifierFlags:NSEventModifierFlagCommand timestamp:0 windowNumber:window.windowNumber context:nil
+        characters:text charactersIgnoringModifiers:text isARepeat:NO keyCode:0];
+    [NSApp postEvent:event atStart:NO];
+#else
+    auto* d=static_cast<Display*>(h.display);
+    XSetInputFocus(d,h.xid,RevertToParent,CurrentTime);
+    XEvent event{};
+    event.xkey.type=KeyPress; event.xkey.display=d; event.xkey.window=h.xid;
+    event.xkey.root=DefaultRootWindow(d); event.xkey.state=ControlMask;
+    event.xkey.keycode=XKeysymToKeycode(d,XK_a+key-'A'); event.xkey.same_screen=True;
+    XSendEvent(d,h.xid,False,KeyPressMask,&event); XFlush(d);
+#endif
+}
+void closeWindow(NativeHandle h) {
+#ifdef _WIN32
+    PostMessageW(reinterpret_cast<HWND>(parent(h)),WM_CLOSE,0,0);
+#elif defined(__APPLE__)
+    [((__bridge NSView*)h.view).window performClose:nil];
+#else
+    auto* d=static_cast<Display*>(h.display);
+    XEvent event{};
+    event.xclient.type=ClientMessage; event.xclient.display=d; event.xclient.window=parent(h);
+    event.xclient.message_type=XInternAtom(d,"WM_PROTOCOLS",False); event.xclient.format=32;
+    event.xclient.data.l[0]=XInternAtom(d,"WM_DELETE_WINDOW",False);
+    XSendEvent(d,event.xclient.window,False,0,&event); XFlush(d);
+#endif
+}
+bool checkCommands() {
+    Workspace w(L"Workspace commands and close");
+    NativePanel p;
+    NativeHandle child{};
+    int destroyed=0, closing=0, floatingRequests=0, appRequests=0, ticks=0;
+    bool ok=true, dirty=true, saved=false, timedOut=false;
+    std::string invoked;
+    p.onCreate=[&](const NativeViewport& s){child=s.handle;};
+    p.onDestroy=[&](NativeHandle){++destroyed;};
+    NativePanel other; other.onDestroy=p.onDestroy;
+    if (!w.addPanel({1,L"Editor",other}) || !w.addPanel({2,L"Tool",p})) return false;
+    if (!w.setCommands({{{L's'},[&]{invoked+='S'; saved=true;}},
+                        {{L'Z'},[&]{invoked+='Z';}},
+                        {{L'Y'},[&]{invoked+='Y'; ok &= !w.requestClose();}}})) return false;
+    if (w.setCommands({{{L'Z'},[]{}},{{L'z'},[]{}}})) return false;
+    WorkspaceEvents events;
+    events.frameIntervalMs=10;
+    events.onOpened=[&]{ok &= w.floatPanel(2);};
+    events.onCloseRequest=[&](CloseRequest r) {
+        if (timedOut) return CloseDecision::exitWorkspace;
+        ok &= !w.requestClose() && dirty && !destroyed && !closing;
+        if (r.source==CloseSource::application) {
+            ++appRequests; ok &= r.exitsWorkspace; return CloseDecision::cancel;
+        }
+        ok &= r.source==CloseSource::floatingWindow && !r.exitsWorkspace;
+        if (++floatingRequests==1) return CloseDecision::cancel;
+        dirty=false; return CloseDecision::exitWorkspace;
+    };
+    events.onTick=[&]{
+        if (++ticks==2) for (auto key:std::string("SZY")) postShortcut(child,key);
+        if (ticks==6 || ticks==12) {ok &= w.isPanelVisible(2) && dirty; closeWindow(child);}
+        if (ticks>100) {timedOut=true; w.requestClose();}
+    };
+    events.onClosing=[&]{++closing; ok &= destroyed==0;};
+#ifdef _WIN32
+    BYTE before[256]; GetKeyboardState(before);
+#endif
+    const int result=w.run({{1,2}},events);
+#ifdef _WIN32
+    SetKeyboardState(before);
+#endif
+    ok &= result==0 && !timedOut && !dirty && saved && invoked=="SZY" && appRequests==1 &&
+          floatingRequests==2 && closing==1 && destroyed==2;
+    if (!ok) std::fprintf(stderr,"commands=%s app=%d floating=%d closing=%d destroyed=%d ticks=%d\n",
+                          invoked.c_str(),appRequests,floatingRequests,closing,destroyed,ticks);
+    return ok;
+}
 bool check() {
     Workspace w(L"Native viewport contract");
     NativeViewport state;
@@ -137,10 +226,11 @@ int main() {
 #ifdef _WIN32
     return win32test::onDesktop([](std::wstring&){
         win32test::require(check(),"native viewport contract"); win32test::require(checkTree(),"keyed tree native drag");
+        win32test::require(checkCommands(),"workspace command and close contract");
     });
 #elif defined(__APPLE__)
-    @autoreleasepool { return check() && checkTree() ? 0 : 1; }
+    @autoreleasepool { return check() && checkTree() && checkCommands() ? 0 : 1; }
 #else
-    return check() && checkTree() ? 0 : 1;
+    return check() && checkTree() && checkCommands() ? 0 : 1;
 #endif
 }

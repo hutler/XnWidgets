@@ -5,6 +5,7 @@
 #include "xn/dock.hpp"
 #include "paint_buffer_win32.hpp"
 #include "native_runtime.hpp"
+#include "workspace_commands.hpp"
 #include "theme_win32.hpp"
 #include "workspace_layout_win32.hpp"
 
@@ -23,6 +24,7 @@ namespace xn::dock::detail {
 
 constexpr wchar_t windowClass[] = L"XnWidgets.Workspace";
 constexpr int tabHeight = 34, footerHeight = 26;
+constexpr UINT workspaceCommandMessage = WM_APP+184;
 struct Session;
 
 struct Host {
@@ -81,8 +83,14 @@ struct Session {
     bool failed = false;
     bool quitRequested = false;
     bool layoutReady = false;
-    const WorkspaceEvents* events = nullptr;
     bool inFrame = false;
+    WorkspaceCommands commands;
+    WorkspaceCallbacks callbacks;
+    std::optional<bool> systemClose;
+    bool exit(CloseSource source) {
+        if (!layoutReady || quitRequested || callbacks.decide({source,true})==CloseDecision::cancel) return false;
+        quitRequested=true; PostThreadMessageW(GetCurrentThreadId(),WM_NULL,0,0); return true;
+    }
     void frame();
     std::filesystem::path layoutFile;
     std::vector<std::vector<PanelId>> initialWindows;
@@ -118,6 +126,25 @@ struct Session {
     LRESULT message(Host* h, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     int run(std::vector<std::vector<PanelId>> windows, const WorkspaceEvents& events);
 };
+
+LRESULT CALLBACK workspaceKeys(int code,WPARAM remove,LPARAM data) {
+    if (code==HC_ACTION && remove==PM_REMOVE) {
+        auto& m=*reinterpret_cast<MSG*>(data);
+        if ((m.message==WM_KEYDOWN || m.message==WM_SYSKEYDOWN) && m.hwnd) {
+            HWND root=GetAncestor(m.hwnd,GA_ROOT);
+            auto* host=reinterpret_cast<Host*>(GetPropW(root,L"XnWidgets.WorkspaceHost"));
+            if (host && IsWindowEnabled(root)) {
+                ui::Shortcut key{static_cast<wchar_t>(m.wParam),GetKeyState(VK_CONTROL)<0,
+                                 GetKeyState(VK_MENU)<0,GetKeyState(VK_SHIFT)<0};
+                const int index=host->owner->commands.find(key);
+                if (index>=0) {
+                    m.hwnd=root; m.message=workspaceCommandMessage; m.wParam=index; m.lParam=0;
+                }
+            }
+        }
+    }
+    return CallNextHookEx(nullptr,code,remove,data);
+}
 
 NativeViewport viewport(HWND child) {
     RECT r{};
@@ -159,7 +186,7 @@ HWND createNative(HWND parent, RegisteredPanel& panel) {
 void Session::frame() {
     if (!layoutReady || quitRequested || failed || inFrame) return;
     inFrame = true;
-    if (events->onTick) events->onTick();
+    if (callbacks.events->onTick) callbacks.events->onTick();
     for (auto& entry : panels) {
         auto& native = entry.second.native;
         if (quitRequested || failed) break;
@@ -714,12 +741,16 @@ Key surfaceKey(WPARAM key) {
 }
 
 void Session::closeHost(Host& closing) {
-    cancelDrag();
-    cancelInput(closing);
+    if (quitRequested) return;
     const bool lastVisible = std::none_of(hosts.begin(), hosts.end(), [&](const Host& h) {
         return &h != &closing && h.hwnd && IsWindowVisible(h.hwnd);
     });
-    if (closing.keepWhenEmpty && (!layoutFile.empty() || lastVisible)) {
+    const bool exits=closing.keepWhenEmpty && (!layoutFile.empty() || lastVisible);
+    const auto decision=callbacks.decide({closing.keepWhenEmpty ? CloseSource::primaryWindow : CloseSource::floatingWindow,exits});
+    if (decision==CloseDecision::cancel) return;
+    cancelDrag();
+    cancelInput(closing);
+    if (exits || decision==CloseDecision::exitWorkspace) {
         quitRequested = true;
         PostThreadMessageW(GetCurrentThreadId(), WM_NULL, 0, 0);
         return;
@@ -759,6 +790,7 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         h->hwnd = hwnd;
         h->dpi = GetDpiForWindow(hwnd);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(h));
+        if (!SetPropW(hwnd,L"XnWidgets.WorkspaceHost",h)) return FALSE;
     }
     return h ? h->owner->message(h, hwnd, msg, wp, lp) : DefWindowProcW(hwnd, msg, wp, lp);
 }
@@ -777,6 +809,9 @@ LRESULT Session::message(Host* h, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         redraw(h);
     }
     switch (msg) {
+    case workspaceCommandMessage:
+        if (layoutReady && !quitRequested) commands.invoke(static_cast<int>(wp));
+        return 0;
     case WM_COMMAND:
         if (!lp && !menuTitle.empty()) {
             const auto command = LOWORD(wp);
@@ -974,10 +1009,15 @@ LRESULT Session::message(Host* h, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_CLOSE:
         closeHost(*h);
         return 0;
+    case WM_QUERYENDSESSION:
+        if (!systemClose) systemClose=callbacks.decide({CloseSource::system,true})!=CloseDecision::cancel;
+        return *systemClose ? TRUE : FALSE;
     case WM_ENDSESSION:
+        systemClose.reset();
         if (wp && layoutReady && h->keepWhenEmpty && !failed && !layoutFile.empty()) saveLayout();
         return 0;
     case WM_NCDESTROY:
+        RemovePropW(hwnd,L"XnWidgets.WorkspaceHost");
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
         h->hwnd = nullptr;
         if (std::none_of(hosts.begin(), hosts.end(), [](const Host& w) { return w.hwnd; }))
@@ -1173,7 +1213,7 @@ int Session::run(std::vector<std::vector<PanelId>> windows, const WorkspaceEvent
     if (monitors.empty()) return 1;
 
     running = true;
-    this->events = &events;
+    callbacks.events=&events; systemClose.reset();
     failed = false;
     quitRequested = false;
     initialWindows = std::move(windows);
@@ -1195,6 +1235,11 @@ int Session::run(std::vector<std::vector<PanelId>> windows, const WorkspaceEvent
         }
         updateTitle(*h);
         if (failed) break;
+    }
+    HHOOK keys=nullptr;
+    if (!failed && !commands.empty()) {
+        keys=SetWindowsHookExW(WH_GETMESSAGE,workspaceKeys,nullptr,GetCurrentThreadId());
+        if (!keys) fail();
     }
     if (!failed) {
         layoutReady = true;
@@ -1234,6 +1279,7 @@ int Session::run(std::vector<std::vector<PanelId>> windows, const WorkspaceEvent
         }
         if (!handled) { TranslateMessage(&msg); DispatchMessageW(&msg); }
     }
+    if (keys) UnhookWindowsHookEx(keys);
     if (clock) DestroyWindow(clock);
     cancelDrag();
     if (layoutReady && !failed && !result && events.onClosing) events.onClosing();
@@ -1242,7 +1288,7 @@ int Session::run(std::vector<std::vector<PanelId>> windows, const WorkspaceEvent
     for (Host& h : hosts) if (h.hwnd) { cancelInput(h); DestroyWindow(h.hwnd); }
     for (auto& entry : panels) entry.second.view.reset();
     hosts.clear();
-    this->events = nullptr;
+    callbacks.events=nullptr;
     running = false;
     return failed ? 1 : result;
 }
@@ -1273,10 +1319,10 @@ bool Workspace::isPanelVisible(PanelId panel) const { return session_->isVisible
 bool Workspace::setPanelVisible(PanelId panel, bool visible) { return session_->setVisible(panel, visible); }
 bool Workspace::resetLayout() { return session_->resetLayout(); }
 bool Workspace::requestClose() {
-    if (!session_->layoutReady || session_->quitRequested) return false;
-    session_->quitRequested = true;
-    PostThreadMessageW(GetCurrentThreadId(),WM_NULL,0,0);
-    return true;
+    return session_->exit(CloseSource::application);
+}
+bool Workspace::setCommands(std::vector<WorkspaceCommand> commands) {
+    return !session_->running && session_->commands.set(std::move(commands));
 }
 
 bool Workspace::setLayoutFile(std::filesystem::path path) {

@@ -1,6 +1,7 @@
 #include "xn/dock.hpp"
 #include "native_runtime.hpp"
 #include "workspace_desktop_host.hpp"
+#include "workspace_commands.hpp"
 #include <algorithm>
 #include <map>
 #include <set>
@@ -18,6 +19,8 @@ struct Session {
     std::unique_ptr<DesktopHost> platform;
     int nextHost = 1;
     bool running = false, quit = false;
+    WorkspaceCallbacks callbacks;
+    WorkspaceCommands commands;
     PanelId drag = 0;
     Point down{};
     int owner(PanelId id) {
@@ -125,9 +128,12 @@ struct Session {
         floatPanel(panel);
     }
     void close(int host) {
-        if (host == 1) { quit = true; return; }
         auto it = hosts.find(host);
-        if (it == hosts.end()) return;
+        if (quit || it == hosts.end()) return;
+        const bool primary = host == 1;
+        const auto decision = callbacks.decide({primary ? CloseSource::primaryWindow : CloseSource::floatingWindow, primary});
+        if (decision == CloseDecision::cancel) return;
+        if (primary || decision == CloseDecision::exitWorkspace) { quit = true; return; }
         auto* target = layout(hosts.at(1),platform->bounds(1)).front().group;
         auto merge = [&](auto& visit,Node& n)->void {
             if (n.first) { visit(visit,*n.first); visit(visit,*n.second); return; }
@@ -201,8 +207,12 @@ bool Workspace::resetLayout() {
     return true;
 }
 bool Workspace::requestClose() {
-    if (!session_->running || session_->quit) return false;
+    if (!session_->running || session_->quit ||
+        session_->callbacks.decide({CloseSource::application,true})==CloseDecision::cancel) return false;
     session_->quit=true; return true;
+}
+bool Workspace::setCommands(std::vector<WorkspaceCommand> commands) {
+    return !session_->running && session_->commands.set(std::move(commands));
 }
 void Workspace::repaint() { if (session_->running) session_->refresh(); }
 int Workspace::run(std::vector<std::vector<PanelId>> windows) { return run(std::move(windows),{}); }
@@ -218,6 +228,7 @@ int Workspace::run(std::vector<std::vector<PanelId>> windows,const WorkspaceEven
     }
     if (ids.size()!=s.order.size() || !(s.platform=detail::openDesktopHost())) return 1;
     s.nextHost=1; s.quit=false; s.running=true; s.initial=windows;
+    s.callbacks.events=&events;
     bool ok=true;
     for (const auto& tabs:windows) {
         auto host=s.newHost();
@@ -239,6 +250,8 @@ int Workspace::run(std::vector<std::vector<PanelId>> windows,const WorkspaceEven
         s.platform->events.press=[&](int h,Point p){ s.press(h,p); };
         s.platform->events.release=[&](Point p){ s.release(p); };
         s.platform->events.cancel=[&]{ s.drag=0; };
+        if (!s.commands.empty()) s.platform->events.command=[&](ui::Shortcut key){ return !s.quit && s.commands.invoke(s.commands.find(key)); };
+        s.platform->events.quit=[&]{ requestClose(); };
         s.refresh();
         if (events.onOpened) events.onOpened();
         const auto interval=milliseconds(std::max(1u,events.frameIntervalMs));
@@ -257,7 +270,7 @@ int Workspace::run(std::vector<std::vector<PanelId>> windows,const WorkspaceEven
     for (auto& [id,child]:s.children) {child.destroy(); s.platform->destroyChild(id);}
     s.children.clear();
     for (auto& entry:s.hosts) s.platform->destroyHost(entry.first);
-    s.hosts.clear(); s.platform.reset(); s.running=false;
+    s.hosts.clear(); s.platform.reset(); s.callbacks.events=nullptr; s.running=false;
     return ok ? 0 : 1;
 }
 }

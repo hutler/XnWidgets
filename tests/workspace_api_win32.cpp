@@ -14,6 +14,33 @@ void CALLBACK closeForm(HWND, UINT, UINT_PTR, DWORD) {
     if (IsWindowVisible(close)) SendMessageW(close, BM_CLICK, 0, 0);
 }
 
+void checkCommandPriority() {
+    dock::Workspace workspace(L"Command scope");
+    ui::Form form;
+    form.content=ui::column({ui::toolbar({{2,L"Local save",{L'S'}}}), ui::textField(1,L"Draft")});
+    int local=0, global=0, ticks=0;
+    form.onAction=[&](ui::FormView&,ui::Id){++local;};
+    require(workspace.addPanel({1,L"Document",form}) &&
+            workspace.setCommands({{{L'S'},[&]{++global;}}}), "configure overlapping shortcuts");
+    dock::WorkspaceEvents events;
+    events.frameIntervalMs=10;
+    BYTE before[256]; GetKeyboardState(before);
+    events.onTick=[&]{
+        if (++ticks==1) {
+            HWND host=FindWindowW(L"XnWidgets.Workspace",L"Document — Command scope");
+            HWND dialog=FindWindowExW(host,nullptr,L"#32770",L"Document");
+            HWND edit=dialog ? FindWindowExW(dialog,nullptr,L"Edit",nullptr) : nullptr;
+            if (!edit) {workspace.requestClose();return;}
+            SetFocus(edit);
+            BYTE keys[256]{}; keys[VK_CONTROL]=keys[VK_LCONTROL]=0x80; SetKeyboardState(keys);
+            PostMessageW(edit,WM_KEYDOWN,'S',1);
+        }
+        if (global || local || ticks>20) workspace.requestClose();
+    };
+    const auto rc=workspace.run({},events);
+    SetKeyboardState(before);
+    require(rc==0 && global==1 && local==0,"workspace command wins with focus inside a form text field");
+}
 void check() {
     dock::Workspace workspace(L"API test");
     require(workspace.run() != 0 && !workspace.form(7), "empty workspace fails before opening windows");
@@ -68,4 +95,4 @@ void check() {
 }
 }
 
-int main() { return win32test::onDesktop([](std::wstring&) { check(); }); }
+int main() { return win32test::onDesktop([](std::wstring&) { check(); checkCommandPriority(); }); }

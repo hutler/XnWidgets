@@ -15,11 +15,11 @@ XnWidgets is an AI-first C++17 library for building native desktop tools. A codi
 
 ## What runs where
 
-| Platform | Native UI in 0.15.0 |
+| Platform | Native UI in 0.16.0 |
 | --- | --- |
 | Windows 10/11 | Forms, themes, menus, property grids, trees and virtual tables. Dock panels between top-level windows and monitors, then save and restore the layout. |
-| Linux (X11 or XWayland) | Native windows, a basic form with labels and buttons, and a dockable workspace for native X11 render targets. |
-| macOS | Native windows, the same basic form, and a dockable workspace for native NSView render targets. |
+| Linux (X11 or XWayland) | Native windows, a basic form with labels and buttons, and a dockable workspace for native X11 render targets, painted surfaces and multi-select trees. |
+| macOS | Native windows, the same basic form, and a dockable workspace for native NSView render targets, painted surfaces and multi-select trees. |
 
 The [two-button counter](examples/basic.cpp) uses the same source on all three platforms. The node editor and sequencer have portable models and input handling. Their dockable demo runs on Windows.
 
@@ -33,6 +33,7 @@ The [platform readiness assessment](docs/platform-readiness.md) describes the te
 | Dockable panels, floating windows and saved layouts | `xn_workspace` | [Standalone Notes application](examples/notes/CMakeLists.txt) and [docking guide](docs/docking.md) |
 | Typed, validated inspector fields | `xn_properties` | [Dockable inspector](examples/object-inspector/main.cpp) |
 | Native render targets and a UI-thread frame pump | `xn_workspace` | [Windows, X11 and AppKit viewport guide](docs/native-viewport.md) |
+| Workspace keyboard commands and unsaved-document prompts | `xn_workspace` | [Commands and close requests](docs/workspace-commands.md) |
 | Multi-select object tree and application-controlled drag/drop | `xn_keyed_tree` | [Cross-platform keyed tree](docs/keyed-tree.md) |
 | Document undo and redo | `xn_history` | [Inspector walkthrough](docs/build-a-dockable-inspector.md) and [editor gestures](examples/tools.cpp) |
 | A custom-drawn panel | `xn_surface` for drawing and input, `xn_workspace` to host it | [Scene panel](examples/workspace.cpp) |
