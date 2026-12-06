@@ -1,4 +1,5 @@
 #include "tabs_win32.hpp"
+#include "actions_win32.hpp"
 #include <commctrl.h>
 
 namespace xn::ui::win32 {
@@ -7,9 +8,9 @@ LRESULT CALLBACK pageProc(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_HSCROLL: case WM_COMMAND: case WM_NOTIFY: case WM_DRAWITEM:
     case WM_CTLCOLORBTN: case WM_CTLCOLOREDIT: case WM_CTLCOLORSTATIC:
-        return SendMessageW(GetAncestor(window, GA_ROOT), msg, wp, lp);
+        return SendMessageW(formWindow(window), msg, wp, lp);
     case WM_ERASEBKGND: {
-        auto brush = reinterpret_cast<HBRUSH>(SendMessageW(GetAncestor(window, GA_ROOT), WM_CTLCOLORDLG, wp,
+        auto brush = reinterpret_cast<HBRUSH>(SendMessageW(formWindow(window), WM_CTLCOLORDLG, wp,
                                                           reinterpret_cast<LPARAM>(window)));
         RECT r{};
         GetClientRect(window, &r);

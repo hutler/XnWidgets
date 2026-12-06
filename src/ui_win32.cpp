@@ -1,4 +1,5 @@
 #include "xn/ui.hpp"
+#include "embedded_win32.hpp"
 #include "control_win32.hpp"
 #include "divider_win32.hpp"
 #include "scroll_win32.hpp"
@@ -38,15 +39,21 @@ using win32::Control;
 constexpr UINT collectionChanged = WM_APP + 121;
 int runWindow(Form form, HWND owner);
 
-class Dialog final : public FormView {
+class Dialog final : public win32::EmbeddedForm {
 public:
-    explicit Dialog(Form& form) : form_(form) {}
-    ~Dialog() override { clearBrushes(); if (font_) DeleteObject(font_); }
+    explicit Dialog(Form form, bool embedded = false) : form_(std::move(form)), embedded_(embedded) {}
+    ~Dialog() override {
+        if (embedded_ && window_) DestroyWindow(window_);
+        clearBrushes();
+        if (font_) DeleteObject(font_);
+    }
+    HWND window() const override { return window_; }
 
     static INT_PTR CALLBACK procedure(HWND window, UINT msg, WPARAM wp, LPARAM lp);
 
 private:
-    Form& form_;
+    Form form_;
+    bool embedded_;
     HWND window_ = nullptr;
     HFONT font_ = nullptr;
     UINT dpi_ = 96;
@@ -95,8 +102,11 @@ private:
     void expand(Item& item, bool expanded);
     int progressValue(Id id) const override;
     void setProgressValue(Id id, int value) override;
-    int showDialog(Form form) override { return runWindow(std::move(form), window_); }
-    void closeWithResult(int result) override { EndDialog(window_, result); }
+    int showDialog(Form form) override { return runWindow(std::move(form), GetAncestor(window_, GA_ROOT)); }
+    void closeWithResult(int result) override {
+        if (embedded_) DestroyWindow(window_);
+        else EndDialog(window_, result);
+    }
     std::optional<int> sliderValue(Id id) const override;
     void setSliderValue(Id id, int value) override;
     std::optional<Color> colorValue(Id id) const override;
@@ -112,7 +122,7 @@ private:
     void setTheme(const Theme& theme) override { form_.theme = theme; refreshTheme(); }
     void setStyle(Id id, std::shared_ptr<const ControlStyle> style) override;
     std::optional<Color> chooseColor(Color initial) override;
-    void close() override { EndDialog(window_, 0); }
+    void close() override { closeWithResult(0); }
 };
 
 HWND Dialog::control(Id id) const {
@@ -218,8 +228,9 @@ std::optional<Color> Dialog::colorValue(Id id) const {
 }
 
 void Dialog::setColorValue(Id id, Color value) {
-    for (const Control& c : controls_) {
+    for (Control& c : controls_) {
         if (c.widget->type != Type::colorPicker || c.widget->id != id) continue;
+        ++c.colorRevision;
         c.widget->color = value & 0xffffff;
         c.refreshColorCaption();
         measureContent();
@@ -930,7 +941,7 @@ void Dialog::setScale(double percent) {
     const double ratio = percent / form_.scale;
     form_.scale = percent;
     refreshMetrics();
-    if (!IsZoomed(window_)) {
+    if (!embedded_ && !IsZoomed(window_)) {
         const auto size = frameSize(static_cast<int>(std::lround(client.right * ratio)),
                                     static_cast<int>(std::lround(client.bottom * ratio)));
         resizeAt({frame.left, frame.top}, size, false);
@@ -939,6 +950,7 @@ void Dialog::setScale(double percent) {
 }
 
 void Dialog::setTopmost(bool enabled) {
+    if (embedded_) return;
     SetWindowPos(window_, enabled ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
                  SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 }
@@ -976,7 +988,7 @@ void Dialog::setStyle(Id id, std::shared_ptr<const ControlStyle> style) {
 std::optional<Color> Dialog::chooseColor(Color initial) {
     CHOOSECOLORW chooser{};
     chooser.lStructSize = sizeof(chooser);
-    chooser.hwndOwner = window_;
+    chooser.hwndOwner = GetAncestor(window_, GA_ROOT);
     chooser.rgbResult = win32::native(initial);
     chooser.lpCustColors = customColors_;
     chooser.Flags = CC_FULLOPEN | CC_RGBINIT;
@@ -993,7 +1005,7 @@ HBRUSH Dialog::brush(Color color) {
 void Dialog::refreshTheme() {
     appearance_ = win32::resolve(form_.theme);
     clearBrushes();
-    win32::applyCaption(window_, appearance_);
+    if (!embedded_) win32::applyCaption(window_, appearance_);
     for (auto* item : splits_) item->divider->setAppearance(appearance_, form_.theme, item->style);
     for (auto* item : scrollAreas_) refreshScrollStyle(*item);
     for (auto* item : collections_) item->collection->applyColors(item->control->colors(), appearance_.highContrast);
@@ -1025,9 +1037,11 @@ bool Dialog::initialize(HWND window) {
     if (!build(form_.content, root_, window)) return false;
     refreshMetrics();
     ready_ = true;
-    POINT cursor{};
-    GetCursorPos(&cursor);
-    resizeAt(cursor, frameSize(px(form_.width), px(form_.height)), true);
+    if (!embedded_) {
+        POINT cursor{};
+        GetCursorPos(&cursor);
+        resizeAt(cursor, frameSize(px(form_.width), px(form_.height)), true);
+    }
     layout();
     setTitle(form_.title);
     setTopmost(form_.topmost);
@@ -1040,16 +1054,21 @@ INT_PTR CALLBACK Dialog::procedure(HWND window, UINT msg, WPARAM wp, LPARAM lp) 
     if (msg == WM_INITDIALOG) {
         self = reinterpret_cast<Dialog*>(lp);
         SetWindowLongPtrW(window, DWLP_USER, lp);
-        if (!self->initialize(window)) EndDialog(window, 1);
-        else {
+        if (!self->initialize(window)) self->closeWithResult(1);
+        else if (!self->embedded_) {
             HWND first = GetNextDlgTabItem(window, nullptr, FALSE);
             if (first) { SetFocus(first); return FALSE; }
         }
-        return TRUE;
+        return !self->embedded_;
+    }
+    if (self && msg == WM_NCDESTROY) {
+        self->actions_.detach();
+        self->window_ = nullptr;
+        SetWindowLongPtrW(window, DWLP_USER, 0);
+        return FALSE;
     }
     if (!self || !self->ready_) return FALSE;
     switch (msg) {
-    case WM_NCDESTROY: self->actions_.detach(); return FALSE;
     case WM_CONTEXTMENU:
         return self->actions_.popup(reinterpret_cast<HWND>(wp), {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)}) ? TRUE : FALSE;
     case collectionChanged:
@@ -1122,6 +1141,7 @@ INT_PTR CALLBACK Dialog::procedure(HWND window, UINT msg, WPARAM wp, LPARAM lp) 
         return FALSE;
     }
     case WM_GETMINMAXINFO: {
+        if (self->embedded_) return FALSE;
         const SIZE minimum = self->frameSize(0, 0);
         reinterpret_cast<MINMAXINFO*>(lp)->ptMinTrackSize = {minimum.cx, minimum.cy};
         return TRUE;
@@ -1132,7 +1152,18 @@ INT_PTR CALLBACK Dialog::procedure(HWND window, UINT msg, WPARAM wp, LPARAM lp) 
             RedrawWindow(window, nullptr, nullptr, RDW_ALLCHILDREN | RDW_UPDATENOW);
         }
         return TRUE;
+    case WM_WINDOWPOSCHANGED:
+    case WM_DPICHANGED_AFTERPARENT:
+        if (!self->embedded_) return FALSE;
+        // SetParent can move the existing form to a host on another display.
+        if (const auto dpi = GetDpiForWindow(window); dpi && dpi != self->dpi_) {
+            self->dpi_ = dpi;
+            self->refreshMetrics();
+            self->layout();
+        }
+        return FALSE;
     case WM_DPICHANGED: {
+        if (self->embedded_) return FALSE;
         self->dpi_ = HIWORD(wp);
         self->refreshMetrics();
         auto& r = *reinterpret_cast<RECT*>(lp);
@@ -1155,7 +1186,10 @@ INT_PTR CALLBACK Dialog::procedure(HWND window, UINT msg, WPARAM wp, LPARAM lp) 
             }
         }
         HWND child = lp ? reinterpret_cast<HWND>(lp) : self->nativeControl(LOWORD(wp));
-        if (!child && LOWORD(wp) == IDCANCEL) { self->close(); return TRUE; }
+        if (!child && LOWORD(wp) == IDCANCEL) {
+            if (!self->embedded_) self->close();
+            return TRUE;
+        }
         for (auto& c : self->controls_) {
             if (c.window != child || !IsWindowEnabled(child)) continue;
             const auto code = HIWORD(wp);
@@ -1167,7 +1201,10 @@ INT_PTR CALLBACK Dialog::procedure(HWND window, UINT msg, WPARAM wp, LPARAM lp) 
                     self->expand(*item, self->checked(c.widget->id));
                 if (self->form_.onChange) self->form_.onChange(*self, c.widget->id);
             } else if (c.widget->type == Type::colorPicker && code == BN_CLICKED && IsWindowVisible(child)) {
-                if (auto value = self->chooseColor(c.widget->color); value && *value != c.widget->color) {
+                // Another host can select a different object while the chooser is open.
+                const auto revision = c.colorRevision;
+                if (auto value = self->chooseColor(c.widget->color);
+                    value && revision == c.colorRevision && *value != c.widget->color) {
                     self->setColorValue(c.widget->id, *value);
                     if (self->form_.onChange) self->form_.onChange(*self, c.widget->id);
                 }
@@ -1196,12 +1233,23 @@ int runWindow(Form form, HWND owner) {
     dialog.header.style = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
     dialog.header.cx = 200;
     dialog.header.cy = 120;
-    Dialog state(form);
+    Dialog state(std::move(form));
     const auto result = DialogBoxIndirectParamW(GetModuleHandleW(nullptr), &dialog.header, owner,
                                                Dialog::procedure, reinterpret_cast<LPARAM>(&state));
     return result < 0 ? 1 : static_cast<int>(result);
 }
 } // namespace
+
+std::unique_ptr<win32::EmbeddedForm> win32::embed(HWND parent, Form form) {
+    if (!parent || !std::isfinite(form.scale) || form.scale <= 0 || !form.menus.empty()) return {};
+    struct alignas(DWORD) { DLGTEMPLATE header; WORD menu, cls, title; } child{};
+    child.header.style = WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN | DS_CONTROL;
+    child.header.dwExtendedStyle = WS_EX_CONTROLPARENT;
+    auto state = std::make_unique<Dialog>(std::move(form), true);
+    if (!CreateDialogIndirectParamW(GetModuleHandleW(nullptr), &child.header, parent,
+            Dialog::procedure, reinterpret_cast<LPARAM>(state.get())) || !state->window()) return {};
+    return state;
+}
 
 int run(Form form) { return runWindow(std::move(form), nullptr); }
 int FormView::showDialog(Form form) { return run(std::move(form)); }

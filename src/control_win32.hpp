@@ -23,6 +23,7 @@ struct Control {
     bool choosing = false;
     int hotTab = -1;
     int sliderPosition = 0;
+    unsigned colorRevision = 0;
     std::array<Control*, 2> stepButtons{}; // Decrease, increase. Owned by the dialog like the edit.
 
     bool attach();

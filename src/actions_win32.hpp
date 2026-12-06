@@ -5,6 +5,7 @@
 #include <set>
 
 namespace xn::ui::win32 {
+HWND formWindow(HWND child);
 class Actions {
 public:
     ~Actions();

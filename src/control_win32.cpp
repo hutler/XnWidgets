@@ -1,4 +1,5 @@
 #include "control_win32.hpp"
+#include "actions_win32.hpp"
 #include "number_step.hpp"
 
 #include <commctrl.h>
@@ -446,7 +447,7 @@ LRESULT CALLBACK Control::procedure(HWND w, UINT msg, WPARAM wp, LPARAM lp, UINT
             return c.drawTableHeader(*reinterpret_cast<NMCUSTOMDRAW*>(lp));
     }
     if (msg == WM_CONTEXTMENU && !c.widget->contextMenu.empty())
-        return SendMessageW(GetAncestor(w, GA_ROOT), msg, reinterpret_cast<WPARAM>(w), lp);
+        return SendMessageW(formWindow(w), msg, reinterpret_cast<WPARAM>(w), lp);
     if (msg == WM_NCDESTROY) {
         RemoveWindowSubclass(w, procedure, id);
         return DefSubclassProc(w, msg, wp, lp);
@@ -479,7 +480,7 @@ LRESULT CALLBACK Control::procedure(HWND w, UINT msg, WPARAM wp, LPARAM lp, UINT
         switch (msg) {
         case WM_HSCROLL: case WM_COMMAND: case WM_NOTIFY: case WM_DRAWITEM:
         case WM_CTLCOLORBTN: case WM_CTLCOLOREDIT: case WM_CTLCOLORSTATIC:
-            return SendMessageW(GetAncestor(w, GA_ROOT), msg, wp, lp);
+            return SendMessageW(formWindow(w), msg, wp, lp);
         // A group box hosting real children must participate in mouse hit testing.
         case WM_NCHITTEST: return HTCLIENT;
         case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK: case WM_LBUTTONUP: return 0;

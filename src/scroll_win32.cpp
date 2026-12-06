@@ -1,4 +1,5 @@
 #include "scroll_win32.hpp"
+#include "actions_win32.hpp"
 
 #include <commctrl.h>
 #include <algorithm>
@@ -154,7 +155,7 @@ LRESULT CALLBACK ScrollArea::procedure(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_HSCROLL: case WM_DRAWITEM: case WM_NOTIFY: case WM_COMMAND:
     case WM_CTLCOLORBTN: case WM_CTLCOLOREDIT: case WM_CTLCOLORSTATIC:
-        return SendMessageW(GetAncestor(w, GA_ROOT), msg, wp, lp);
+        return SendMessageW(formWindow(w), msg, wp, lp);
     case WM_ERASEBKGND: {
         HDC dc = reinterpret_cast<HDC>(wp);
         RECT r{};

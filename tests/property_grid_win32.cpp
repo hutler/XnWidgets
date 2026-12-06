@@ -1,5 +1,6 @@
 #include "win32_demo.hpp"
 #include <commctrl.h>
+#include <colordlg.h>
 
 namespace {
 using namespace win32test;
@@ -46,9 +47,136 @@ void check(const wchar_t* exe, std::wstring& desktop) {
             SendMessageW(visible, BM_GETCHECK, 0, 0) == BST_UNCHECKED, "first object's edits retained");
     SendMessageW(form, WM_CLOSE, 0, 0);
 }
+
+void clickLogical(HWND host, int x, int y) {
+    UINT dpi = GetDpiForWindow(host);
+    LPARAM point = MAKELPARAM(MulDiv(x, dpi, 96), MulDiv(y, dpi, 96));
+    SendMessageW(host, WM_LBUTTONDOWN, MK_LBUTTON, point);
+    SendMessageW(host, WM_LBUTTONUP, 0, point);
+}
+
+void changeColor(HWND owner, HWND button) {
+    PostMessageW(button, BM_CLICK, 0, 0);
+    HWND chooser = nullptr;
+    for (int i = 0; i < 100; ++i) {
+        chooser = GetLastActivePopup(owner);
+        if (chooser != owner && IsWindowVisible(chooser) && GetDlgItem(chooser, COLOR_RED)) break;
+        Sleep(15);
+    }
+    require(chooser != owner && GetDlgItem(chooser, COLOR_RED), "color chooser owned by inspector host");
+    auto replace = [&](int id, const wchar_t* digits) {
+        HWND edit = GetDlgItem(chooser, id);
+        SendMessageW(chooser, WM_NEXTDLGCTL, reinterpret_cast<WPARAM>(edit), TRUE);
+        SendMessageW(edit, EM_SETSEL, 0, -1);
+        for (auto p = digits; *p; ++p) SendMessageW(edit, WM_CHAR, *p, 1);
+    };
+    replace(COLOR_RED, L"233");
+    replace(COLOR_GREEN, L"55");
+    replace(COLOR_BLUE, L"162");
+    SendMessageW(GetDlgItem(chooser, IDOK), BM_CLICK, 0, 0);
+    for (int i = 0; i < 100 && value(button).find(L"#E937A2") == std::wstring::npos; ++i) Sleep(10);
+    require(value(button).find(L"#E937A2") != std::wstring::npos, "confirmed color reaches property grid");
+}
+
+// Sample a point just beyond the unscaled start marker and inside its double-size shape.
+COLORREF markerEdge(HWND scene) {
+    RECT r{};
+    GetClientRect(scene, &r);
+    const UINT dpi = GetDpiForWindow(scene);
+    int x = MulDiv(MulDiv(r.right, 96, dpi) / 2 - 60, dpi, 96);
+    int y = MulDiv(34 + (MulDiv(r.bottom, 96, dpi) - 60) / 2 - 12, dpi, 96);
+    HDC screen = GetDC(scene), dc = CreateCompatibleDC(screen);
+    HBITMAP image = CreateCompatibleBitmap(screen, r.right, r.bottom);
+    auto old = SelectObject(dc, image);
+    BOOL painted = PrintWindow(scene, dc, PW_CLIENTONLY);
+    COLORREF sample = GetPixel(dc, x, y);
+    SelectObject(dc, old);
+    DeleteObject(image);
+    DeleteDC(dc);
+    ReleaseDC(scene, screen);
+    require(painted && sample != CLR_INVALID, "sample rendered scene");
+    return sample;
+}
+
+void checkInspector(const wchar_t* exe, std::wstring& desktop) {
+    DemoProcess demo;
+    demo.start(exe, desktop);
+    const wchar_t* workspace = L"XnWidgets.Workspace";
+    HWND main = demo.window(workspace, L"Сцена — XnWidgets");
+    HWND tool = demo.window(workspace, L"Инспектор — XnWidgets");
+    HWND form = FindWindowExW(tool, nullptr, L"#32770", L"Свойства объекта");
+    HWND area = FindWindowExW(form, nullptr, L"XnWidgets.ScrollArea", nullptr);
+    HWND general = FindWindowExW(area, nullptr, L"XnWidgets.TabPage", L"Основные");
+    HWND appearance = FindWindowExW(area, nullptr, L"XnWidgets.TabPage", L"Оформление");
+    HWND name = FindWindowExW(general, nullptr, L"Edit", nullptr);
+    HWND scale = FindWindowExW(general, name, L"Edit", nullptr);
+    HWND visible = FindWindowExW(appearance, nullptr, L"Button", L"Показывать объект");
+    HWND color = FindWindowExW(appearance, visible, L"Button", nullptr);
+    require(form && name && scale && visible && color && value(name) == L"Платформа", "initial docked object");
+    clickLogical(main, 145, 12); // Hierarchy tab
+    clickLogical(main, 35, 88); // Second row
+    require(value(name) == L"Точка старта", "hierarchy selection loads the inspector");
+    SendMessageW(name, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"Старт А"));
+    SendMessageW(scale, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"2"));
+    changeColor(tool, color);
+    clickLogical(main, 35, 120);
+    require(value(name) == L"Источник света" && value(scale) == L"1", "other object retains own values");
+    clickLogical(main, 35, 88);
+    require(value(name) == L"Старт А" && value(scale) == L"2" &&
+            value(color).find(L"#E937A2") != std::wstring::npos, "selected object's edits retained");
+    clickLogical(main, 35, 12); // Scene tab
+    const COLORREF chosen = RGB(0xe9, 0x37, 0xa2);
+    require(markerEdge(main) == chosen, "new scale and color are rendered in the scene");
+    SendMessageW(visible, BM_CLICK, 0, 0);
+    require(markerEdge(main) != chosen, "hidden object disappears from scene");
+    SendMessageW(visible, BM_CLICK, 0, 0);
+    SendMessageW(scale, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"-"));
+    require(markerEdge(main) == chosen, "incomplete input preserves last valid scale");
+
+    // Drop the hierarchy over the embedded controls, then select an object while the grid is hidden.
+    RECT client{};
+    GetClientRect(tool, &client);
+    POINT center{client.right / 2, client.bottom / 2};
+    ClientToScreen(tool, &center);
+    require(IsChild(form, WindowFromPoint(center)), "drop target lies over the live editor");
+    ScreenToClient(main, &center);
+    UINT dpi = GetDpiForWindow(main);
+    SendMessageW(main, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(MulDiv(145, dpi, 96), 12));
+    SendMessageW(main, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(center.x, center.y));
+    SendMessageW(main, WM_LBUTTONUP, 0, MAKELPARAM(center.x, center.y));
+    require(demo.window(workspace, L"Иерархия — XnWidgets") == tool && !IsWindowVisible(form),
+            "hierarchy docks over editor and hides inactive inspector");
+    clickLogical(tool, 35, 55);
+    clickLogical(tool, 35, 12);
+    require(IsWindowVisible(name) && value(name) == L"Платформа" && value(scale) == L"1",
+            "reactivated inspector shows current selection");
+
+    SendMessageW(scale, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"1,"));
+    HWND fold = FindWindowExW(area, nullptr, L"Button", L"Оформление");
+    SendMessageW(fold, BM_CLICK, 0, 0);
+    GetClientRect(main, &client);
+    POINT edge{client.right - 5, client.bottom / 2};
+    ClientToScreen(main, &edge);
+    ScreenToClient(tool, &edge);
+    SendMessageW(tool, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(12, 12));
+    SendMessageW(tool, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(edge.x, edge.y));
+    SendMessageW(tool, WM_LBUTTONUP, 0, MAKELPARAM(edge.x, edge.y));
+    require(demo.window(workspace, L"Сцена + Инспектор — XnWidgets") == main && GetParent(form) == main &&
+            IsWindowVisible(scale) && value(scale) == L"1," && !IsWindowVisible(color),
+            "reparent preserves the numeric draft and collapsed category");
+    clickLogical(tool, 35, 88);
+    require(value(name) == L"Старт А", "hierarchy on another host updates the split inspector");
+    SendMessageW(name, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"После стыковки"));
+    clickLogical(tool, 35, 55);
+    clickLogical(tool, 35, 88);
+    require(value(name) == L"После стыковки", "edits from reparented controls reach the selected object");
+}
 }
 
 int wmain(int argc, wchar_t** argv) {
-    if (argc != 2) return 1;
-    return win32test::onDesktop([&](std::wstring& desktop) { check(argv[1], desktop); });
+    if (argc != 2 && argc != 3) return 1;
+    return win32test::onDesktop([&](std::wstring& desktop) {
+        if (argc == 3) checkInspector(argv[1], desktop);
+        else check(argv[1], desktop);
+    });
 }

@@ -13,6 +13,12 @@ Actions::~Actions() {
     detach();
 }
 
+HWND formWindow(HWND child) {
+    for (HWND w = child; w; w = GetAncestor(w, GA_PARENT))
+        if (GetPropW(w, property)) return w;
+    return nullptr;
+}
+
 void Actions::detach() {
     if (hook_) UnhookWindowsHookEx(hook_);
     if (window_ && IsWindow(window_)) RemovePropW(window_, property);
@@ -136,7 +142,7 @@ LRESULT CALLBACK Actions::keys(int code, WPARAM remove, LPARAM data) {
     if (code == HC_ACTION && remove == PM_REMOVE) {
         auto& msg = *reinterpret_cast<MSG*>(data);
         if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN) {
-            HWND root = GetAncestor(msg.hwnd, GA_ROOT);
+            HWND root = formWindow(msg.hwnd);
             auto* self = reinterpret_cast<Actions*>(GetPropW(root, property));
             auto down = [](int vk) { return GetKeyState(vk) < 0; };
             if (self && IsWindowEnabled(root)) {

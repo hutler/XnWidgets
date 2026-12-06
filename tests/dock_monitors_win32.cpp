@@ -55,6 +55,8 @@ void roundTrip(const wchar_t* exe, std::wstring& desktop, const Screen& dest, co
     demo.start(exe, desktop);
     HWND main = demo.window(hostClass, L"Сцена — XnWidgets");
     HWND tool = demo.window(hostClass, L"Инспектор — XnWidgets");
+    HWND form = FindWindowExW(tool, nullptr, L"#32770", L"Свойства объекта");
+    require(form && IsWindowVisible(form), "inspector has an embedded property form");
     placeOn(main, dest);
     placeOn(tool, origin);
     RECT body{};
@@ -63,6 +65,8 @@ void roundTrip(const wchar_t* exe, std::wstring& desktop, const Screen& dest, co
     drag(tool, toScreen(tool, 12, 12), center);
     require(!IsWindow(tool) && demo.window(hostClass, L"Инспектор — XnWidgets") == main,
             "central drop activates inspector in original host and closes empty tool");
+    require(GetParent(form) == main && GetDpiForWindow(form) == dest.dpi && IsWindowVisible(form),
+            "live property grid follows dock to destination monitor");
 
     // Click the third tab and release on the other screen, outside any host.
     const LONG tab = std::min<LONG>(MulDiv(112, dest.dpi, 96), body.right / 3);
@@ -70,6 +74,8 @@ void roundTrip(const wchar_t* exe, std::wstring& desktop, const Screen& dest, co
     drag(main, toScreen(main, 2 * tab + tab / 2, 12), empty);
     tool = demo.window(hostClass, L"Инспектор — XnWidgets");
     require(tool != main && demo.window(hostClass, L"Сцена — XnWidgets") == main, "detach keeps the main host");
+    require(GetParent(form) == tool && GetDpiForWindow(form) == origin.dpi && IsWindowVisible(form),
+            "same property grid survives detach");
     auto floated = bounds(tool);
     MONITORINFO originInfo{sizeof(originInfo)};
     require(GetMonitorInfoW(origin.monitor, &originInfo), "read floating monitor work area");
