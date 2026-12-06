@@ -32,6 +32,13 @@ int main() {
         icon->rasterFor(3) != &icon->variants[0] || icon->rasterFor(9) != &icon->variants[0] ||
         icon->rasterFor(0) || Icon{}.rasterFor(1)) return 8;
     auto tree = treeView(5, {{-1, L"Root", icon, icon}, {0, L"Leaf", icon, {}}}, 1);
+    Command named{17,L"Add",{L'D'},{},icon};
+    auto compact = toolbar({named,{18,L"Close"}, {19,L"Invalid",{}, {}, std::make_shared<Icon>()}},
+                           ToolbarDisplay::iconsOnly);
+    if (!compact.children[0].showsIconOnly() || compact.children[0].tooltip != L"Add" ||
+        compact.children[0].text != named.caption || compact.children[0].shortcut.key != L'D' ||
+        compact.children[1].showsIconOnly() || compact.children[2].showsIconOnly() ||
+        toolbar({named}, 2).children[0].showsIconOnly()) return 12;
     if (tree.selectedIndex != 1 || tree.nodes->at(1).parent != 0 || tree.nodes->at(0).expandedIcon != icon ||
         tree.nodes->at(1).id != 0) return 6;
     auto keyed = treeView(6, {{-1,L"Group",{},{},42}, {0,L"Child",{},{},17}}, 1);

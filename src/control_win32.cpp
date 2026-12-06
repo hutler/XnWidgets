@@ -359,15 +359,18 @@ void Control::paintButton(HDC dc) const {
         DrawTextW(dc, checked ? L"▾" : L"▸", 1, &arrow, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         format = (format & ~DT_CENTER) | DT_LEFT;
     }
-    if (widget->icon) {
-        const int size = std::min<int>(r.bottom, px(18)), top = (r.bottom - size) / 2;
-        drawIcon(dc, *widget->icon, {px(8), top, px(8) + size, top + size}, c.background);
+    const bool iconOnly = widget->showsIconOnly();
+    const bool hasIcon = widget->icon && widget->icon->rasterFor(1);
+    if (hasIcon) {
+        const int size = std::min<int>({r.right, r.bottom, px(18)}), top = (r.bottom - size) / 2;
+        const int left = iconOnly ? (r.right - size) / 2 : px(8);
+        drawIcon(dc, *widget->icon, {left, top, left + size, top + size}, c.background);
     }
-    if (toggle || picker || section || widget->icon) {
-        textBounds.left += px(picker || widget->icon ? 32 : 24);
+    if (toggle || picker || section || hasIcon) {
+        textBounds.left += px(picker || hasIcon ? 32 : 24);
         textBounds.right -= px(8);
     }
-    DrawTextW(dc, caption.c_str(), static_cast<int>(caption.size()), &textBounds, format);
+    if (!iconOnly) DrawTextW(dc, caption.c_str(), static_cast<int>(caption.size()), &textBounds, format);
     if (GetFocus() == window && !(flags & UISF_HIDEFOCUS)) {
         InflateRect(&r, push ? -px(4) : 0, -px(3));
         SetDCBrushColor(dc, native(toggle && checked ? c.text : c.accent));

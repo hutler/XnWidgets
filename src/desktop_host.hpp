@@ -4,6 +4,10 @@
 #include <string>
 #include <vector>
 #include <cstdint>
+#include <memory>
+#include <algorithm>
+
+namespace xn::ui { struct Icon; }
 
 namespace xn::desktop {
 struct Item {
@@ -11,11 +15,31 @@ struct Item {
     bool button, enabled;
     int top, height;
     std::uint32_t background, foreground, border;
+    std::shared_ptr<const ui::Icon> icon;
+    std::string tooltip;
+    int iconSize = 0, gap = 0;
+    bool tool = false, iconOnly = false;
+    char shortcut = 0;
+    bool ctrl = false, alt = false, shift = false;
+    int left = 0, width = 0; // Zero width stretches a standalone item to the window.
 };
 struct Content {
     std::vector<Item> items;
     int padding = 0, fontSize = 14;
     std::uint32_t background = 0xffffff, accent = 0;
+    template<class MeasureText>
+    void layout(MeasureText measure) {
+        int x = padding, top = -1;
+        for (auto& item : items) {
+            if (item.top != top) { x = padding; top = item.top; }
+            item.left = x;
+            if (item.tool) {
+                item.width = item.iconOnly ? item.height : std::max(item.height,
+                    measure(item.text) + fontSize * 2 + (item.icon ? item.iconSize + fontSize / 2 : 0));
+                x += item.width + item.gap;
+            }
+        }
+    }
 };
 // Internal platform boundary. The window and callback run on the UI thread.
 class Window {

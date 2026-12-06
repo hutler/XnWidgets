@@ -15,17 +15,23 @@ std::string utf8(const std::wstring& text) {
 
 class BasicView final : public FormView {
 public:
-    BasicView(Form& f, desktop::Window& window) : form(f), host(window) {}
+    BasicView(Form& f, desktop::Window& window) : form(f), host(window) {
+        for (auto& row : form.content.children) {
+            if (row.type == Type::toolbar) {
+                for (auto& button : row.children) controls.push_back(&button);
+            } else controls.push_back(&row);
+        }
+    }
     void start() {
         host.activate = [this](int i) {
-            if (i < 0 || static_cast<size_t>(i) >= items().size()) return;
-            auto& w = items()[i];
+            if (i < 0 || static_cast<size_t>(i) >= controls.size()) return;
+            auto& w = *controls[i];
             if (w.enabled && w.type == Type::button && form.onAction) form.onAction(*this, w.id);
         };
         host.topmost(form.topmost);
         refresh();
-        for (size_t i = 0; i < items().size(); ++i)
-            if (items()[i].type == Type::button && items()[i].enabled) { host.focus(static_cast<int>(i)); break; }
+        for (size_t i = 0; i < controls.size(); ++i)
+            if (controls[i]->type == Type::button && controls[i]->enabled) { host.focus(static_cast<int>(i)); break; }
     }
     std::wstring text(Id id) const override {
         auto* w = find(id);
@@ -43,7 +49,8 @@ public:
         if (auto* w = find(id)) { w->enabled = value; refresh(); }
     }
     void focus(Id id) override {
-        if (auto* w = find(id)) host.focus(static_cast<int>(w - items().data()));
+        for (size_t i = 0; id && i < controls.size(); ++i)
+            if (controls[i]->id == id) { host.focus(static_cast<int>(i)); return; }
     }
     void setTitle(const std::wstring& title) override { host.setTitle(utf8(title)); }
     void setTopmost(bool value) override { host.topmost(value); }
@@ -62,11 +69,11 @@ public:
 private:
     Form& form;
     desktop::Window& host;
-    std::vector<Widget>& items() const { return form.content.children; }
+    std::vector<Widget*> controls;
     Widget* find(Id id) const {
         if (!id) return nullptr;
-        auto it = std::find_if(items().begin(), items().end(), [id](const Widget& w) { return w.id == id; });
-        return it == items().end() ? nullptr : &*it;
+        for (auto* w : controls) if (w->id == id) return w;
+        return nullptr;
     }
     void refresh() {
         const auto& theme = form.theme;
@@ -78,7 +85,7 @@ private:
         content.background = p.background;
         content.accent = p.accent;
         int y = content.padding;
-        for (const auto& w : items()) {
+        auto append = [&](const Widget& w, bool tool, int gap) {
             const auto rule = theme.controls.find(w.type);
             ControlState state;
             state.disabled = !w.enabled;
@@ -88,7 +95,23 @@ private:
             int h = std::max(1, px(button ? 32 : 24));
             content.items.push_back({utf8(w.text), button, w.enabled, y, h, colors.background,
                                      colors.text, colors.border});
-            y += h + px(form.content.gap);
+            auto& item = content.items.back();
+            item.tool = tool;
+            item.iconOnly = w.showsIconOnly();
+            if (w.icon && w.icon->rasterFor(1)) item.icon = w.icon;
+            item.iconSize = std::max(1, px(18));
+            item.gap = px(gap);
+            item.tooltip = utf8(w.tooltip);
+            if (w.shortcut.key > 0 && w.shortcut.key < 128) item.shortcut = static_cast<char>(w.shortcut.key);
+            item.ctrl = w.shortcut.ctrl;
+            item.alt = w.shortcut.alt;
+            item.shift = w.shortcut.shift;
+        };
+        for (const auto& row : form.content.children) {
+            if (row.type == Type::toolbar) {
+                for (const auto& child : row.children) append(child, true, row.gap);
+            } else append(row, false, 0);
+            y += std::max(1, px(row.type == Type::label ? 24 : 32)) + px(form.content.gap);
         }
         host.present(content);
     }
@@ -98,16 +121,18 @@ private:
 int run(Form form) {
     if (form.content.type != Type::column || !form.menus.empty() ||
         std::any_of(form.content.children.begin(), form.content.children.end(), [](const Widget& w) {
+            if (w.type == Type::toolbar) return std::any_of(w.children.begin(), w.children.end(),
+                [](const Widget& child) { return child.type != Type::button; });
             return w.type != Type::label && w.type != Type::button;
         })) {
-        std::fputs("XnWidgets: this backend supports a column of labels and buttons.\n", stderr);
+        std::fputs("XnWidgets: this backend supports a column of labels, buttons and toolbars.\n", stderr);
         return 1;
     }
     if (!std::isfinite(form.scale) || form.scale <= 0) return 1;
     int height = form.height;
     if (height <= 0) {
         height = 2 * std::max(0, form.padding);
-        for (const auto& w : form.content.children) height += w.type == Type::button ? 32 : 24;
+        for (const auto& w : form.content.children) height += w.type == Type::label ? 24 : 32;
         if (!form.content.children.empty())
             height += static_cast<int>(form.content.children.size() - 1) * std::max(0, form.content.gap);
     }

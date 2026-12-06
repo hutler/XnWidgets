@@ -731,7 +731,11 @@ void Dialog::measure(Item& item, HDC dc, int lineHeight) {
     }
     case Type::checkBox: case Type::radioButton:
         item.minimum = {extent.cx + px(28), std::max(lineHeight, px(18)) + px(4)}; break;
-    case Type::button: item.minimum = {std::max<LONG>(px(88), extent.cx + px(w.icon ? 48 : 28)), lineHeight + px(14)}; break;
+    case Type::button: {
+        const LONG height = lineHeight + px(14);
+        item.minimum = {w.showsIconOnly() ? height : std::max<LONG>(px(88), extent.cx + px(w.icon ? 48 : 28)), height};
+        break;
+    }
     case Type::progress: item.minimum = {px(96), px(18)}; break;
     case Type::multiline: item.minimum = {px(100), 3 * lineHeight + px(14)}; break;
     case Type::list: case Type::table: case Type::tree:

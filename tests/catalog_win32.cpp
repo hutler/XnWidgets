@@ -89,7 +89,8 @@ void checkCatalogue() {
     auto openIcon = std::make_shared<Icon>(Icon{1, 1, {0xff47ab33}});
     for (int size = 16; size <= 96; ++size)
         openIcon->variants.push_back({size,size,std::vector<Color>(size*size,0xff000000u | unsigned(size))});
-    form.content = column({toolbar({action}), section(fold, L"Notes", std::move(memo), false),
+    action.icon = closedIcon;
+    form.content = column({toolbar({action}, ToolbarDisplay::iconsOnly), section(fold, L"Notes", std::move(memo), false),
         frame(flow({button(a,L"A"),button(b,L"B"),button(c,L"C")}), narrow),
         grid(2,{listBox(list,{L"One",L"Two",L"Three"},0),
                 treeView(tree,{{-1,L"Root",closedIcon,openIcon},{0,L"Branch",closedIcon,openIcon},{1,L"Leaf"}},-1)}),
@@ -105,6 +106,16 @@ void checkCatalogue() {
             HWND bar = FindWindowExW(root, nullptr, TOOLBARCLASSNAMEW, nullptr);
             HWND tool = FindWindowExW(bar, nullptr, L"Button", L"Advance");
             require(bar && tool && GetSubMenu(GetMenu(root), 0), "menu and native toolbar");
+            RECT toolBounds{};
+            GetClientRect(tool, &toolBounds);
+            require(toolBounds.right > 0 && toolBounds.right == toolBounds.bottom, "square icon button with native name");
+            HDC screen = GetDC(tool), capture = CreateCompatibleDC(screen);
+            HBITMAP image = CreateCompatibleBitmap(screen, toolBounds.right, toolBounds.bottom);
+            auto previous = SelectObject(capture, image);
+            SendMessageW(tool, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(capture), PRF_CLIENT);
+            const auto ink = GetPixel(capture, toolBounds.right / 2 - 2, toolBounds.bottom / 2);
+            SelectObject(capture, previous); DeleteObject(image); DeleteDC(capture); ReleaseDC(tool, screen);
+            require(ink == RGB(0xfe,0x74,0x41), "icon is painted at the center");
             HWND tips = FindWindowExW(nullptr, nullptr, TOOLTIPS_CLASSW, nullptr);
             while (tips && GetWindow(tips, GW_OWNER) != root)
                 tips = FindWindowExW(nullptr, tips, TOOLTIPS_CLASSW, nullptr);

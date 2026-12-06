@@ -18,7 +18,7 @@ xn::ui::Widget labeledGain(xn::ui::Id field, double value) {
 }
 ```
 
-In the form's `onChange`, check the field ID and read `view.number(field)`. Use a separate ID for each mounted instance. This example uses the Windows form backend. The portable basic form accepts one column of labels and buttons. [Public widget factories and readback](../include/xn/ui.hpp)
+In the form's `onChange`, check the field ID and read `view.number(field)`. Use a separate ID for each mounted instance. This example uses the Windows form backend. The portable basic form accepts one column of labels, buttons and icon toolbars. [Public widget factories and readback](../include/xn/ui.hpp)
 
 ## Add a native form primitive
 

@@ -104,11 +104,16 @@ Widget iconButton(Id id, std::wstring caption, std::shared_ptr<const Icon> icon)
 }
 
 Widget toolbar(std::vector<Command> commands, int gap) {
+    return toolbar(std::move(commands), ToolbarDisplay::iconsAndText, gap);
+}
+
+Widget toolbar(std::vector<Command> commands, ToolbarDisplay display, int gap) {
     Widget result{Type::toolbar};
     result.gap = std::max(0, gap);
     for (auto& command : commands) {
         auto item = iconButton(command.id, std::move(command.caption), std::move(command.icon));
-        item.tooltip = std::move(command.tooltip);
+        item.iconOnly = display == ToolbarDisplay::iconsOnly;
+        item.tooltip = item.iconOnly && command.tooltip.empty() ? item.text : std::move(command.tooltip);
         item.shortcut = command.shortcut;
         result.children.push_back(std::move(item));
     }

@@ -6,7 +6,7 @@ The binary archives include this guide and both walkthroughs. The linked C++ fil
 
 | What the tool needs | CMake target | Working example and contract |
 | --- | --- | --- |
-| A window with labels and buttons on Windows, Linux/X11 and macOS | `xn_ui` | [Counter](examples/basic.cpp), [widget API](include/xn/ui.hpp) |
+| A window with labels, buttons and icon toolbars on Windows, Linux/X11 and macOS | `xn_ui` | [Counter](examples/basic.cpp), [icon toolbar](examples/toolbar.cpp), [widget API](include/xn/ui.hpp) |
 | Windows forms, editable properties, trees, virtual tables and dialogs | `xn_ui` | [Build a table tool from scratch](docs/build-a-tool.md), [widget gallery](examples/gallery.cpp) |
 | Colors and per-widget styles | `xn_ui` for forms, `xn_theme` for palette logic | [Theme types](include/xn/theme.hpp), [settings](examples/settings.cpp) |
 | Dockable Windows panels, multiple native windows and saved layouts | `xn_workspace` | [Standalone Notes project](examples/notes/CMakeLists.txt), [workspace API](include/xn/dock.hpp) |
@@ -24,7 +24,7 @@ The binary archives include this guide and both walkthroughs. The linked C++ fil
 - Assign each interactive widget a positive ID unique within its form. Give dock panels persistent IDs when saving layouts. Give table rows and tree nodes stable object IDs that survive moves and insertions. Row indices represent current positions.
 - Construct a `ui::Form`, assign `content`, install `onAction` for commands and `onChange` for user edits, then call `ui::run`. Use the callback's `FormView&` to read or update mounted controls. Keep the data and captures used by callbacks alive for the lifetime of the form.
 - Virtual cell callbacks may be called repeatedly during painting or navigation. Supply an immutable snapshot for structural updates. For a single record backed by live UI-thread data, change its values and call `refreshTableRow` with its ID. Programmatic selection changes are silent, so refresh dependent controls in the same action.
-- For a Linux or macOS form, start with a single column of labels and ordinary buttons. Docking supports native panels and painted surfaces on all three platforms. Docked forms, the View menu and the full form widget catalog currently require Windows. The portable node and sequencer models have tests on all three platforms.
+- For a Linux or macOS form, start with a single column of labels, buttons and icon toolbars. Docking supports native panels and painted surfaces on all three platforms. Docked forms, the View menu and the full form widget catalog currently require Windows. The portable node and sequencer models have tests on all three platforms.
 
 ## Verify a change
 

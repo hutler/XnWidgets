@@ -1,4 +1,5 @@
 #include "desktop_host.hpp"
+#include "xn/ui.hpp"
 #include "x11_connection.hpp"
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
@@ -7,6 +8,8 @@
 #include <algorithm>
 #include <map>
 #include <memory>
+#include <cstdlib>
+#include <cctype>
 
 namespace xn::desktop {
 namespace {
@@ -53,6 +56,7 @@ public:
             font_ = XftFontOpenName(display, DefaultScreen(display), name.c_str());
         }
         content_ = content;
+        content_.layout([this](const std::string& text) { return textWidth(text); });
         if (!canFocus(focus_)) focus_ = -1;
         if (!canFocus(pressed_)) pressed_ = -1;
         XSetWindowBackground(display, handle, color(content.background).pixel);
@@ -63,6 +67,12 @@ public:
         switch (e.type) {
         case Expose: if (!e.xexpose.count) paint(); break;
         case ConfigureNotify: width_ = e.xconfigure.width; paint(); break;
+        case MotionNotify: {
+            int hovered = hit(e.xmotion.x, e.xmotion.y);
+            if (hovered != hover_) { hover_ = hovered; paint(); }
+            break;
+        }
+        case LeaveNotify: hover_ = -1; paint(); break;
         case ButtonPress:
             if (e.xbutton.button == Button1) {
                 pressed_ = hit(e.xbutton.x, e.xbutton.y);
@@ -89,6 +99,13 @@ public:
                 }
             } else if ((key == XK_space || key == XK_Return || key == XK_KP_Enter) && canFocus(focus_) && activate) {
                 activate(focus_);
+            } else if (key < 128 && activate) {
+                for (size_t i = 0; i < content_.items.size(); ++i) {
+                    const auto& item = content_.items[i];
+                    if (item.shortcut && canFocus(int(i)) && std::toupper(item.shortcut) == std::toupper(int(key)) &&
+                        item.ctrl == bool(e.xkey.state & ControlMask) && item.shift == bool(e.xkey.state & ShiftMask) &&
+                        item.alt == bool(e.xkey.state & Mod1Mask)) { activate(int(i)); break; }
+                }
             }
             break;
         }
@@ -96,7 +113,7 @@ public:
     }
 private:
     Content content_;
-    int width_, focus_ = -1, pressed_ = -1;
+    int width_, focus_ = -1, pressed_ = -1, hover_ = -1;
     GC gc_;
     XftDraw* draw_ = nullptr;
     XftFont* font_ = nullptr;
@@ -109,7 +126,8 @@ private:
         if (x < content_.padding || x >= width_ - content_.padding) return -1;
         for (size_t i = 0; i < content_.items.size(); ++i) {
             const auto& item = content_.items[i];
-            if (y >= item.top && y < item.top + item.height && canFocus(static_cast<int>(i)))
+            if (x >= item.left && (!item.tool || x < item.left + item.width) &&
+                y >= item.top && y < item.top + item.height && canFocus(static_cast<int>(i)))
                 return static_cast<int>(i);
         }
         return -1;
@@ -126,20 +144,66 @@ private:
         }
         return it->second;
     }
+    int textWidth(const std::string& text) const {
+        XGlyphInfo ext{};
+        if (font_) XftTextExtentsUtf8(display, font_, reinterpret_cast<const FcChar8*>(text.data()),
+                                      static_cast<int>(text.size()), &ext);
+        return ext.xOff;
+    }
+    void paintIcon(const Item& item, int left, int side, std::uint32_t background) {
+        const auto* raster = item.icon->rasterFor(side);
+        if (!raster) return;
+        const int screen = DefaultScreen(display);
+        Visual* visual = DefaultVisual(display, screen);
+        XImage* image = XCreateImage(display, visual, DefaultDepth(display, screen), ZPixmap, 0,
+                                     nullptr, side, side, 32, 0);
+        if (!image) return;
+        image->data = static_cast<char*>(std::calloc(side, image->bytes_per_line));
+        if (image->data) {
+            for (int y = 0; y < side; ++y) {
+                for (int x = 0; x < side; ++x) {
+                    const auto argb = raster->pixels[size_t(y * raster->height / side) * raster->width + x * raster->width / side];
+                    const auto alpha = argb >> 24;
+                    auto channel = [&](int shift) {
+                        return (((argb >> shift & 255) * alpha + (background >> shift & 255) * (255 - alpha)) / 255);
+                    };
+                    auto packed = [](unsigned value, unsigned long mask) {
+                        const unsigned long unit = mask & -mask;
+                        return unit ? ((value * (mask / unit) + 127) / 255) * unit : 0ul;
+                    };
+                    unsigned long pixel = visual->c_class == TrueColor ?
+                        packed(channel(16), visual->red_mask) | packed(channel(8), visual->green_mask) | packed(channel(0), visual->blue_mask) :
+                        color(channel(16) << 16 | channel(8) << 8 | channel(0)).pixel;
+                    XPutPixel(image, x, y, pixel);
+                }
+            }
+            XPutImage(display, handle, gc_, image, 0, 0, left, item.top + (item.height - side) / 2, side, side);
+        }
+        XDestroyImage(image);
+    }
     void paint() {
         XClearWindow(display, handle);
-        const int x = content_.padding, w = width_ - x * 2;
-        if (w < 1) return;
         for (size_t i = 0; i < content_.items.size(); ++i) {
             const auto& item = content_.items[i];
+            const int x = item.left, available = width_ - x - content_.padding;
+            const int w = item.tool ? std::min(item.width, available) : available;
+            if (w < 1) continue;
             const bool focused = static_cast<int>(i) == focus_, pressed = static_cast<int>(i) == pressed_;
-            XSetForeground(display, gc_, color(pressed ? content_.accent : item.background).pixel);
+            const auto background = pressed ? content_.accent : item.background;
+            XSetForeground(display, gc_, color(background).pixel);
             XFillRectangle(display, handle, gc_, x, item.top, w, item.height);
             if (item.button) {
                 XSetForeground(display, gc_, color(focused ? content_.accent : item.border).pixel);
                 XDrawRectangle(display, handle, gc_, x, item.top, w-1, item.height-1);
             }
-            if (!font_ || !draw_) continue;
+            int textInset = 0;
+            if (item.icon) {
+                const int size = std::min({item.iconSize, w, item.height});
+                const int inset = item.iconOnly ? (w - size) / 2 : std::min((w-size)/2, content_.fontSize/2);
+                paintIcon(item, x+inset, size, background);
+                textInset = inset + size + content_.fontSize/2;
+            }
+            if (item.iconOnly || !font_ || !draw_) continue;
             auto* str = reinterpret_cast<const FcChar8*>(item.text.data());
             int len = static_cast<int>(item.text.size());
             XGlyphInfo ext{};
@@ -147,9 +211,21 @@ private:
             XRectangle clip{static_cast<short>(x), static_cast<short>(item.top),
                             static_cast<unsigned short>(w), static_cast<unsigned short>(item.height)};
             XftDrawSetClipRectangles(draw_, 0, 0, &clip, 1);
-            int left = item.button ? std::max(2, (w - ext.xOff) / 2) : 0;
+            int left = item.button ? textInset + std::max(2, (w - textInset - ext.xOff) / 2) : 0;
             XftDrawStringUtf8(draw_, &color(item.foreground), font_, x + left,
                 item.top + (item.height + font_->ascent - font_->descent) / 2, str, len);
+        }
+        if (draw_ && font_ && canFocus(hover_) && pressed_ < 0) {
+            const auto& item = content_.items[hover_];
+            if (item.tooltip.empty()) return;
+            const int w = std::min(width_, textWidth(item.tooltip) + 10);
+            const int x = std::max(0, std::min(item.left, width_ - w));
+            const int y = item.top + item.height;
+            XSetForeground(display, gc_, color(item.foreground).pixel);
+            XFillRectangle(display, handle, gc_, x, y, w, font_->height + 6);
+            XftDrawSetClip(draw_, nullptr);
+            XftDrawStringUtf8(draw_, &color(item.background), font_, x+5, y+3+font_->ascent,
+                              reinterpret_cast<const FcChar8*>(item.tooltip.data()), int(item.tooltip.size()));
         }
     }
 };
@@ -167,7 +243,8 @@ int open(const std::string& title, int width, int height, const std::function<vo
     Atom protocols = XInternAtom(d, "WM_PROTOCOLS", False);
     Atom deleteWindow = XInternAtom(d, "WM_DELETE_WINDOW", False);
     XSetWMProtocols(d, handle, &deleteWindow, 1);
-    XSelectInput(d, handle, StructureNotifyMask | ExposureMask | KeyPressMask | ButtonPressMask | ButtonReleaseMask);
+    XSelectInput(d, handle, StructureNotifyMask | ExposureMask | KeyPressMask | ButtonPressMask |
+                 ButtonReleaseMask | PointerMotionMask | LeaveWindowMask);
     XMapWindow(d, handle);
     bool shown = false;
     while (!window.closed) {

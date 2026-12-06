@@ -13,6 +13,7 @@ namespace xn::ui {
 
 using Id = int; // Positive, unique within a form. Zero denotes an anonymous label or container.
 enum class ButtonRole { normal, accept, cancel };
+enum class ToolbarDisplay { iconsAndText, iconsOnly };
 
 struct NumberRange {
     double minimum, maximum, step = 1;
@@ -100,6 +101,8 @@ struct Widget {
     std::wstring tooltip;
     std::vector<Command> contextMenu;
     Shortcut shortcut;
+    bool iconOnly = false;
+    bool showsIconOnly() const { return iconOnly && icon && icon->rasterFor(1); }
 };
 
 Widget row(std::vector<Widget> children, int gap = 8);
@@ -147,6 +150,8 @@ Widget radioButton(Id id, std::wstring caption, bool checked, bool startsGroup =
 Widget button(Id id, std::wstring caption, ButtonRole role = ButtonRole::normal);
 Widget iconButton(Id id, std::wstring caption, std::shared_ptr<const Icon> icon);
 Widget toolbar(std::vector<Command> commands, int gap = 4);
+// Compact buttons keep their command name and show it when no valid icon is supplied.
+Widget toolbar(std::vector<Command> commands, ToolbarDisplay display, int gap = 4);
 // Selection uses the row/node index; -1 clears it. Tables request cells as needed.
 Widget listBox(Id id, std::vector<std::wstring> values, int selected = -1);
 Widget treeView(Id id, std::vector<TreeNode> nodes, int selected = -1);

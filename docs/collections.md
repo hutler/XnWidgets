@@ -25,6 +25,18 @@ After changing a record read by an existing virtual table's cell callback, call 
 
 Tree and toolbar icons accept optional raster variants. Keep the ordinary raster in `Icon::pixels` and add larger sizes to `Icon::variants`. Each raster has its own width, height and straight-alpha pixels. At the window's current DPI and form scale, the renderer uses the smallest raster that covers the requested size, falling back to the largest valid raster.
 
+## Icon toolbars
+
+Pass commands to `ui::toolbar` inside a form column. The default draws icons alongside their captions. In compact mode each valid icon gets a square button, and a command with a missing or invalid icon displays its caption. Keep the caption meaningful for accessibility and supply a tooltip for extra detail. A click, keyboard activation or shortcut calls the form’s existing `onAction` with the command ID.
+
+```cpp
+using namespace xn::ui;
+Command add{1, L"Add", {L'D'}, L"Add one", addIcon};
+form.content = column({toolbar({add, {2, L"Close"}}, ToolbarDisplay::iconsOnly)});
+```
+
+Here `addIcon` is a `std::shared_ptr<const Icon>`. Standalone forms support this toolbar on Windows, Linux/X11 and macOS. Command shortcuts use Ctrl on Windows and Linux and Command on macOS. [Runnable example](../examples/toolbar.cpp)
+
 ## Restore a keyed tree across sessions
 
 `FormView::treeViewport(tree)` returns a `TreeViewport` with expanded branch IDs, the first visible row ID and a horizontal offset in 96-DPI logical pixels. It includes expanded descendants of collapsed branches. An unsupported or unkeyed control returns an empty optional.

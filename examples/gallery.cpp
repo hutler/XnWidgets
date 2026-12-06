@@ -1,6 +1,7 @@
 #include "xn/ui.hpp"
 #include "preferences.hpp"
 #include "object_properties.hpp"
+#include "toolbar_icons.hpp"
 #include <windows.h>
 #include <algorithm>
 #include <limits>
@@ -17,21 +18,6 @@ using demo::ObjectProperties;
 Widget propertyPage(const ObjectProperties& first) {
     return scrollArea(column({propertyGrid({{L"&Объект", comboBox(objectChoice,
         {L"Объект 1", L"Объект 2"}, 0)}}), demo::properties::editors(first)}, 10));
-}
-
-std::shared_ptr<const Icon> plusIcon() {
-    auto icon = std::make_shared<Icon>();
-    for (int side : {16,24,32}) {
-        IconRaster& raster = side == 16 ? static_cast<IconRaster&>(*icon) : icon->variants.emplace_back();
-        raster.width = raster.height = side;
-        raster.pixels.resize(side * side);
-        const int halfStroke = (side + 8) / 16;
-        for (int y = side/8; y < side-side/8; ++y)
-            for (int x = side/8; x < side-side/8; ++x)
-                if ((x >= side/2-halfStroke && x < side/2+halfStroke) ||
-                    (y >= side/2-halfStroke && y < side/2+halfStroke)) raster.pixels[y*side+x] = 0xff368b7c;
-    }
-    return icon;
 }
 
 enum class FileIcon { folder, openFolder, document };
@@ -165,9 +151,9 @@ Form gallery() {
     form.height = 470;
     form.scale = settings.scale;
     form.theme = demo::makeTheme(settings.choice, settings.accent);
-    const Command step{advance, L"Прибавить 10 %", {L'D'}, L"Увеличить значение на 10 процентных пунктов (Ctrl+D)", plusIcon()};
-    const Command edit{editNote, L"Заметка…", {L'E'}, L"Открыть заметку в отдельном диалоге (Ctrl+E)"};
-    const Command clear{reset, L"Сбросить", {L'R'}, L"Установить 0 % (Ctrl+R)"};
+    const Command step{advance, L"Прибавить 10 %", {L'D'}, L"Прибавить 10 % (Ctrl+D)", demo::toolIcon(demo::ToolIcon::add)};
+    const Command edit{editNote, L"Заметка…", {L'E'}, L"Редактировать заметку (Ctrl+E)", demo::toolIcon(demo::ToolIcon::edit)};
+    const Command clear{reset, L"Сбросить", {L'R'}, L"Сбросить до 0 % (Ctrl+R)", demo::toolIcon(demo::ToolIcon::reset)};
     form.menus = {{L"&Действия", {step, clear, edit, {quit, L"Закрыть"}}}};
 
     auto bar = progressBar(progress, 25);
@@ -202,7 +188,7 @@ Form gallery() {
     inset.horizontal = Align::stretch;
     std::vector<ObjectProperties> objects{{L"Платформа", 1.0, true, 0x428bca},
                                           {L"Источник света", 2.0, false, 0xffc857}};
-    form.content = column({toolbar({step, clear, edit}), tabs(pages, {
+    form.content = column({toolbar({step, clear, edit}, ToolbarDisplay::iconsOnly), tabs(pages, {
         {L"Элементы управления", scrollArea(frame(std::move(controls), inset))},
         {L"Коллекции", std::move(collections)}, {L"Свойства", propertyPage(objects.front())}}),
         label(L"Выполнено 25 %", status)}, 10);

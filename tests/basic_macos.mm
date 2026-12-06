@@ -7,7 +7,9 @@ int main() {
         [NSApplication sharedApplication];
         Form form;
         form.title = L"Basic form test";
-        form.content = column({label(L"Initial", 1), button(2, L"Update"), button(3, L"Close")});
+        auto icon = std::make_shared<Icon>(Icon{1,1,{0xff3377aa}});
+        form.content = column({label(L"Initial", 1), toolbar({
+            {2,L"Update",{L'U'},L"Update count",icon}, {3,L"Close"}}, ToolbarDisplay::iconsOnly)});
         form.onAction = [](FormView& view, Id id) {
             if (id == 2) {
                 view.setText(1, L"Updated");
@@ -23,9 +25,14 @@ int main() {
                 if (controls.count != 3) continue;
                 [t invalidate];
                 NSButton* update = controls[1];
+                NSButton* close = controls[2];
+                const bool compact = update.image.representations.count > 0 && update.imagePosition == NSImageOnly &&
+                    [update.toolTip isEqualToString:@"Update count"] && [update.accessibilityLabel isEqualToString:@"Update"] &&
+                    [update.keyEquivalent isEqualToString:@"u"] && update.frame.size.width == update.frame.size.height &&
+                    close.frame.origin.x >= NSMaxX(update.frame) && [close.title isEqualToString:@"Close"];
                 [update performClick:nil];
                 NSTextField* label = controls[0];
-                verified = [label.stringValue isEqualToString:@"Updated"] && !update.enabled &&
+                verified = compact && [label.stringValue isEqualToString:@"Updated"] && !update.enabled &&
                            [window.title isEqualToString:@"Updated title"];
                 [(NSButton*)controls[2] performClick:nil];
                 return;
