@@ -82,6 +82,11 @@ public:
         auto p=[hosts_.at(id) convertPointFromScreen:NSMakePoint(screen.x,screen.y)];
         p=[root(id) convertPoint:p fromView:nil]; return {int(p.x),int(p.y)};
     }
+    int hostAt(Point screen) const override {
+        const auto number=[NSWindow windowNumberAtPoint:NSMakePoint(screen.x,screen.y) belowWindowWithWindowNumber:0];
+        for (const auto& entry:hosts_) if (entry.second.windowNumber==number) return entry.first;
+        return 0;
+    }
     void tabs(int id,const std::vector<DesktopTab>& tabs) override {
         auto* view=root(id); view->headers=tabs; view.needsDisplay=YES;
     }

@@ -61,17 +61,19 @@ struct Session {
         }
         for (auto& [id,child] : children) child.update(platform->state(id));
     }
-    bool dock(PanelId panel,PanelId target,Placement placement) {
-        const int source = owner(panel), dest = owner(target);
-        if (!running || !source || !dest || panel == target) return false;
+    bool transfer(PanelId panel,int source,int dest,Node& target,Placement placement) {
         auto& root = hosts.at(source);
         auto* from = root.findPanel(panel);
-        auto* to = hosts.at(dest).findPanel(target);
-        if (from->hidden.count(panel) || to->hidden.count(target) ||
-            !movePanel(root,*from,panel,*to,placement)) return false;
+        if (from->hidden.count(panel) || !movePanel(root,*from,panel,target,placement)) return false;
         refresh(); // Transfer children before releasing their old host.
         if (source != 1 && !root.first && root.tabs.empty()) { hosts.erase(source); platform->destroyHost(source); }
         return true;
+    }
+    bool dock(PanelId panel,PanelId target,Placement placement) {
+        const int source=owner(panel), dest=owner(target);
+        if (!running || !source || !dest || panel==target) return false;
+        auto& group=*hosts.at(dest).findPanel(target);
+        return !group.hidden.count(target) && transfer(panel,source,dest,group,placement);
     }
     bool floatPanel(PanelId panel) {
         const auto source = owner(panel);
@@ -109,15 +111,15 @@ struct Session {
         if (!source) return;
         const auto p = platform->fromScreen(source,screen);
         if (std::abs(p.x-down.x) + std::abs(p.y-down.y) < 6) return;
-        for (auto& [host,root] : hosts) {
-            auto local = platform->fromScreen(host,screen);
-            for (auto a : layout(root,platform->bounds(host))) {
-                if (!a.bounds.contains(local)) continue;
-                auto target = a.group->active;
-                if (target == panel)
-                    for (auto id : a.group->tabs) if (id != panel && !a.group->hidden.count(id)) {target=id; break;}
-                if (target && target != panel && dock(panel,target,dropZone(a.bounds,local))) return;
+        if (const auto dest=platform->hostAt(screen)) {
+            const auto local=platform->fromScreen(dest,screen);
+            for (auto a:layout(hosts.at(dest),platform->bounds(dest))) {
+                if (a.bounds.contains(local)) {
+                    transfer(panel,source,dest,*a.group,dropZone(a.bounds,local));
+                    break;
+                }
             }
+            return;
         }
         floatPanel(panel);
     }

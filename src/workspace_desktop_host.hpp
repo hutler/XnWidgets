@@ -24,6 +24,7 @@ public:
     virtual void showHost(int id, bool visible) = 0;
     virtual Rect bounds(int id) const = 0;
     virtual Point fromScreen(int id, Point point) const = 0;
+    virtual int hostAt(Point screen) const = 0;
     virtual void tabs(int id, const std::vector<DesktopTab>& tabs) = 0;
     virtual bool createChild(PanelId panel, int host) = 0;
     virtual void place(PanelId panel, int host, Rect bounds, bool show) = 0;

@@ -98,6 +98,17 @@ public:
         XTranslateCoordinates(display_,DefaultRootWindow(display_),hosts_.at(id).window,p.x,p.y,&p.x,&p.y,&ignored);
         return p;
     }
+    int hostAt(Point p) const override {
+        const auto root=DefaultRootWindow(display_);
+        auto window=root;
+        ::Window child{};
+        int x,y;
+        while (XTranslateCoordinates(display_,root,window,p.x,p.y,&x,&y,&child) && child) {
+            for (const auto& entry:hosts_) if (entry.second.window==child) return entry.first;
+            window=child;
+        }
+        return 0;
+    }
     void tabs(int id,const std::vector<DesktopTab>& tabs) override {
         auto& host=hosts_.at(id); host.tabs=tabs;
         XClearWindow(display_,host.window); paint(host);
