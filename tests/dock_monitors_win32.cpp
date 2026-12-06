@@ -173,6 +173,17 @@ void maximizeNotes(HWND main, bool maximize) {
     require(false, "Notes applied maximize or restore on its own UI thread");
 }
 
+RECT restoredBounds(HWND window, const RECT& expected) {
+    // SC_RESTORE clears WS_MAXIMIZE before the animated move finishes on some desktops.
+    RECT r{};
+    for (int i = 0; i < 150; ++i) {
+        r = bounds(window);
+        if (EqualRect(&r, &expected)) break;
+        Sleep(10);
+    }
+    return r;
+}
+
 void checkNotesRestarts(const wchar_t* exe, std::wstring& desktop, const NotesProfile& profile) {
     constexpr auto draftTitle = L"Черновик — Заметки", infoTitle = L"Сведения — Заметки";
     RECT mainRect{}, toolRect{}, splitRect{};
@@ -197,7 +208,7 @@ void checkNotesRestarts(const wchar_t* exe, std::wstring& desktop, const NotesPr
         HWND main = demo.window(hostClass, draftTitle), tool = demo.window(hostClass, infoTitle);
         require(IsZoomed(main), "maximized host restored");
         maximizeNotes(main, false);
-        auto a = bounds(main), b = bounds(tool);
+        auto a = restoredBounds(main, mainRect), b = bounds(tool);
         require(EqualRect(&a, &mainRect) && EqualRect(&b, &toolRect), "both normal window rectangles restored exactly");
         RECT r{};
         GetClientRect(main, &r);
@@ -349,7 +360,7 @@ void checkNotesView(const wchar_t* exe, std::wstring& desktop, const NotesProfil
         HWND tool = demo.window(hostClass, infoTitle);
         require(IsZoomed(tool), "previously maximized floating panel stays maximized when shown");
         maximizeNotes(tool, false);
-        RECT r = bounds(tool);
+        RECT r = restoredBounds(tool, floating);
         if (!EqualRect(&r, &floating)) {
             std::fprintf(stderr, "floating normal bounds before (%ld,%ld)-(%ld,%ld), restored (%ld,%ld)-(%ld,%ld)\n",
                 floating.left, floating.top, floating.right, floating.bottom, r.left, r.top, r.right, r.bottom);
