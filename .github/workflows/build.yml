@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install X11 test environment
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libx11-dev xvfb xauth
+        run: sudo apt-get update && sudo apt-get install -y libx11-dev libxft-dev pkg-config xvfb xauth xdotool
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
       - name: Build
@@ -26,3 +26,25 @@ jobs:
       - name: Test with an X11 display
         if: runner.os == 'Linux'
         run: xvfb-run -a ctest --test-dir build -C Release --output-on-failure --no-tests=error
+      - name: Package Windows examples
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = ((Select-String '^CMAKE_PROJECT_VERSION:STATIC=(.+)$' build/CMakeCache.txt).Matches[0]).Groups[1].Value
+          New-Item -ItemType Directory -Path dist | Out-Null
+          $files = 'XnBasic','XnGallery','XnSettings','XnSplitter','XnWidgets' | ForEach-Object { "build/Release/$_.exe" }
+          Compress-Archive -LiteralPath ($files + 'README.md' + 'LICENSE') -DestinationPath "dist/XnWidgets-$version-windows-x64.zip"
+      - name: Package Linux and macOS examples
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          version=$(sed -n 's/^CMAKE_PROJECT_VERSION:STATIC=//p' build/CMakeCache.txt)
+          test -n "$version"
+          mkdir -p dist
+          platform=$(echo "$RUNNER_OS" | tr '[:upper:]' '[:lower:]')
+          tar -czf "dist/XnWidgets-$version-$platform-$(uname -m).tar.gz" LICENSE README.md -C build XnBasic XnPlatformDemo
+      - uses: actions/upload-artifact@v4
+        with:
+          name: examples-${{ matrix.os }}
+          path: dist/*
+          if-no-files-found: error
