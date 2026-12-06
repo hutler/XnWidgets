@@ -7,6 +7,7 @@
 #import <AppKit/AppKit.h>
 #else
 #include <X11/Xlib.h>
+#include <X11/Xatom.h>
 #endif
 
 namespace {
@@ -21,6 +22,9 @@ Frame frame(NativeHandle h) {
 void move(NativeHandle h, Frame r) {
     [host(h) setFrame:NSMakeRect(r.x,r.y,r.w,r.h) display:YES];
 }
+bool canZoom(NativeHandle) {return true;}
+bool isZoomed(NativeHandle h) {return host(h).zoomed;}
+void zoom(NativeHandle h,bool want) {if (isZoomed(h)!=want) [host(h) zoom:nil];}
 #else
 ::Window host(NativeHandle h) {
     ::Window root{},p{},*children=nullptr;
@@ -40,6 +44,34 @@ Frame frame(NativeHandle h) {
 void move(NativeHandle h, Frame r) {
     auto* d=static_cast<Display*>(h.display);
     XMoveResizeWindow(d,host(h),r.x,r.y,r.w,r.h); XSync(d,False);
+}
+std::vector<unsigned long> property(Display* d,::Window w,const char* name,Atom type) {
+    Atom actual{};int format=0;unsigned long count=0,left=0;unsigned char* raw=nullptr;
+    std::vector<unsigned long> values;
+    if (XGetWindowProperty(d,w,XInternAtom(d,name,False),0,100,False,type,&actual,&format,&count,&left,&raw)==Success &&
+        raw && actual==type && format==32) {
+        auto* p=reinterpret_cast<unsigned long*>(raw);values.assign(p,p+count);
+    }
+    if (raw) XFree(raw);
+    return values;
+}
+bool canZoom(NativeHandle h) {
+    auto* d=static_cast<Display*>(h.display);
+    return !property(d,DefaultRootWindow(d),"_NET_SUPPORTING_WM_CHECK",XA_WINDOW).empty();
+}
+bool isZoomed(NativeHandle h) {
+    auto* d=static_cast<Display*>(h.display);
+    auto states=property(d,host(h),"_NET_WM_STATE",XA_ATOM);
+    auto has=[&](const char* name){return std::find(states.begin(),states.end(),XInternAtom(d,name,False))!=states.end();};
+    return has("_NET_WM_STATE_MAXIMIZED_VERT") && has("_NET_WM_STATE_MAXIMIZED_HORZ");
+}
+void zoom(NativeHandle h,bool want) {
+    auto* d=static_cast<Display*>(h.display); XEvent e{};
+    e.xclient.type=ClientMessage; e.xclient.window=host(h); e.xclient.format=32;
+    e.xclient.message_type=XInternAtom(d,"_NET_WM_STATE",False); e.xclient.data.l[0]=want;
+    e.xclient.data.l[1]=XInternAtom(d,"_NET_WM_STATE_MAXIMIZED_VERT",False);
+    e.xclient.data.l[2]=XInternAtom(d,"_NET_WM_STATE_MAXIMIZED_HORZ",False); e.xclient.data.l[3]=1;
+    XSendEvent(d,DefaultRootWindow(d),False,SubstructureNotifyMask|SubstructureRedirectMask,&e); XFlush(d);
 }
 #endif
 std::string read(const std::filesystem::path& path) {
@@ -64,6 +96,30 @@ int check(const std::string& phase,const std::filesystem::path& path) {
     events.onCloseRequest=[&](CloseRequest){return veto ? CloseDecision::cancel : CloseDecision::proceed;};
     events.onTick=[&]{
         ++ticks;
+        if (phase=="zoom" || phase=="unzoom") {
+            const auto h=panels[1].handle;
+            if (!canZoom(h)) {w.requestClose();return;}
+            if (phase=="zoom" && ticks==4) move(h,{106,130,482,315});
+            if (ticks==10) {
+                if (phase=="zoom") {
+                    auto r=frame(h);
+                    std::ofstream out(path.parent_path()/"normal");
+                    out<<r.x<<' '<<r.y<<' '<<r.w<<' '<<r.h<<'\n'; expect(out.good(),"remember normal bounds");
+                } else expect(isZoomed(h),"reopened maximized");
+                zoom(h,phase=="zoom");
+            }
+            if (ticks==26) {
+                if (phase=="zoom") expect(isZoomed(h),"maximize before save");
+                else {
+                    auto r=frame(h); Frame n{};
+                    std::ifstream in(path.parent_path()/"normal"); in>>n.x>>n.y>>n.w>>n.h;
+                    expect(in.good() && !isZoomed(h) && std::abs(n.x-r.x)<=1 && std::abs(n.y-r.y)<=1 &&
+                           n.w==r.w && n.h==r.h,"normal bounds after unmaximize");
+                }
+                w.requestClose();
+            }
+            return;
+        }
         if (ticks==3 && phase=="create") {
             expect(w.dockPanel(2,1,Placement::right) && w.floatPanel(4) && w.floatPanel(5),"split and float");
             expect(w.setPanelVisible(3,false) && w.setPanelVisible(3,true),"activate tab 3");

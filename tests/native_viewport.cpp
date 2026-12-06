@@ -1,5 +1,6 @@
 #include "xn/dock.hpp"
 #include "xn/keyed_tree.hpp"
+#include "xn/extensions/curves.hpp"
 #include <cstdio>
 #include <cmath>
 #ifdef _WIN32
@@ -40,11 +41,15 @@ bool matchesClient(const NativeViewport& s) {
            a.width==s.width && a.height==s.height;
 #endif
 }
-bool dragInTree(const NativeViewport& view) {
+bool dragInSurface(const NativeViewport& view,int localX,int startY,int endY) {
 #ifdef _WIN32
     auto child=static_cast<HWND>(view.handle.view), host=GetParent(child);
     RECT r{}; GetWindowRect(child,&r); MapWindowPoints(nullptr,host,reinterpret_cast<POINT*>(&r),2);
-    int x=r.right+int(50*view.scale), first=r.top+int(10*view.scale), last=r.top+int(56*view.scale);
+    RECT bar{};
+    HWND splitter=FindWindowExW(host,nullptr,L"XnWidgets.Splitter",nullptr);
+    if (!splitter || !GetWindowRect(splitter,&bar)) return false;
+    MapWindowPoints(nullptr,host,reinterpret_cast<POINT*>(&bar),2);
+    int x=bar.right+int(localX*view.scale), first=r.top+int(startY*view.scale), last=r.top+int(endY*view.scale);
     SendMessageW(host,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(x,first));
     SendMessageW(host,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(x,last));
     SendMessageW(host,WM_LBUTTONUP,0,MAKELPARAM(x,last));
@@ -53,12 +58,12 @@ bool dragInTree(const NativeViewport& view) {
     NSView* child=(__bridge NSView*)view.handle.view;
     for (NSView* tree in child.superview.subviews) if ([tree isKindOfClass:NSClassFromString(@"XNWorkspaceSurface")]) {
         auto event=[&](NSEventType type,int y) {
-            return [NSEvent mouseEventWithType:type location:[tree convertPoint:NSMakePoint(50,y) toView:nil]
+            return [NSEvent mouseEventWithType:type location:[tree convertPoint:NSMakePoint(localX,y) toView:nil]
                 modifierFlags:0 timestamp:0 windowNumber:tree.window.windowNumber context:nil eventNumber:1 clickCount:1 pressure:1];
         };
-        [tree mouseDown:event(NSEventTypeLeftMouseDown,10)];
-        [tree mouseDragged:event(NSEventTypeLeftMouseDragged,56)];
-        [tree mouseUp:event(NSEventTypeLeftMouseUp,56)];
+        [tree mouseDown:event(NSEventTypeLeftMouseDown,startY)];
+        [tree mouseDragged:event(NSEventTypeLeftMouseDragged,endY)];
+        [tree mouseUp:event(NSEventTypeLeftMouseUp,endY)];
         return true;
     }
     return false;
@@ -73,11 +78,11 @@ bool dragInTree(const NativeViewport& view) {
     auto mouse=[&](int type,long mask,int y) {
         XEvent e{};
         e.xbutton.type=type; e.xbutton.display=d; e.xbutton.window=tree;
-        e.xbutton.root=root; e.xbutton.x=int(50*view.scale); e.xbutton.y=int(y*view.scale);
+        e.xbutton.root=root; e.xbutton.x=int(localX*view.scale); e.xbutton.y=int(y*view.scale);
         e.xbutton.button=Button1; e.xbutton.same_screen=True;
         XSendEvent(d,tree,False,mask,&e);
     };
-    mouse(ButtonPress,ButtonPressMask,10); mouse(MotionNotify,PointerMotionMask,56); mouse(ButtonRelease,ButtonReleaseMask,56);
+    mouse(ButtonPress,ButtonPressMask,startY); mouse(MotionNotify,PointerMotionMask,endY); mouse(ButtonRelease,ButtonReleaseMask,endY);
     XFlush(d); return true;
 #endif
 }
@@ -98,10 +103,30 @@ bool checkTree() {
     events.frameIntervalMs=10;
     events.onOpened=[&]{ok=w.dockPanel(2,1,Placement::right);};
     events.onTick=[&]{
-        if (++ticks==2) ok=ok && dragInTree(state);
+        if (++ticks==2) ok=ok && dragInSurface(state,50,10,56);
         if (drops || !ok || ticks>50) w.requestClose();
     };
     return w.run({{1,2}},events)==0 && ok && checks==1 && drops==1 && tree.selected()==group;
+}
+bool checkCurve() {
+    xn::curves::Cubic initial;
+    initial.setHandle(0,{0,1.5});
+    xn::curves::Editor curve(initial);
+    Workspace w(L"Curve input");
+    NativeViewport state;
+    NativePanel probe;
+    probe.onCreate=probe.onChange=[&](const NativeViewport& s){state=s;};
+    if (!w.addPanel({1,L"Viewport",probe}) || !w.addPanel({2,L"Curve",curve.surface()})) return false;
+    int edits=0, ticks=0;
+    curve.onEdit=[&](const auto&,const auto&){++edits;};
+    bool ok=true;
+    WorkspaceEvents events;
+    events.onOpened=[&]{ok=w.floatPanel(2) && w.dockPanel(2,1,Placement::right);};
+    events.onTick=[&]{
+        if (++ticks==3) ok=ok && dragInSurface(state,18,28,63);
+        if (edits || !ok || ticks>50) w.requestClose();
+    };
+    return w.run({{1,2}},events)==0 && ok && edits==1 && curve.value().handles()[0].y<1.5;
 }
 void postShortcut(NativeHandle h,char key) {
 #ifdef _WIN32
@@ -226,11 +251,12 @@ int main() {
 #ifdef _WIN32
     return win32test::onDesktop([](std::wstring&){
         win32test::require(check(),"native viewport contract"); win32test::require(checkTree(),"keyed tree native drag");
+        win32test::require(checkCurve(),"native curve handle drag");
         win32test::require(checkCommands(),"workspace command and close contract");
     });
 #elif defined(__APPLE__)
-    @autoreleasepool { return check() && checkTree() && checkCommands() ? 0 : 1; }
+    @autoreleasepool { return check() && checkTree() && checkCurve() && checkCommands() ? 0 : 1; }
 #else
-    return check() && checkTree() && checkCommands() ? 0 : 1;
+    return check() && checkTree() && checkCurve() && checkCommands() ? 0 : 1;
 #endif
 }
