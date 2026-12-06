@@ -1,5 +1,7 @@
 # Docking in a Windows application
 
+For a complete two-panel tool with selection and editing across windows, follow [Build a dockable object inspector](build-a-dockable-inspector.md).
+
 Link the CMake target `xn_workspace` and include `<xn/dock.hpp>`. Register each panel with a positive ID, a tab title and either a widget form or a custom-painted surface. Widget IDs are local to each form. This example starts two independent windows.
 
 ```cpp

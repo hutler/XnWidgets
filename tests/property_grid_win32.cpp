@@ -204,12 +204,63 @@ void checkInspector(const wchar_t* exe, std::wstring& desktop) {
     waitName(L"После стыковки");
     require(!TreeView_GetChild(tree,TreeView_GetSelection(tree)), "deleting the last child restores its parent");
 }
+
+void checkWalkthrough(const wchar_t* exe, std::wstring& desktop) {
+    DemoProcess demo;
+    demo.start(exe, desktop);
+    const wchar_t* host = L"XnWidgets.Workspace";
+    HWND objects = demo.window(host, L"Objects — Object Inspector");
+    HWND inspector = demo.window(host, L"Inspector — Object Inspector");
+    HWND hierarchy = FindWindowExW(objects, nullptr, L"#32770", nullptr);
+    HWND fields = FindWindowExW(inspector, nullptr, L"#32770", nullptr);
+    HWND tree = FindWindowExW(hierarchy, nullptr, WC_TREEVIEWW, nullptr);
+    HWND name = FindWindowExW(fields, nullptr, L"Edit", nullptr);
+    HWND visible = FindWindowExW(fields, nullptr, L"Button", L"Show object");
+    auto root = TreeView_GetRoot(tree);
+    auto camera = TreeView_GetChild(tree, root);
+    auto light = TreeView_GetNextSibling(tree, camera);
+    require(root && camera && light && name && visible, "walkthrough controls mounted");
+    require(TreeView_GetSelection(tree) == camera && value(name) == L"Camera", "initial camera selection");
+    require(TreeView_SelectItem(tree, light) && value(name) == L"Key light" &&
+            SendMessageW(visible, BM_GETCHECK, 0, 0) == BST_UNCHECKED, "light has its own fields");
+    SendMessageW(name, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"Rim light"));
+    SendMessageW(visible, BM_CLICK, 0, 0);
+    require(TreeView_GetSelection(tree) == light, "rename keeps the same selected tree item");
+    require(TreeView_SelectItem(tree, root) && value(name).empty() && !IsWindowEnabled(name) &&
+            !IsWindowEnabled(visible), "scene folder clears and disables the inspector");
+    SendMessageW(tree, WM_CHAR, L'R', 0);
+    require(TreeView_GetSelection(tree) == light && value(name) == L"Rim light" &&
+            IsWindowEnabled(visible) && SendMessageW(visible, BM_GETCHECK, 0, 0) == BST_CHECKED,
+            "tree finds renamed light and inspector restores its edits");
+
+    RECT client{};
+    GetClientRect(objects, &client);
+    POINT right{client.right - 5, client.bottom / 2};
+    MapWindowPoints(objects, inspector, &right, 1);
+    SendMessageW(inspector, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(12, 12));
+    SendMessageW(inspector, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(right.x, right.y));
+    SendMessageW(inspector, WM_LBUTTONUP, 0, MAKELPARAM(right.x, right.y));
+    require(GetParent(fields) == objects && IsWindowVisible(name), "inspector docks beside the tree");
+    require(TreeView_SelectItem(tree, camera) && value(name) == L"Camera", "docked inspector follows selection");
+    SendMessageW(name, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"Orbit camera"));
+    require(TreeView_SelectItem(tree, light) && value(name) == L"Rim light" &&
+            TreeView_SelectItem(tree, camera) && value(name) == L"Orbit camera", "writes reach model after docking");
+
+    POINT tab{bounds(fields).left, 0};
+    ScreenToClient(objects, &tab);
+    int inset = MulDiv(12, GetDpiForWindow(objects), 96);
+    SendMessageW(objects, WM_LBUTTONDBLCLK, MK_LBUTTON, MAKELPARAM(tab.x + inset, inset));
+    HWND floating = demo.window(host, L"Inspector — Object Inspector");
+    require(GetParent(fields) == floating && TreeView_SelectItem(tree, light) &&
+            value(name) == L"Rim light", "floating inspector still follows the tree");
+}
 }
 
 int wmain(int argc, wchar_t** argv) {
     if (argc != 2 && argc != 3) return 1;
     return win32test::onDesktop([&](std::wstring& desktop) {
-        if (argc == 3) checkInspector(argv[1], desktop);
-        else check(argv[1], desktop);
+        if (argc == 2) check(argv[1], desktop);
+        else if (std::wstring(argv[2]) == L"--walkthrough") checkWalkthrough(argv[1], desktop);
+        else checkInspector(argv[1], desktop);
     });
 }

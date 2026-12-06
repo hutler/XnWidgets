@@ -32,13 +32,22 @@ jobs:
           cmake -S examples/notes -B notes-build
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cmake --build notes-build --config Release --target XnNotes --parallel 4
+      - name: Check standalone object inspector walkthrough
+        if: runner.os == 'Windows'
+        run: |
+          cmake -S examples/object-inspector -B inspector-build -G "Visual Studio 17 2022" -A x64
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build inspector-build --config Release --target XnObjectInspector --parallel 4
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & ./build/Release/xn_property_grid_test.exe ./inspector-build/Release/XnObjectInspector.exe --walkthrough
+          if ($LASTEXITCODE -eq 77) { Write-Output "Isolated Windows desktop unavailable"; exit 0 }
       - name: Package Windows examples
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $version = ((Select-String '^CMAKE_PROJECT_VERSION:STATIC=(.+)$' build/CMakeCache.txt).Matches[0]).Groups[1].Value
           New-Item -ItemType Directory -Path dist | Out-Null
-          $files = 'XnBasic','XnGallery','XnSettings','XnSplitter','XnWidgets','XnNotes','XnTools' | ForEach-Object { "build/Release/$_.exe" }
+          $files = 'XnBasic','XnGallery','XnSettings','XnSplitter','XnWidgets','XnNotes','XnTools','XnObjectInspector' | ForEach-Object { "build/Release/$_.exe" }
           Compress-Archive -LiteralPath ($files + 'README.md' + 'AGENTS.md' + 'docs' + 'LICENSE') -DestinationPath "dist/XnWidgets-$version-windows-x64.zip"
       - name: Package Linux and macOS examples
         if: runner.os != 'Windows'

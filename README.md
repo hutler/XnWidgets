@@ -10,11 +10,12 @@ XnWidgets is an AI-first C++17 library for building native desktop tools. A codi
 | --- | --- |
 | Give a coding agent the project context | [Agent guide](AGENTS.md) — public headers, CMake targets, platform support and tests |
 | Build a Windows tool from an empty directory | [Table walkthrough](docs/build-a-tool.md) — a complete application with an observable result |
+| Build a dockable object inspector | [Step-by-step walkthrough](docs/build-a-dockable-inspector.md) — wire a tree selection to editable properties across windows |
 | Try a native app without building | [Download the demos](https://github.com/hutler/XnWidgets/releases/latest) |
 
 ## What runs where
 
-| Platform | Native UI in 0.12.0 |
+| Platform | Native UI in 0.12.1 |
 | --- | --- |
 | Windows 10/11 | Forms, themes, menus, property grids, trees and virtual tables. Dock panels between top-level windows and monitors, then save and restore the layout. |
 | Linux (X11 or XWayland) | Native windows and a form with one column of labels and buttons, rendered with X11 and Xft. |
@@ -38,6 +39,7 @@ On Windows x64, extract the release ZIP and run an executable. The Linux x86-64 
 | Program | Try |
 | --- | --- |
 | `XnBasic` | Try the same two-button counter as on Linux and macOS. |
+| `XnObjectInspector` | Select **Key light**, rename it, and drag the **Inspector** tab onto the right side of **Objects**. The fields follow the selected object across windows. |
 | `XnGallery` | On **Коллекции**, select a document in the 100,000-row virtual table. **Добавить…** inserts after the selection, **Изменить…** edits the name and status, and **Удалить** removes the selected document. Edits live for this session. On **Свойства**, edit a name, numeric scale, visibility and color. |
 | `XnSettings` | Adjust the scale with the slider or numeric field. Select the custom theme on the appearance tab to change its accent color. Apply saves preferences for the demos. |
 | `XnSplitter` | Drag a divider independently of the docking system. |

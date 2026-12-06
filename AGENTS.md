@@ -2,7 +2,7 @@
 
 Start with the platform and interaction the tool needs. XnWidgets is a C++17 library with native backends. Applications declare a widget tree, own their data, and handle actions through public headers in `include/xn`.
 
-The binary archives include this guide and the table walkthrough. The linked C++ files are in the [XnWidgets source repository](https://github.com/hutler/XnWidgets).
+The binary archives include this guide and both walkthroughs. The linked C++ files are in the [XnWidgets source repository](https://github.com/hutler/XnWidgets).
 
 | What the tool needs | CMake target | Working example and contract |
 | --- | --- | --- |
@@ -10,6 +10,7 @@ The binary archives include this guide and the table walkthrough. The linked C++
 | Windows forms, editable properties, trees, virtual tables and dialogs | `xn_ui` | [Build a table tool from scratch](docs/build-a-tool.md), [widget gallery](examples/gallery.cpp) |
 | Colors and per-widget styles | `xn_ui` for forms, `xn_theme` for palette logic | [Theme types](include/xn/theme.hpp), [settings](examples/settings.cpp) |
 | Dockable Windows panels, multiple native windows and saved layouts | `xn_workspace` | [Standalone Notes project](examples/notes/CMakeLists.txt), [workspace API](include/xn/dock.hpp) |
+| A tree driving an editable inspector across Windows panels | `xn_workspace` | [Build and test the dockable inspector](docs/build-a-dockable-inspector.md), [complete application](examples/object-inspector/main.cpp) |
 | A drawn, interactive panel or editor extension | `xn_surface` for the interface, `xn_workspace` to host it on Windows | [Canvas and input](include/xn/surface.hpp), [nodes and sequencer](examples/tools.cpp) |
 
 ## Conventions for generated applications
