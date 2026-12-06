@@ -1,4 +1,4 @@
-#include "win32_demo.hpp"
+#include "client_pixels_win32.hpp"
 #include "split_layout.hpp"
 #include <algorithm>
 #include <cmath>
@@ -35,19 +35,106 @@ POINT toScreen(HWND hwnd, int x, int y) {
     require(ClientToScreen(hwnd, &p), "map client to desktop");
     return p;
 }
+void pointer(HWND source, UINT msg, POINT p) {
+    require(ScreenToClient(source, &p), "map desktop to captured window");
+    DWORD_PTR result = 0;
+    require(SendMessageTimeoutW(source, msg, msg == WM_LBUTTONUP ? 0 : MK_LBUTTON,
+                MAKELPARAM(p.x, p.y), SMTO_ABORTIFHUNG, 3000, &result), "deliver drag input");
+}
+
 void drag(HWND source, POINT start, POINT end) {
-    auto send = [&](UINT msg, POINT p) {
-        require(ScreenToClient(source, &p), "map desktop to captured window");
-        DWORD_PTR result = 0;
-        require(SendMessageTimeoutW(source, msg, msg == WM_LBUTTONUP ? 0 : MK_LBUTTON,
-                    MAKELPARAM(p.x, p.y), SMTO_ABORTIFHUNG, 3000, &result), "deliver drag input");
-    };
-    send(WM_LBUTTONDOWN, start);
+    pointer(source, WM_LBUTTONDOWN, start);
     GUITHREADINFO input{sizeof(input)};
     require(GetGUIThreadInfo(GetWindowThreadProcessId(source, nullptr), &input) && input.hwndCapture == source,
             "tab captures the pointer");
-    send(WM_MOUSEMOVE, end);
-    send(WM_LBUTTONUP, end);
+    pointer(source, WM_MOUSEMOVE, end);
+    pointer(source, WM_LBUTTONUP, end);
+}
+
+void checkSingleHost(const wchar_t* exe, std::wstring& desktop) {
+    DemoProcess demo;
+    demo.start(exe, desktop);
+    HWND main = demo.window(hostClass, L"Сцена — XnWidgets");
+    HWND tool = demo.window(hostClass, L"Инспектор — XnWidgets");
+    HWND form = FindWindowExW(tool, nullptr, L"#32770", L"Свойства объекта");
+    RECT r{};
+    GetClientRect(main, &r);
+    drag(tool, toScreen(tool, 12, 12), toScreen(main, r.right / 2, r.bottom / 2));
+    require(form && !IsWindow(tool) && GetParent(form) == main, "start with all tabs in one window");
+    ShowWindow(main, SW_MAXIMIZE);
+    GetClientRect(main, &r);
+    const LONG tab = std::min<LONG>(MulDiv(112, GetDpiForWindow(main), 96), r.right / 3);
+    POINT start = toScreen(main, tab * 2 + tab / 2, 12);
+    POINT inside = toScreen(main, r.right / 2, r.bottom / 2);
+    pointer(main, WM_LBUTTONDOWN, start);
+    pointer(main, WM_MOUSEMOVE, inside);
+    SendMessageW(main, WM_KEYDOWN, VK_ESCAPE, 1);
+    pointer(main, WM_LBUTTONUP, inside);
+    require(GetParent(form) == main, "Escape cancels tear-off");
+    drag(main, start, toScreen(main, 15, 12));
+    require(GetParent(form) == main, "moving along the same tab strip keeps the tab docked");
+    drag(main, start, inside);
+    tool = GetParent(form);
+    require(tool && tool != main && GetAncestor(tool, GA_ROOT) == tool && IsWindowVisible(tool),
+            "release over the source pane detaches from a maximized host");
+    POINT edge = toScreen(main, 5, r.bottom / 2);
+    drag(tool, toScreen(tool, 12, 12), edge);
+    require(GetParent(form) == main && FindWindowExW(main, nullptr, L"XnWidgets.Splitter", nullptr),
+            "floating inspector can dock to an edge again");
+    // Cover a point on screen with a separate top-level window from the test process.
+    HWND other = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE, L"BUTTON", L"Other window",
+        WS_POPUP | WS_VISIBLE, inside.x, inside.y, 100, 100, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    POINT overOther{inside.x + 50, inside.y + 50};
+    require(other && WindowFromPoint(overOther) == other, "external window at release point");
+    drag(main, toScreen(main, 22, 12), overOther);
+    DestroyWindow(other);
+    require(GetParent(form) != main && IsWindowVisible(GetParent(form)) && IsWindow(main),
+            "release over another application detaches a split pane and keeps the host");
+}
+
+void checkLayoutPaint(const wchar_t* exe, std::wstring& desktop) {
+    DemoProcess demo;
+    demo.start(exe, desktop);
+    HWND main = demo.window(hostClass, L"Сцена — XnWidgets");
+    HWND tool = demo.window(hostClass, L"Инспектор — XnWidgets");
+    // Dock before moving the main window so the starting windows cannot overlap.
+    RECT client{};
+    GetClientRect(main, &client);
+    drag(tool, toScreen(tool, 12, 12), toScreen(main, client.right - 4, client.bottom / 2));
+    HWND bar = FindWindowExW(main, nullptr, L"XnWidgets.Splitter", nullptr);
+    require(bar && !IsWindow(tool), "scene and live property grid share a divider");
+    RECT work{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    const int width = std::min<LONG>(820, work.right - work.left - 100);
+    const int height = std::min<LONG>(500, work.bottom - work.top - 80);
+    require(SetWindowPos(main, HWND_TOP, work.left + 12, work.top + 10, width, height, SWP_NOACTIVATE),
+            "position workspace for paint comparison");
+    constexpr UINT repaint = RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW;
+    RedrawWindow(main, nullptr, nullptr, repaint);
+    const auto reference = clientPixels(main);
+    require(!reference.empty() && std::any_of(reference.begin(), reference.end(),
+            [&](DWORD p) { return p != reference.front(); }), "visible workspace pixels");
+    auto verify = [&](const char* description) {
+        const auto actual = clientPixels(main);
+        RedrawWindow(main, nullptr, nullptr, repaint);
+        require(actual == clientPixels(main), description);
+    };
+    auto divider = bounds(bar);
+    const POINT grab{(divider.left + divider.right) / 2, (divider.top + divider.bottom) / 2};
+    pointer(bar, WM_LBUTTONDOWN, grab);
+    for (int i = 0; i < 10; ++i) {
+        const int offset = (i % 2 ? -1 : 1) * (15 + 5 * i);
+        pointer(bar, WM_MOUSEMOVE, {grab.x + offset, grab.y});
+        require(std::abs(bounds(bar).left - divider.left - offset) <= 2, "divider follows live mouse input");
+        verify("live divider move left stale pixels before release");
+    }
+    pointer(bar, WM_LBUTTONUP, grab);
+    for (int i = 1; i <= 10; ++i) {
+        require(SetWindowPos(main, nullptr, work.left + 12 + i % 4, work.top + 10 + i % 3,
+                             width + (i * 13) % 70, height + (i * 9) % 50, SWP_NOZORDER | SWP_NOACTIVATE),
+                "resize workspace with attached inspector");
+        verify("host resize left stale pixels");
+    }
 }
 
 void roundTrip(const wchar_t* exe, std::wstring& desktop, const Screen& dest, const Screen& origin) {
@@ -107,6 +194,8 @@ int wmain(int argc, wchar_t** argv) {
     const bool mixed = std::wstring(argv[2]) == L"--mixed";
     bool unavailable = false;
     int status = win32test::onDesktop([&](std::wstring& desktop) {
+        if (std::wstring(argv[2]) == L"--undock") { checkSingleHost(argv[1], desktop); return; }
+        if (std::wstring(argv[2]) == L"--paint") { checkLayoutPaint(argv[1], desktop); return; }
         std::vector<Screen> screens;
         require(EnumDisplayMonitors(nullptr, nullptr, collect, reinterpret_cast<LPARAM>(&screens)) &&
                 !screens.empty(), "enumerate desktop monitors");

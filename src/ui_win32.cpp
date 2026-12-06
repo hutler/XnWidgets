@@ -158,6 +158,7 @@ void Dialog::updateSplit(Item& item, double ratio) {
     if (item.ratio == ratio) return;
     item.ratio = ratio;
     layout();
+    RedrawWindow(window_, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
     if (form_.onChange && item.widget->id) form_.onChange(*this, item.widget->id);
 }
 
@@ -815,7 +816,8 @@ void Dialog::place(Item& item, int x, int y, int width, int height) {
         SetWindowPos(item.window, nullptr, x, y, width, head, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
         if (checked(w.id)) {
             const int top = std::min(height, head + px(6));
-            SetWindowPos(item.sectionPage, nullptr, x, y + top, width, height - top, SWP_NOZORDER | SWP_NOACTIVATE);
+            SetWindowPos(item.sectionPage, nullptr, x, y + top, width, height - top,
+                         SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
             place(item.children.front(), 0, 0, width, height - top);
         }
         return;
@@ -1149,7 +1151,7 @@ INT_PTR CALLBACK Dialog::procedure(HWND window, UINT msg, WPARAM wp, LPARAM lp) 
     case WM_SIZE:
         if (wp != SIZE_MINIMIZED) {
             self->layout();
-            RedrawWindow(window, nullptr, nullptr, RDW_ALLCHILDREN | RDW_UPDATENOW);
+            if (!self->embedded_) RedrawWindow(window, nullptr, nullptr, RDW_ALLCHILDREN | RDW_UPDATENOW);
         }
         return TRUE;
     case WM_WINDOWPOSCHANGED:

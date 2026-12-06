@@ -2,7 +2,7 @@
 
 A compact C++17 desktop UI library with a declarative widget tree, native windows and optional docking. The public widget and theme descriptions live in `include/xn`. The library uses Win32, X11 and AppKit directly.
 
-## Platform support in 0.4.0
+## Platform support in 0.4.1
 
 | Platform | Available |
 | --- | --- |
@@ -23,6 +23,8 @@ Download the archive for your platform from [Releases](https://github.com/hutler
 | `XnSettings` | Adjust the scale with the slider or numeric field. Select the custom theme on the appearance tab to change its accent color. Apply saves preferences for the demos. |
 | `XnSplitter` | Drag a divider independently of the docking system. |
 | `XnWidgets` | Select an object in **Иерархия** and edit its name, scale, visibility and color directly in **Инспектор**. Open **Сцена** to see it, or dock Inspector against an edge to keep the scene and controls side by side. Edits live for the current session. |
+
+To detach **Инспектор** from a combined window, drag its tab into the center of its own pane and release. This also works when the window is maximized. You can also drop the tab outside the workspace or double-click it to detach. Drop it on another pane's tab strip to join its tabs, or on an edge to split the view. Press **Esc** during a drag to cancel.
 
 ## Build from source
 

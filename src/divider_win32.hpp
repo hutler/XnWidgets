@@ -1,6 +1,7 @@
 #pragma once
 
 #include "split_layout.hpp"
+#include "paint_buffer_win32.hpp"
 #include "theme_win32.hpp"
 #include "xn/split.hpp"
 #include <functional>
@@ -23,6 +24,7 @@ public:
 
 private:
     HWND window_ = nullptr;
+    PaintBuffer buffer_;
     Axis axis_ = Axis::horizontal;
     SplitRange range_{};
     int origin_ = 0, grabOffset_ = 0;

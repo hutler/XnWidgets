@@ -63,7 +63,7 @@ void ScrollArea::arrange(int x, int y, int width, int height, int contentHeight,
     maximum_ = std::max(0, contentHeight - height);
     offset_ = std::clamp(static_cast<int>(std::lround(offset_ * scale / scale_)), 0, maximum_);
     scale_ = scale;
-    SetWindowPos(window_, nullptr, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+    SetWindowPos(window_, nullptr, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
     SCROLLINFO info{sizeof(info), SIF_RANGE | SIF_PAGE | SIF_POS};
     info.nMax = std::max(0, contentHeight - 1);
     info.nPage = std::max(1, height);

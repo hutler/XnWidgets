@@ -44,7 +44,7 @@ void Divider::arrange(RECT bounds, Axis axis, SplitRange range, double ratio, do
         bounds.bottom = origin_ + end;
     }
     SetWindowPos(window_, nullptr, bounds.left, bounds.top, bounds.right - bounds.left,
-                 bounds.bottom - bounds.top, SWP_NOZORDER | SWP_NOACTIVATE);
+                 bounds.bottom - bounds.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
 }
 
 void Divider::setAppearance(const Appearance& appearance, const Theme& theme, std::shared_ptr<const ControlStyle> style) {
@@ -125,7 +125,7 @@ LRESULT CALLBACK Divider::procedure(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_PAINT: {
         PAINTSTRUCT ps;
         HDC dc = BeginPaint(w, &ps);
-        d->paint(dc);
+        d->buffer_.present(w, dc, ps.rcPaint, [d](HDC target) { d->paint(target); });
         EndPaint(w, &ps);
         return 0;
     }

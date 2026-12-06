@@ -2,6 +2,7 @@
 #include "divider_win32.hpp"
 #include "embedded_win32.hpp"
 #include "object_properties.hpp"
+#include "paint_buffer_win32.hpp"
 #include "preferences.hpp"
 #include "theme_win32.hpp"
 
@@ -39,6 +40,7 @@ struct Host {
     Node root;
     struct Bar { std::unique_ptr<ui::win32::Divider> divider; Node* node = nullptr; };
     std::vector<Bar> bars;
+    ui::win32::PaintBuffer buffer;
 };
 
 struct Drag {
@@ -50,7 +52,7 @@ struct Drag {
     Host* over = nullptr;
     Node* target = nullptr;
     Zone zone = Zone::tabs;
-    bool desktop = false;
+    bool canDetach = false;
 };
 
 std::list<Host> hosts; // Nodes stay at stable addresses while windows are open.
@@ -171,7 +173,8 @@ void paint(Host& h, HDC dc) {
     fill(dc, footer, palette.raised);
     footer.x += 10;
     footer.w -= 20;
-    label(dc, footer, L"Вкладку — в окно или на рабочий стол  ·  Esc — отмена", palette.muted);
+    label(dc, footer, drag.from == &h && drag.canDetach ? L"Отпустите, чтобы открыть вкладку в отдельном окне" :
+          L"Вкладку в центр своей панели — отделить  ·  Esc — отмена", palette.muted);
     SelectObject(dc, oldFont);
     DeleteObject(font);
 }
@@ -220,7 +223,7 @@ void arrangePanels(Host& h) {
             auto x = physical(r.x, h.dpi), y = physical(r.y + tabHeight, h.dpi);
             SetWindowPos(child, nullptr, x, y, physical(r.x + r.w, h.dpi) - x,
                          std::max(0, physical(r.y + r.h, h.dpi) - y),
-                         SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                         SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS | SWP_SHOWWINDOW);
         }
         break;
     }
@@ -234,7 +237,6 @@ void arrangePanels(Host& h) {
             if (!handle->create(h.hwnd, static_cast<int>(i + 1), L"Разделитель панелей", [&h, i](double value) {
                 h.bars[i].node->ratio = value;
                 arrangePanels(h);
-                redraw(&h);
             })) continue;
             handle->setAppearance(h.appearance, h.theme);
             bar.divider = std::move(handle);
@@ -244,6 +246,8 @@ void arrangePanels(Host& h) {
                     physical(r.x + r.w, h.dpi), physical(r.y + r.h, h.dpi)};
         bar.divider->arrange(bounds, pos.branch->axis, pos.range, pos.branch->ratio, h.dpi / 96.0);
     }
+    // Present the workspace and its native children after all panes have moved.
+    RedrawWindow(h.hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
 }
 
 void updateTitle(Host& h) {
@@ -257,23 +261,22 @@ void updateTitle(Host& h) {
     title += L"XnWidgets";
     SetWindowTextW(h.hwnd, title.c_str());
     arrangePanels(h);
-    redraw(&h);
+}
+
+void redrawFooter(Host& h) {
+    RECT r{};
+    GetClientRect(h.hwnd, &r);
+    r.top = std::max(0L, r.bottom - physical(footerHeight + 1, h.dpi));
+    InvalidateRect(h.hwnd, &r, FALSE);
 }
 
 void cancelDrag() {
     if (!drag.from) return;
     auto hwnd = drag.from->hwnd;
     if (drag.over && drag.over->previewFrame) ShowWindow(drag.over->previewFrame, SW_HIDE);
+    if (drag.canDetach) redrawFooter(*drag.from);
     drag = {};
     if (GetCapture() == hwnd) ReleaseCapture();
-}
-
-bool isDesktop(HWND hit, POINT screen) {
-    if (!MonitorFromPoint(screen, MONITOR_DEFAULTTONULL)) return false;
-    if (!hit || hit == GetDesktopWindow()) return true;
-    wchar_t name[64]{};
-    GetClassNameW(GetAncestor(hit, GA_ROOT), name, 64);
-    return lstrcmpW(name, L"Progman") == 0 || lstrcmpW(name, L"WorkerW") == 0;
 }
 
 // A hollow child paints above the embedded controls without intercepting the drag.
@@ -307,6 +310,7 @@ void trackDrag(POINT screen) {
     Rect targetBounds{};
     HWND hit = WindowFromPoint(screen);
     HWND root = GetAncestor(hit, GA_ROOT);
+    bool canDetach = MonitorFromPoint(screen, MONITOR_DEFAULTTONULL) != nullptr;
     for (Host& h : hosts) {
         if (!root || root != h.hwnd) continue;
         Point p = local(h, screen);
@@ -318,7 +322,11 @@ void trackDrag(POINT screen) {
                 body.h -= tabHeight;
                 zone = dropZone(body, p);
             }
-            if (a.group == drag.source && (zone == Zone::tabs || a.group->tabs.size() == 1)) break;
+            if (a.group == drag.source && (zone == Zone::tabs || a.group->tabs.size() == 1)) {
+                canDetach = p.y >= a.bounds.y + tabHeight &&
+                    (h.keepWhenEmpty || h.root.first || a.group->tabs.size() > 1);
+                break;
+            }
             over = &h;
             target = a.group;
             targetBounds = a.bounds;
@@ -333,8 +341,12 @@ void trackDrag(POINT screen) {
         drag.zone = zone;
         if (over) showPreview(*over, preview(targetBounds, zone));
     }
-    drag.desktop = !over && isDesktop(hit, screen);
-    SetCursor(LoadCursorW(nullptr, over || drag.desktop ? IDC_SIZEALL : IDC_NO));
+    canDetach = !over && canDetach;
+    if (drag.canDetach != canDetach) {
+        drag.canDetach = canDetach;
+        redrawFooter(*drag.from);
+    }
+    SetCursor(LoadCursorW(nullptr, over || drag.canDetach ? IDC_SIZEALL : IDC_NO));
 }
 
 void detach(Host& h, Node& group, PanelId panel, POINT screen);
@@ -358,7 +370,7 @@ void finishDrag(POINT screen) {
         finishTransfer(*done.from, *done.over);
         SetForegroundWindow(done.over->hwnd);
         SetFocus(done.over->hwnd);
-    } else if (done.moving && done.desktop) {
+    } else if (done.moving && done.canDetach) {
         detach(*done.from, *done.source, done.panel, screen);
     }
 }
@@ -494,28 +506,12 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_PAINT: {
         PAINTSTRUCT ps;
         HDC screen = BeginPaint(hwnd, &ps);
-        RECT r;
-        GetClientRect(hwnd, &r);
-        HDC dc = CreateCompatibleDC(screen);
-        HBITMAP image = CreateCompatibleBitmap(screen, r.right, r.bottom);
-        if (dc && image) {
-            auto previous = SelectObject(dc, image);
-            const int saved = SaveDC(dc);
-            paint(*h, dc);
-            RestoreDC(dc, saved);
-            BitBlt(screen, 0, 0, r.right, r.bottom, dc, 0, 0, SRCCOPY);
-            SelectObject(dc, previous);
-        } else {
-            paint(*h, screen);
-        }
-        DeleteObject(image);
-        DeleteDC(dc);
+        h->buffer.present(hwnd, screen, ps.rcPaint, [h](HDC dc) { paint(*h, dc); });
         EndPaint(hwnd, &ps);
         return 0;
     }
     case WM_SIZE:
-        arrangePanels(*h);
-        redraw(h);
+        if (wp != SIZE_MINIMIZED) arrangePanels(*h);
         return 0;
     case WM_DISPLAYCHANGE: {
         cancelDrag();
@@ -534,7 +530,6 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         SetWindowPos(hwnd, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top,
                      SWP_NOZORDER | SWP_NOACTIVATE);
         arrangePanels(*h);
-        redraw(h);
         return 0;
     }
     case WM_GETMINMAXINFO: {
