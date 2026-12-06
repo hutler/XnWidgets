@@ -10,8 +10,10 @@ enum Ids { outer = 1, inner, firstField, secondField, empty, invoke, details };
 constexpr wchar_t title[] = L"XnWidgets tab container test";
 
 void CALLBACK invokeChecks(HWND, UINT, UINT_PTR timer, DWORD) {
+    HWND button = GetDlgItem(FindWindowW(L"#32770", title), IDOK);
+    if (!IsWindowVisible(button)) return;
     KillTimer(nullptr, timer);
-    SendMessageW(GetDlgItem(FindWindowW(L"#32770", title), IDOK), BM_CLICK, 0, 0);
+    SendMessageW(button, BM_CLICK, 0, 0);
 }
 
 void checkTabs() {
