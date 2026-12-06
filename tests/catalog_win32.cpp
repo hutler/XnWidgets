@@ -45,6 +45,26 @@ void drain(HWND root) {
     }
 }
 
+bool headerShowsCaption(HWND tableWindow) {
+    HWND header = ListView_GetHeader(tableWindow);
+    RECT rect{};
+    if (!header || !Header_GetItemRect(header, 0, &rect)) return false;
+    HDC src = GetDC(header), dc = CreateCompatibleDC(src);
+    auto bitmap = CreateCompatibleBitmap(src, rect.right, rect.bottom);
+    auto old = SelectObject(dc, bitmap);
+    SendMessageW(header, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(dc), PRF_CLIENT);
+    const auto background = GetPixel(dc, rect.right - 4, rect.bottom / 2);
+    bool ink = false;
+    for (int y = 3; y < rect.bottom - 3 && !ink; ++y)
+        for (int x = 3; x < rect.right / 2; ++x)
+            if (GetPixel(dc, x, y) != background) { ink = true; break; }
+    SelectObject(dc, old);
+    DeleteObject(bitmap);
+    DeleteDC(dc);
+    ReleaseDC(header, src);
+    return ink;
+}
+
 void checkCatalogue() {
     int calls = 0, commands = 0;
     std::vector<Id> changes;
@@ -147,6 +167,7 @@ void checkCatalogue() {
             TreeView_Expand(tv,rootNode,TVE_COLLAPSE);
             require(imageOf(rootNode) == 0, "collapsed icon restored");
             view.focus(table); HWND data = GetFocus();
+            require(headerShowsCaption(data), "first table column paints its caption inside the header");
             require(ListView_GetItemCount(data) == 100000 && GetWindowLongPtrW(data, GWL_STYLE) & LVS_OWNERDATA,
                     "large table has virtual rows");
             view.setSelectedIndex(table, 99998);

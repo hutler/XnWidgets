@@ -430,7 +430,7 @@ LRESULT Control::drawTableHeader(const NMCUSTOMDRAW& draw) const {
     FillRect(dc, &edge, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
     SetTextColor(dc, native(palette.text));
     SetBkMode(dc, TRANSPARENT);
-    rect.left += static_cast<int>(6 * *scale);
+    rect.left += std::max(1L, std::lround(6 * GetDpiForWindow(window) * *scale / 9600.0));
     rect.right -= 3;
     DrawTextW(dc, widget->table->columns[draw.dwItemSpec].title.c_str(), -1, &rect,
               DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);

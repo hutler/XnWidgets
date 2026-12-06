@@ -12,9 +12,9 @@ A compact C++17 desktop UI library with a declarative widget tree, native window
 
 [XnBasic](examples/basic.cpp) uses the same source on all three platforms. Click **Add one** to change the label and window title, then **Close**. Link the `xn_ui` target to use `Form`, `column`, `label`, `button` and `FormView` in your own program. The Linux and macOS backends currently accept one column of text labels and ordinary buttons. Other widget types or menus cause `run` to return an error. On these backends the default palette is light, with explicit light and dark palettes available.
 
-## Try it on Windows
+## Try the demos
 
-Download the Windows x64 archive from [Releases](https://github.com/hutler/XnWidgets/releases). Run one of the included programs.
+Download the archive for your platform from [Releases](https://github.com/hutler/XnWidgets/releases). The Linux archive is built on Ubuntu 24.04 and uses the system X11 and Xft libraries. The macOS archive targets Apple Silicon. Both include `XnBasic` and `XnPlatformDemo`. On Windows x64, extract the ZIP and open one of the programs below.
 
 | Program | Try |
 | --- | --- |
