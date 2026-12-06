@@ -1,0 +1,18 @@
+#include "xn/ui.hpp"
+
+int main() {
+    using namespace xn::ui;
+    if (formatColor(colorPicker(1, L"Accent", 0x0312ad).color) != L"#0312AD") return 1;
+    if (parseNumber(L" +1,25 ") != 1.25 || parseNumber(L"3.1.4")) return 2;
+    if (parseNumber(formatNumber(0.000000125)) != 0.000000125) return 3;
+    if (slider(2, 10, 4, 12).sliderPosition != 10 || progressBar(3, 110).sliderPosition != 100) return 4;
+    int queries = 0;
+    auto table = tableView(4, {{{L"Index", 80}}, 100000, [&](int row, int) {
+        ++queries;
+        return std::to_wstring(row);
+    }});
+    if (queries || table.table->cell(99999, 0) != L"99999" || queries != 1) return 5;
+    auto icon = std::make_shared<Icon>(Icon{1, 1, {0xff224466}});
+    auto tree = treeView(5, {{-1, L"Root", icon, icon}, {0, L"Leaf", icon, {}}}, 1);
+    return tree.selectedIndex != 1 || tree.nodes->at(1).parent != 0 || tree.nodes->at(0).expandedIcon != icon;
+}

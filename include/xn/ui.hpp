@@ -1,0 +1,193 @@
+#pragma once
+
+#include "xn/theme.hpp"
+#include "xn/split.hpp"
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace xn::ui {
+
+using Id = int; // Positive, unique within a form. Zero denotes an anonymous label or container.
+enum class ButtonRole { normal, accept, cancel };
+
+struct NumberRange {
+    double minimum, maximum, step = 1;
+};
+
+enum class Align { stretch, start, center, end };
+struct BoxLayout {
+    int padding = 0, minWidth = 0, minHeight = 0;
+    int maxWidth = 0, maxHeight = 0; // Zero means unlimited. Dimensions include padding.
+    Align horizontal = Align::stretch, vertical = Align::stretch;
+};
+struct Icon {
+    int width = 0, height = 0;
+    std::vector<std::uint32_t> pixels; // Row-major, straight-alpha 0xAARRGGBB.
+};
+struct Shortcut {
+    wchar_t key = 0; // Latin A-Z or 0-9.
+    bool ctrl = true, alt = false, shift = false;
+};
+struct Command {
+    Id id;
+    std::wstring caption;
+    Shortcut shortcut{};
+    std::wstring tooltip;
+    std::shared_ptr<const Icon> icon;
+};
+struct Menu { std::wstring title; std::vector<Command> commands; };
+struct TableColumn { std::wstring title; int width = 120; }; // Logical units.
+struct TableModel {
+    std::vector<TableColumn> columns;
+    int rows = 0;
+    std::function<std::wstring(int row, int column)> cell;
+};
+struct TreeNode {
+    int parent; // -1 for a root, otherwise the index of an earlier node.
+    std::wstring text;
+    std::shared_ptr<const Icon> icon;
+    std::shared_ptr<const Icon> expandedIcon; // Defaults to icon. Resources may be shared across nodes.
+};
+
+struct Widget {
+    Type type;
+    Id id = 0;
+    std::wstring text;
+    std::vector<Widget> children;
+    int gap = 0;      // Logical pixels between children of a row or column.
+    bool grow = false; // Share extra space along the parent's main axis.
+    bool checked = false;
+    bool enabled = true;
+    int maxLength = 256;
+    ButtonRole role = ButtonRole::normal;
+    bool startsGroup = false;
+    std::shared_ptr<const ControlStyle> style;
+    Axis splitAxis = Axis::horizontal;
+    SplitOptions split;
+    int minViewportHeight = 72; // Logical pixels. Shorter content needs only its natural height.
+    std::vector<std::wstring> options;
+    int selectedIndex = -1;
+    int sliderMin = 0, sliderMax = 100, sliderPosition = 0;
+    std::optional<NumberRange> numberRange;
+    Color color = 0;
+    int columns = 1;
+    BoxLayout box;
+    std::shared_ptr<const Icon> icon;
+    std::shared_ptr<const TableModel> table;
+    std::shared_ptr<const std::vector<TreeNode>> nodes;
+    std::wstring tooltip;
+    std::vector<Command> contextMenu;
+    Shortcut shortcut;
+};
+
+Widget row(std::vector<Widget> children, int gap = 8);
+Widget column(std::vector<Widget> children, int gap = 8);
+Widget grid(int columns, std::vector<Widget> children, int gap = 8);
+Widget flow(std::vector<Widget> children, int gap = 8);
+Widget frame(Widget content, BoxLayout layout);
+// checked()/setChecked() read and change the expanded state. A user toggle fires onChange.
+Widget section(Id id, std::wstring title, Widget content, bool expanded = true);
+// A titled frame around one subtree. A named group supports setText, setStyle and setEnabled.
+Widget groupBox(std::wstring title, Widget content, Id id = 0);
+// Two child subtrees share space along axis. Pass zero for an anonymous divider.
+// Named splitters notify Form::onChange during dragging, including rollback on Escape.
+Widget splitter(Id id, Axis axis, Widget firstPane, Widget secondPane, SplitOptions options = {});
+// Vertical viewport. The child keeps its natural height and fills the available width.
+Widget scrollArea(Widget content, int minViewportHeight = 72, Id id = 0);
+struct TabPage {
+    std::wstring title;
+    Widget content;
+};
+// Pages keep their controls while hidden. Invalid initial selection opens the first page.
+// An empty group has no selection. A zero id makes the group anonymous.
+Widget tabs(Id id, std::vector<TabPage> pages, int selectedIndex = 0);
+Widget label(std::wstring text, Id id = 0);
+Widget textField(Id id, std::wstring value, int maxLength = 256);
+Widget multilineField(Id id, std::wstring value, int maxLength = 65535);
+Widget numberField(Id id, double value);
+// Adds −/+ buttons and Up/Down stepping. Bounds must be finite and ordered, and step positive and finite.
+// Stepping clamps at the endpoints. Direct text entry remains available for editing and validation.
+Widget numberField(Id id, double value, NumberRange range);
+// Horizontal integer slider. Both endpoints are included. A reversed range collapses to minimum.
+Widget slider(Id id, int minimum, int maximum, int value);
+Widget colorPicker(Id id, std::wstring caption, Color initial);
+std::wstring formatColor(Color color); // #RRGGBB
+// Single choice, in the supplied order. An out-of-range index leaves the selection empty.
+Widget comboBox(Id id, std::vector<std::wstring> options, int selectedIndex = 0);
+Widget checkBox(Id id, std::wstring caption, bool checked);
+// A two-state push button. User activation changes checked() and fires Form::onChange.
+Widget toggleButton(Id id, std::wstring caption, bool checked = false);
+Widget radioButton(Id id, std::wstring caption, bool checked, bool startsGroup = false);
+Widget button(Id id, std::wstring caption, ButtonRole role = ButtonRole::normal);
+Widget iconButton(Id id, std::wstring caption, std::shared_ptr<const Icon> icon);
+Widget toolbar(std::vector<Command> commands, int gap = 4);
+// Selection uses the row/node index; -1 clears it. Tables request cells as needed.
+Widget listBox(Id id, std::vector<std::wstring> values, int selected = -1);
+Widget treeView(Id id, std::vector<TreeNode> nodes, int selected = -1);
+Widget tableView(Id id, TableModel model, int selected = -1);
+Widget progressBar(Id id, int percent = 0);
+Widget space();
+
+// Accepts signed decimal input with a comma or a point. Incomplete input has no value.
+std::optional<double> parseNumber(std::wstring_view input);
+std::wstring formatNumber(double value);
+
+struct Form;
+class FormView {
+public:
+    virtual ~FormView() = default;
+    virtual std::wstring text(Id id) const = 0;
+    virtual bool checked(Id id) const = 0;
+    // Zero-based selection for a combo box or tabs, or -1. Programmatic changes do not fire onChange.
+    // Tabs ignore out-of-range changes.
+    virtual int selectedIndex(Id) const { return -1; }
+    virtual void setSelectedIndex(Id, int) {}
+    std::optional<double> number(Id id) const { return parseNumber(text(id)); }
+    virtual void setText(Id id, const std::wstring& value) = 0;
+    virtual void setEnabled(Id id, bool enabled) = 0;
+    virtual void focus(Id id) = 0;
+    // Preferred share in [0, 1], before layout clamps it to the children's minimum sizes.
+    virtual std::optional<double> splitRatio(Id) const { return {}; }
+    virtual void setSplitRatio(Id, double) {}
+    virtual void setTitle(const std::wstring& title) = 0;
+    virtual void setScale(double percent) = 0;
+    virtual void setTopmost(bool enabled) = 0;
+    virtual void setTheme(const Theme& theme) = 0;
+    virtual void setStyle(Id id, std::shared_ptr<const ControlStyle> style) = 0;
+    virtual std::optional<Color> chooseColor(Color initial) = 0;
+    virtual void close() = 0;
+    // Set a toggle button or check box without firing onChange.
+    virtual void setChecked(Id, bool) {}
+    // User changes (including dragging) fire onChange. The setter clamps silently to the range.
+    virtual std::optional<int> sliderValue(Id) const { return {}; }
+    virtual void setSliderValue(Id, int) {}
+    // A confirmed change fires onChange once. Programmatic changes are silent.
+    virtual std::optional<Color> colorValue(Id) const { return {}; }
+    virtual void setColorValue(Id, Color) {}
+    virtual int progressValue(Id) const { return -1; }
+    virtual void setProgressValue(Id, int) {}
+    virtual int showDialog(Form form);
+    virtual void closeWithResult(int) { close(); }
+};
+
+struct Form {
+    std::wstring title;
+    Widget content = column({});
+    int width = 428; // Preferred client width, in logical pixels at 100%.
+    int padding = 20;
+    double scale = 100;
+    bool topmost = false;
+    std::function<void(FormView&, Id)> onAction;
+    std::function<void(FormView&, Id)> onChange;
+    Theme theme;
+    int height = 0; // Preferred logical client height. Zero uses the measured content height.
+    std::vector<Menu> menus;
+};
+
+int run(Form form);
+
+} // namespace xn::ui
