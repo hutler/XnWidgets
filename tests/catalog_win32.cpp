@@ -87,6 +87,8 @@ void checkCatalogue() {
     narrow.horizontal = Align::end;
     auto closedIcon = std::make_shared<Icon>(Icon{2, 1, {0xfffe7441, 0x8048beef}});
     auto openIcon = std::make_shared<Icon>(Icon{1, 1, {0xff47ab33}});
+    for (int size = 16; size <= 96; ++size)
+        openIcon->variants.push_back({size,size,std::vector<Color>(size*size,0xff000000u | unsigned(size))});
     form.content = column({toolbar({action}), section(fold, L"Notes", std::move(memo), false),
         frame(flow({button(a,L"A"),button(b,L"B"),button(c,L"C")}), narrow),
         grid(2,{listBox(list,{L"One",L"Two",L"Three"},0),
@@ -158,6 +160,22 @@ void checkCatalogue() {
             };
             const auto rootNode = TreeView_GetRoot(tv);
             const auto images = TreeView_GetImageList(tv, TVSIL_NORMAL);
+            auto checkRaster = [&](int size) {
+                HWND host = GetAncestor(tv,GA_ROOT);
+                HDC screen = GetDC(host);
+                HDC dc = CreateCompatibleDC(screen);
+                HBITMAP bitmap = CreateCompatibleBitmap(screen,size,size);
+                HGDIOBJ old = SelectObject(dc,bitmap);
+                bool drawn = ImageList_Draw(TreeView_GetImageList(tv,TVSIL_NORMAL),1,dc,0,0,ILD_NORMAL) != FALSE;
+                auto color = GetPixel(dc,size/2,size/2);
+                SelectObject(dc,old);
+                DeleteObject(bitmap);
+                DeleteDC(dc);
+                ReleaseDC(host,screen);
+                const auto expected = openIcon->rasterFor(size)->pixels.front();
+                require(drawn && color == RGB((expected >> 16) & 255,(expected >> 8) & 255,expected & 255),
+                        "native image list contains the raster for the current scale");
+            };
             int before = 0, after = 0, cy = 0;
             require(images && ImageList_GetImageCount(images) == 2 && ImageList_GetIconSize(images,&before,&cy) &&
                     imageOf(rootNode) == 0, "closed tree nodes share cached icons");
@@ -165,9 +183,11 @@ void checkCatalogue() {
             require(view.selectedIndex(tree) == 2 && TreeView_GetCount(tv) == 3, "selecting a leaf expands the ancestor path");
             require(imageOf(rootNode) == 1 && imageOf(TreeView_GetSelection(tv)) == I_IMAGENONE,
                     "expanded icon and a leaf without an icon");
+            checkRaster(before);
             view.setScale(125);
             require(ImageList_GetIconSize(TreeView_GetImageList(tv,TVSIL_NORMAL),&after,&cy) && after > before &&
                     imageOf(rootNode) == 1 && view.selectedIndex(tree) == 2, "scale rebuilds icons without losing selection");
+            checkRaster(after);
             TreeView_Expand(tv,rootNode,TVE_COLLAPSE);
             require(imageOf(rootNode) == 0, "collapsed icon restored");
             view.focus(table); HWND data = GetFocus();
@@ -233,7 +253,10 @@ void checkTreeUpdates() {
             const auto open = [&](HTREEITEM h) { return TreeView_GetItemState(tv,h,TVIS_EXPANDED) & TVIS_EXPANDED; };
             require(view.selectedTreeId(tree) == 12, "initial index resolves to a stable ID");
             auto branch = TreeView_GetRoot(tv);
+            require(view.setTreeText(tree,21,L"Lazy child"), "update a child before it has a native item");
             TreeView_Expand(tv,TreeView_GetNextSibling(tv,branch),TVE_EXPAND);
+            require(textOf(TreeView_GetChild(tv,TreeView_GetNextSibling(tv,branch))) == L"Lazy child",
+                    "expansion materializes the updated label");
             require(view.setSelectedTreeId(tree,152), "select by stable ID");
             TreeView_Expand(tv,branch,TVE_COLLAPSE); // Remember the hidden Inner expansion.
             TreeView_SelectSetFirstVisible(tv,TreeView_GetSelection(tv));
@@ -265,6 +288,10 @@ void checkTreeUpdates() {
             TreeView_Expand(tv,branch,TVE_EXPAND);
             require(open(TreeView_GetChild(tv,branch)), "an expansion below a collapsed branch survives");
             const auto selectedHandle = TreeView_GetSelection(tv);
+            const auto priorFirst = TreeView_GetFirstVisible(tv);
+            require(view.setTreeText(tree,152,L"Specific row") && !view.setTreeText(tree,9999,L"Unknown") &&
+                    textOf(selectedHandle) == L"Specific row" && TreeView_GetSelection(tv) == selectedHandle &&
+                    TreeView_GetFirstVisible(tv) == priorFirst, "update one keyed label without replacing native rows");
             rows[58].text = L"Renamed";
             require(view.setTreeNodes(tree,rows) && TreeView_GetSelection(tv) == selectedHandle &&
                     textOf(selectedHandle) == L"Renamed", "rename in place");
@@ -335,15 +362,20 @@ void checkTableUpdates() {
             std::reverse(ids.begin(),ids.end());
             require(view.setTableRows(table,{ids,cell}), "replace with a different order");
             stable();
+            std::wstring currentCell = L"edited";
             auto edited = [&](Id id,int column) -> std::wstring {
                 ++calls;
-                if (id == top && column == 1) return L"edited";
+                if (id == top && column == 1) return currentCell;
                 return std::to_wstring(id);
             };
             require(view.setTableRows(table,{ids,edited}), "update cell data with the same keys");
             wchar_t buffer[32]{};
             ListView_GetItemText(lv,ListView_GetTopIndex(lv),1,buffer,32);
             require(std::wstring(buffer) == L"edited", "virtual control reads the new cell provider");
+            currentCell = L"one row";
+            require(view.refreshTableRow(table,top) && !view.refreshTableRow(table,999999), "refresh by stable row ID");
+            ListView_GetItemText(lv,ListView_GetTopIndex(lv),1,buffer,32);
+            require(std::wstring(buffer) == currentCell, "refresh uses the live provider");
             stable();
             require(!view.setTableRows(table,{{7,7},cell}) && !view.setTableRows(table,{{0},cell}) &&
                     !view.setTableRows(table,{{-1},cell}) && !view.setTableRows(table,{{9},{}}) &&

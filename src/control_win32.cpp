@@ -40,8 +40,10 @@ void drawCheck(HDC dc, const RECT& icon, int stroke, Color color) {
     DeleteObject(pen);
 }
 
-void drawIcon(HDC dc, const Icon& icon, RECT bounds, Color background) {
-    if (icon.width <= 0 || icon.height <= 0 || size_t(icon.width) * icon.height != icon.pixels.size()) return;
+void drawIcon(HDC dc, const Icon& resource, RECT bounds, Color background) {
+    const auto* raster = resource.rasterFor(bounds.right - bounds.left);
+    if (!raster) return;
+    const auto& icon = *raster;
     std::vector<Color> pixels;
     pixels.reserve(icon.pixels.size());
     for (Color pixel : icon.pixels) {

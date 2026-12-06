@@ -1,4 +1,5 @@
 #include "xn/extensions/nodes.hpp"
+#include "../examples/edit_history.hpp"
 #include <iostream>
 #include <stdexcept>
 
@@ -12,9 +13,12 @@ void check() {
     const auto a = g.add(L"Source",{0,0}), b = g.add(L"Target",{250,0});
     require(!g.connect({a,1},{b,2}) && !g.connect({b,1},{a,1}), "reject mismatched type and direction");
     nodes::Editor editor(g);
-    auto panel = editor.surface();
+    History history;
+    demo::ModelHistory graphHistory(g,history);
+    int repaints = 0;
+    auto panel = demo::withHistory(editor.surface(),history,[&]{ ++repaints; });
     int edits = 0;
-    editor.onEdit = [&] { ++edits; };
+    editor.onEdit = [&] { ++edits; graphHistory.record(); };
     auto event = [&](dock::InputKind kind, int x, int y, bool shift = false) {
         dock::SurfaceInput e{kind,x,y,700,400,dock::MouseButton::primary};
         e.shift = shift;
@@ -33,8 +37,13 @@ void check() {
     require(g.links().begin()->second.bends.front().y == 74, "insert and drag a reroute");
     event(I::down,40,25); event(I::move,55,50); event(I::cancel,0,0);
     require(g.nodes().at(a).position.x == 0, "cancel node movement");
-    event(I::down,40,25); event(I::up,60,35);
+    event(I::down,40,25); event(I::move,42,26); event(I::move,50,31); event(I::up,60,35);
     require(g.nodes().at(a).position.x == 20 && g.nodes().at(a).position.y == 10, "commit node movement");
+    key(dock::Key::z,true);
+    require(g.nodes().at(a).position.x == 0 && g.links().begin()->second.bends.front().y == 74,
+            "one undo restores the entire drag and preserves the previous edit");
+    key(dock::Key::y,true);
+    require(g.nodes().at(a).position.x == 20 && repaints == 2, "redo restores position and repaints other panels");
     event(I::down,300,25,true); event(I::up,300,25);
     key(dock::Key::g,true); key(dock::Key::c,true); key(dock::Key::v,true);
     require(g.nodes().size() == 4 && g.links().size() == 2 && g.comments().size() == 2 && editor.selection().size() == 2,

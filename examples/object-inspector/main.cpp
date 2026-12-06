@@ -1,4 +1,6 @@
 #include "xn/dock.hpp"
+#include "xn/history.hpp"
+#include "xn/properties.hpp"
 #include "object_store.hpp"
 #include "tree_search.hpp"
 #include <algorithm>
@@ -12,6 +14,7 @@ using inspector::Objects;
 constexpr dock::PanelId hierarchyPanel = 1, inspectorPanel = 2;
 constexpr ui::Id tree = 1, nameField = 2, visibleField = 3;
 constexpr ui::Id searchField = 4, clearSearch = 5, searchLabel = 6;
+constexpr ui::Id undo = 7, redo = 8, errorLabel = 9;
 constexpr auto searchCaption = L"&Search by name";
 constexpr ui::Id rootId = 10, cameraId = 40, lightId = 70;
 
@@ -57,6 +60,62 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
     std::optional<inspector::TreeLocation> beforeSearch;
     std::wstring query;
+    History history;
+    auto historyButtons = [] {
+        return ui::toolbar({{undo,L"Undo",{L'Z'},L"Undo document edit"},
+                            {redo,L"Redo",{L'Y'},L"Redo document edit"}});
+    };
+    auto updateButtons = [&] {
+        for (auto panel : {hierarchyPanel, inspectorPanel}) {
+            if (auto* view = workspace.form(panel)) {
+                view->setEnabled(undo,history.canUndo());
+                view->setEnabled(redo,history.canRedo());
+            }
+        }
+    };
+    auto rename = [&](ui::Id id, const std::wstring& name) {
+        auto* view = workspace.form(hierarchyPanel);
+        auto object = objects.find(id);
+        if (!view || object == objects.end()) return false;
+        const auto label = name.empty() ? L"(unnamed)" : name;
+        if (beforeSearch) {
+            auto rows = treeNodes(objects);
+            for (auto& node : rows) if (node.id == id) { node.text = label; break; }
+            auto matches = inspector::findByName(std::move(rows),query,selected,true);
+            if (!view->setTreeNodes(tree,std::move(matches.rows))) return false;
+        } else if (!view->setTreeText(tree,id,label)) return false;
+        object->second.name = name;
+        propertiesChanged = true;
+        return true;
+    };
+    auto visibility = [&](ui::Id id, bool value) {
+        auto object = objects.find(id);
+        if (object == objects.end()) return false;
+        object->second.visible = value;
+        propertiesChanged = true;
+        return true;
+    };
+    auto editValue = [&](const auto& apply, auto old, auto next, int group) {
+        const ui::Id id = selected;
+        if (!apply(id,next)) return false;
+        history.record([apply,id,old]{ return apply(id,old); },
+                       [apply,id,next]{ return apply(id,next); },group);
+        updateButtons();
+        return true;
+    };
+    ui::PropertySet properties({
+        ui::textProperty(nameField,L"&Name",{
+            [&]{ return objects.at(selected).name; },
+            [&](const std::wstring& name){ return editValue(rename,objects.at(selected).name,name,nameField); },
+            [](const std::wstring& name) -> std::wstring {
+                if (name.size() > inspector::nameLimit || name.find_first_of(L"\r\n") != name.npos)
+                    return L"Use a single line of up to 256 characters.";
+                return {};
+            }},inspector::nameLimit),
+        ui::flagProperty(visibleField,L"&Visible",{
+            [&]{ return objects.at(selected).visible; },
+            [&](bool value){ return editValue(visibility,objects.at(selected).visible,value,0); }},L"Show object")
+    });
     ui::Form hierarchy;
     auto nodes = treeNodes(objects);
     const auto row = std::find_if(nodes.begin(), nodes.end(), [selected](const auto& node) { return node.id == selected; });
@@ -66,17 +125,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     auto clear = ui::button(clearSearch,L"Clear");
     clear.enabled = false;
     hierarchy.content = ui::column({ui::label(searchCaption,searchLabel), ui::row({std::move(searchBox),std::move(clear)}),
-                                    ui::treeView(tree,std::move(nodes),selectedRow)});
+                                    ui::treeView(tree,std::move(nodes),selectedRow),historyButtons()});
     auto syncInspector = [&](ui::FormView& view) {
-        selected = view.selectedTreeId(tree);
+        const auto next = view.selectedTreeId(tree);
+        if (next != selected) history.endGroup();
+        selected = next;
         auto* inspector = workspace.form(inspectorPanel);
         if (!inspector) return;
-        const auto object = objects.find(selected);
-        const bool editable = object != objects.end();
-        inspector->setEnabled(nameField, editable);
-        inspector->setEnabled(visibleField, editable);
-        inspector->setText(nameField, editable ? object->second.name : L"");
-        inspector->setChecked(visibleField, editable && object->second.visible);
+        properties.load(*inspector,objects.count(selected) != 0);
+        inspector->setText(errorLabel,L"");
     };
     hierarchy.onChange = [&](ui::FormView& view, ui::Id control) {
         if (control == tree) { syncInspector(view); return; }
@@ -86,7 +143,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         const auto currentId = view.selectedTreeId(tree);
         if (!beforeSearch) {
             auto viewport = view.treeViewport(tree);
-            if (!viewport) { view.setText(searchField,query); return; }
+            if (!viewport) { view.setTextSilently(searchField,query); return; }
             beforeSearch = inspector::TreeLocation{currentId,std::move(*viewport)};
         }
         auto rows = treeNodes(objects);
@@ -102,7 +159,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         }
         if (!view.setTreeNodes(tree,std::move(rows))) {
             if (query.empty()) beforeSearch.reset();
-            view.setText(searchField,query);
+            view.setTextSilently(searchField,query);
             return;
         }
         query = std::move(nextQuery);
@@ -113,42 +170,25 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         view.setText(searchLabel,noMatches ? L"&Search by name (no matches)" : searchCaption);
         syncInspector(view); // Programmatic changes to the keyed tree are silent.
     };
-    hierarchy.onAction = [&](ui::FormView& view, ui::Id action) {
+    auto actionHandler = [&](ui::FormView& view, ui::Id action) {
         if (action == clearSearch) {
             view.setText(searchField,L"");
             view.focus(searchField);
+        } else if (action == undo || action == redo) {
+            if (action == undo ? history.undo() : history.redo()) {
+                if (auto* hierarchyView = workspace.form(hierarchyPanel)) syncInspector(*hierarchyView);
+            }
+            updateButtons();
         }
     };
+    hierarchy.onAction = actionHandler;
 
     ui::Form inspector;
-    const auto initial = objects.find(selected);
-    const bool editable = initial != objects.end();
-    auto nameEditor = ui::textField(nameField, editable ? initial->second.name : L"", inspector::nameLimit);
-    auto visibilityEditor = ui::checkBox(visibleField, L"Show object", editable && initial->second.visible);
-    nameEditor.enabled = editable;
-    visibilityEditor.enabled = editable;
-    inspector.content = ui::propertyGrid({{L"&Name", std::move(nameEditor)}, {L"&Visible", std::move(visibilityEditor)}});
+    inspector.content = ui::column({properties.grid(),ui::label(L"",errorLabel),historyButtons()});
+    inspector.onAction = actionHandler;
     inspector.onChange = [&](ui::FormView& view, ui::Id control) {
-        auto object = objects.find(selected);
-        if (object == objects.end()) return;
-        if (control == visibleField && object->second.visible != view.checked(visibleField)) {
-            object->second.visible = view.checked(visibleField);
-            propertiesChanged = true;
-        }
-        if (control != nameField) return;
-        auto name = view.text(nameField);
-        if (name == object->second.name) return; // Loading the selected object can notify the text field.
-        auto next = objects;
-        next.at(selected).name = std::move(name);
-        auto* hierarchyView = workspace.form(hierarchyPanel);
-        auto rows = treeNodes(next);
-        if (beforeSearch) rows = inspector::findByName(std::move(rows),query,selected,true).rows;
-        if (hierarchyView && hierarchyView->setTreeNodes(tree,std::move(rows))) {
-            objects.swap(next);
-            propertiesChanged = true;
-        } else {
-            view.setText(nameField, object->second.name);
-        }
+        if (!objects.count(selected)) return;
+        if (auto error = properties.edit(view,control)) view.setText(errorLabel,*error);
     };
 
     if (!workspace.addPanel({hierarchyPanel, L"Objects", std::move(hierarchy)}) ||
@@ -157,8 +197,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     std::optional<ui::TreeViewport> finalViewport;
     dock::WorkspaceEvents events;
     events.onOpened = [&] {
-        if (auto* view = workspace.form(hierarchyPanel); view && savedViewport)
-            view->setTreeViewport(tree,*savedViewport);
+        if (auto* view = workspace.form(hierarchyPanel)) {
+            if (savedViewport) view->setTreeViewport(tree,*savedViewport);
+            syncInspector(*view);
+        }
+        updateButtons();
     };
     events.onClosing = [&] {
         if (beforeSearch) {

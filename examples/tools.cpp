@@ -1,6 +1,7 @@
 #include "xn/dock.hpp"
 #include "xn/extensions/nodes.hpp"
 #include "xn/extensions/sequencer.hpp"
+#include "edit_history.hpp"
 
 int runExample() {
     using namespace xn;
@@ -34,7 +35,14 @@ int runExample() {
     sequencer::Editor timeline(sequence);
 
     dock::Workspace tools(L"Инструменты");
-    if (!tools.addPanel({1,L"Граф",nodes.surface()}) || !tools.addPanel({2,L"Секвенсер",timeline.surface()}) ||
+    History history;
+    demo::ModelHistory graphHistory(graph,history);
+    demo::ModelHistory sequenceHistory(sequence,history);
+    nodes.onEdit = [&]{ graphHistory.record(); };
+    timeline.onEdit = [&](sequencer::Id){ sequenceHistory.record(); };
+    auto repaint = [&]{ tools.repaint(); };
+    if (!tools.addPanel({1,L"Граф",demo::withHistory(nodes.surface(),history,repaint)}) ||
+        !tools.addPanel({2,L"Секвенсер",demo::withHistory(timeline.surface(),history,repaint)}) ||
         !tools.setViewMenu(L"Вид",{1,2},L"Сбросить раскладку")) return 1;
     return tools.run({{1},{2}});
 }

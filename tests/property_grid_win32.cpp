@@ -232,19 +232,39 @@ void checkWalkthrough(const wchar_t* exe, std::wstring& desktop) {
     HWND tree = FindWindowExW(hierarchy, nullptr, WC_TREEVIEWW, nullptr);
     HWND name = FindWindowExW(fields, nullptr, L"Edit", nullptr);
     HWND visible = FindWindowExW(fields, nullptr, L"Button", L"Show object");
+    // Tree selection is posted to the form. Wait for a later message to the same UI thread.
+    auto flushEdits = [&] {
+        const auto modified = SendMessageW(name,EM_GETMODIFY,0,0) != 0;
+        require(PostMessageW(name,EM_SETMODIFY,!modified,0), "queue UI barrier");
+        for (int attempt = 0; attempt < 200; ++attempt) {
+            if ((SendMessageW(name,EM_GETMODIFY,0,0) != 0) != modified) {
+                SendMessageW(name,EM_SETMODIFY,modified,0);
+                return;
+            }
+            Sleep(5);
+        }
+        throw std::runtime_error("inspector did not drain its selection events");
+    };
+    auto selectRow = [&](HTREEITEM item) {
+        const bool ok = TreeView_SelectItem(tree,item) != FALSE;
+        flushEdits();
+        return ok;
+    };
+    flushEdits();
     auto root = TreeView_GetRoot(tree);
     auto camera = TreeView_GetChild(tree, root);
     auto light = TreeView_GetNextSibling(tree, camera);
     require(root && camera && light && name && visible, "walkthrough controls mounted");
     require(TreeView_GetSelection(tree) == camera && value(name) == L"Camera", "initial camera selection");
-    require(TreeView_SelectItem(tree, light) && value(name) == L"Key light" &&
+    require(selectRow(light) && value(name) == L"Key light" &&
             SendMessageW(visible, BM_GETCHECK, 0, 0) == BST_UNCHECKED, "light has its own fields");
     SendMessageW(name, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"Rim light"));
     SendMessageW(visible, BM_CLICK, 0, 0);
     require(TreeView_GetSelection(tree) == light, "rename keeps the same selected tree item");
-    require(TreeView_SelectItem(tree, root) && value(name).empty() && !IsWindowEnabled(name) &&
+    require(selectRow(root) && value(name).empty() && !IsWindowEnabled(name) &&
             !IsWindowEnabled(visible), "scene folder clears and disables the inspector");
     SendMessageW(tree, WM_CHAR, L'R', 0);
+    flushEdits();
     require(TreeView_GetSelection(tree) == light && value(name) == L"Rim light" &&
             IsWindowEnabled(visible) && SendMessageW(visible, BM_GETCHECK, 0, 0) == BST_CHECKED,
             "tree finds renamed light and inspector restores its edits");
@@ -257,18 +277,28 @@ void checkWalkthrough(const wchar_t* exe, std::wstring& desktop) {
     SendMessageW(inspector, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(right.x, right.y));
     SendMessageW(inspector, WM_LBUTTONUP, 0, MAKELPARAM(right.x, right.y));
     require(GetParent(fields) == objects && IsWindowVisible(name), "inspector docks beside the tree");
-    require(TreeView_SelectItem(tree, camera) && value(name) == L"Camera", "docked inspector follows selection");
+    require(selectRow(camera) && value(name) == L"Camera", "docked inspector follows selection");
     SendMessageW(name, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"Orbit camera"));
-    require(TreeView_SelectItem(tree, light) && value(name) == L"Rim light" &&
-            TreeView_SelectItem(tree, camera) && value(name) == L"Orbit camera", "writes reach model after docking");
+    require(selectRow(light) && value(name) == L"Rim light" &&
+            selectRow(camera) && value(name) == L"Orbit camera", "writes reach model after docking");
 
     POINT tab{bounds(fields).left, 0};
     ScreenToClient(objects, &tab);
     int inset = MulDiv(12, GetDpiForWindow(objects), 96);
     SendMessageW(objects, WM_LBUTTONDBLCLK, MK_LBUTTON, MAKELPARAM(tab.x + inset, inset));
     HWND floating = demo.window(host, L"Inspector — Object Inspector");
-    require(GetParent(fields) == floating && TreeView_SelectItem(tree, light) &&
+    require(GetParent(fields) == floating && selectRow(light) &&
             value(name) == L"Rim light", "floating inspector still follows the tree");
+    auto historyButton = [](HWND form, const wchar_t* caption) {
+        return FindWindowExW(FindWindowExW(form,nullptr,TOOLBARCLASSNAMEW,nullptr),nullptr,L"Button",caption);
+    };
+    const HWND undo = historyButton(hierarchy,L"Undo"), redo = historyButton(fields,L"Redo");
+    require(undo && redo && IsWindowEnabled(undo) && !IsWindowEnabled(redo), "shared history in both panels");
+    SendMessageW(undo,BM_CLICK,0,0);
+    require(value(name) == L"Rim light" && selectRow(camera) && value(name) == L"Camera",
+            "undo in the hierarchy targets the edited camera while the light is selected");
+    SendMessageW(redo,BM_CLICK,0,0);
+    require(value(name) == L"Orbit camera" && !IsWindowEnabled(redo), "redo in floating inspector reloads the model");
 
     MONITORINFO monitor{sizeof(monitor)};
     require(GetMonitorInfoW(MonitorFromWindow(floating, MONITOR_DEFAULTTONEAREST), &monitor), "read inspector work area");
@@ -276,10 +306,10 @@ void checkWalkthrough(const wchar_t* exe, std::wstring& desktop) {
                          410, 315, SWP_NOZORDER | SWP_NOACTIVATE), "place detached inspector");
     const RECT expected = bounds(floating);
     const wchar_t* renamed = L"  Камера \"А\" \U0001F4F7  ";
-    require(TreeView_SelectItem(tree, camera), "select camera before saving");
+    require(selectRow(camera), "select camera before saving");
     SendMessageW(name, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(renamed));
     SendMessageW(visible, BM_CLICK, 0, 0);
-    require(TreeView_SelectItem(tree, light), "leave renamed light selected at shutdown");
+    require(selectRow(light), "leave renamed light selected at shutdown");
     require(SetWindowPos(objects,nullptr,monitor.rcWork.left + 5,monitor.rcWork.top + 10,430,330,
                          SWP_NOZORDER | SWP_NOACTIVATE), "give tree a scrollable viewport");
     auto set = TreeView_GetNextSibling(tree,light);
@@ -296,10 +326,10 @@ void checkWalkthrough(const wchar_t* exe, std::wstring& desktop) {
         require(item && TreeView_SelectSetFirstVisible(tree,item) && TreeView_GetFirstVisible(tree) == item,
                 "scroll to a prop independently of selection");
     };
-    require(TreeView_SelectItem(tree,prop(foreground,8)), "select a row for horizontal scroll coverage");
+    require(selectRow(prop(foreground,8)), "select a row for horizontal scroll coverage");
     const std::wstring wideName(160,L'W');
     SendMessageW(name,WM_SETTEXT,0,reinterpret_cast<LPARAM>(wideName.c_str()));
-    require(TreeView_SelectItem(tree,light), "select light before searching");
+    require(selectRow(light), "select light before searching");
     setTop(prop(foreground,20));
     SendMessageW(tree,WM_HSCROLL,SB_LINERIGHT,0);
     const int horizontal = GetScrollPos(tree,SB_HORZ);
@@ -317,7 +347,7 @@ void checkWalkthrough(const wchar_t* exe, std::wstring& desktop) {
     background = TreeView_GetNextSibling(tree,foreground);
     const auto secondMatch = TreeView_GetChild(tree,background);
     require(TreeView_GetCount(tree) == 6 && secondMatch && value(name) == L"Prop 27" &&
-            TreeView_SelectItem(tree,secondMatch), "substring search reveals both paths, including the collapsed branch");
+            selectRow(secondMatch), "substring search reveals both paths, including the collapsed branch");
     SendMessageW(name,WM_SETTEXT,0,reinterpret_cast<LPARAM>(L"Дет"));
     SendMessageW(name,WM_SETTEXT,0,reinterpret_cast<LPARAM>(L"Деталь B"));
     typeSearch(L"еТаЛ");
@@ -360,6 +390,7 @@ void checkWalkthrough(const wchar_t* exe, std::wstring& desktop) {
         visible = FindWindowExW(fields, nullptr, L"Button", L"Show object");
         hierarchy = FindWindowExW(objects, nullptr, L"#32770", nullptr);
         tree = FindWindowExW(hierarchy, nullptr, WC_TREEVIEWW, nullptr);
+        flushEdits();
         root = TreeView_GetRoot(tree);
         camera = TreeView_GetChild(tree, root);
         light = TreeView_GetNextSibling(tree, camera);
@@ -388,9 +419,9 @@ void checkWalkthrough(const wchar_t* exe, std::wstring& desktop) {
     reopen(scrolled);
     require(TreeView_GetSelection(tree) == light && value(name) == L"Rim light" && prop(background,24) &&
             TreeView_GetFirstVisible(tree) == prop(background,24), "changes to only branches and scrolling survive restart");
-    require(TreeView_SelectItem(tree, camera) && value(name) == renamed &&
+    require(selectRow(camera) && value(name) == renamed &&
             SendMessageW(visible, BM_GETCHECK, 0, 0) == BST_UNCHECKED, "restore camera name, Unicode and visibility");
-    require(TreeView_SelectItem(tree, root), "change only selection to the Scene folder");
+    require(selectRow(root), "change only selection to the Scene folder");
     require(TreeView_Expand(tree,set,TVE_COLLAPSE), "collapse ancestor of expanded groups");
     closeSession(scrolled);
 
@@ -402,7 +433,7 @@ void checkWalkthrough(const wchar_t* exe, std::wstring& desktop) {
             TreeView_Expand(tree,set,TVE_EXPAND) && prop(background,24) &&
             (TreeView_GetItemState(tree,background,TVIS_EXPANDED) & TVIS_EXPANDED),
             "reopening a collapsed ancestor reveals its remembered expanded descendants");
-    require(TreeView_SelectItem(tree, nullptr), "clear selection before closing");
+    require(selectRow(nullptr), "clear selection before closing");
     closeSession(folderSession);
 
     DemoProcess emptySession;

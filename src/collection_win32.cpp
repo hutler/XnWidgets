@@ -30,7 +30,7 @@ int survivingRow(const std::vector<Id>& old, int row, const std::unordered_map<I
 }
 
 // A 32-bit image list uses premultiplied BGRA. Preserve aspect ratio and leave padding transparent.
-HBITMAP treeBitmap(const Icon& image, int side) {
+HBITMAP treeBitmap(const IconRaster& image, int side) {
     BITMAPINFO info{};
     info.bmiHeader = {sizeof(BITMAPINFOHEADER), side, -side, 1, 32, BI_RGB};
     void* bits = nullptr;
@@ -64,14 +64,13 @@ int Collection::TreeItems::index(Id id) const {
     return it == byId.end() ? -1 : it->second;
 }
 
-bool Collection::TreeItems::prepare(std::shared_ptr<const std::vector<TreeNode>> source, bool requireIds) {
+bool Collection::TreeItems::prepare(std::shared_ptr<std::vector<TreeNode>> source, bool requireIds) {
     if (!source || source->size() > INT_MAX) return false;
     nodes = std::move(source);
     children.resize(nodes->size());
     handles.resize(nodes->size());
     auto remember = [&](const std::shared_ptr<const Icon>& icon) {
-        if (icon && icon->width > 0 && icon->height > 0 &&
-            size_t(icon->width) * icon->height == icon->pixels.size() &&
+        if (icon && icon->rasterFor(16) &&
             iconIndices.emplace(icon.get(), static_cast<int>(icons.size())).second) icons.push_back(icon.get());
     };
     for (int i = 0; i < static_cast<int>(nodes->size()); ++i) {
@@ -92,7 +91,7 @@ bool Collection::sizeImages(const TreeItems& tree, int pixels) {
         next = ImageList_Create(pixels, pixels, ILC_COLOR32, static_cast<int>(tree.icons.size()), 1);
         if (!next) return false;
         for (const auto* icon : tree.icons) {
-            HBITMAP bitmap = treeBitmap(*icon, pixels);
+            HBITMAP bitmap = treeBitmap(*icon->rasterFor(pixels), pixels);
             const int index = bitmap ? ImageList_Add(next, bitmap, nullptr) : -1;
             if (bitmap) DeleteObject(bitmap);
             if (index < 0) { ImageList_Destroy(next); return false; }
@@ -109,7 +108,9 @@ bool Collection::initialize(HWND window, Widget& w) {
     window_ = window;
     widget_ = &w;
     if (w.type == Type::tree) {
-        if (!tree_.prepare(w.nodes,false) || !tree_.insert(window_,TVI_ROOT,tree_.roots)) return false;
+        if (!w.nodes || !tree_.prepare(std::make_shared<std::vector<TreeNode>>(*w.nodes),false) ||
+            !tree_.insert(window_,TVI_ROOT,tree_.roots)) return false;
+        w.nodes = tree_.nodes;
         count_ = static_cast<int>(w.nodes->size());
     } else {
         if (w.type == Type::table && (!w.table || w.table->columns.empty() || !w.table->cell ||
@@ -292,6 +293,27 @@ bool Collection::setTableRows(TableRows rows) {
     return true;
 }
 
+bool Collection::refreshTableRow(Id id) {
+    auto it = tableIndex_.find(id);
+    return it != tableIndex_.end() && ListView_RedrawItems(window_,it->second,it->second);
+}
+
+bool Collection::setTreeText(Id id, std::wstring text) {
+    const int row = tree_.index(id);
+    if (row < 0) return false;
+    auto& old = (*tree_.nodes)[row].text;
+    if (old == text) return true;
+    if (auto h = tree_.handles[row]) {
+        TVITEMW item{};
+        item.mask = TVIF_TEXT;
+        item.hItem = h;
+        item.pszText = text.data();
+        if (!TreeView_SetItem(window_, &item)) return false;
+    }
+    old.swap(text);
+    return true;
+}
+
 bool Collection::renameTreeLabels(const std::vector<TreeNode>& rows) {
     const auto& old = *tree_.nodes;
     auto label = [&](size_t i, const std::wstring& text) {
@@ -327,7 +349,7 @@ int Collection::scrollAnchor(HTREEITEM first, const TreeItems& next, const std::
 
 bool Collection::setTreeNodes(std::vector<TreeNode> nodes) {
     if (tree_.byId.size() != tree_.nodes->size()) return false;
-    auto snapshot = std::make_shared<const std::vector<TreeNode>>(std::move(nodes));
+    auto snapshot = std::make_shared<std::vector<TreeNode>>(std::move(nodes));
     const auto& old = *tree_.nodes;
     const auto& rows = *snapshot;
     const bool sameStructure = std::equal(old.begin(),old.end(),rows.begin(),rows.end(),
@@ -336,7 +358,8 @@ bool Collection::setTreeNodes(std::vector<TreeNode> nodes) {
         });
     if (sameStructure) {
         if (!renameTreeLabels(rows)) return false;
-        tree_.nodes = widget_->nodes = std::move(snapshot);
+        tree_.nodes = std::move(snapshot);
+        widget_->nodes = tree_.nodes;
         return true;
     }
 

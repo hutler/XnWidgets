@@ -7,14 +7,14 @@ Build a two-window tool with an object tree and a property grid. Editing a name 
 Use Windows 10/11, CMake 3.20+ and Visual Studio 2022 with **Desktop development with C++**. Run these commands in PowerShell. If you already have this release checked out, start at the first CMake command in the repository root.
 
 ```powershell
-git clone --branch v0.13.1 --depth 1 https://github.com/hutler/XnWidgets.git
+git clone --branch v0.14.0 --depth 1 https://github.com/hutler/XnWidgets.git
 cd XnWidgets
 cmake -S examples/object-inspector -B build/inspector -G "Visual Studio 17 2022" -A x64
 cmake --build build/inspector --config Release --target XnObjectInspector
 .\build\inspector\Release\XnObjectInspector.exe
 ```
 
-Copy the contents of the [example directory](../examples/object-inspector) to start your own project. It contains the [application](../examples/object-inspector/main.cpp), [name search](../examples/object-inspector/tree_search.hpp), [property store](../examples/object-inspector/object_store.hpp) and [CMake project](../examples/object-inspector/CMakeLists.txt). Configure the copy with `cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DXNWIDGETS_SOURCE_DIR="C:/src/XnWidgets"`, substituting your checkout path. Link `xn_workspace` to use the form widgets and docking host.
+Copy the contents of the [example directory](../examples/object-inspector) to start your own project. It contains the [application](../examples/object-inspector/main.cpp), [name search](../examples/object-inspector/tree_search.hpp), [property store](../examples/object-inspector/object_store.hpp) and [CMake project](../examples/object-inspector/CMakeLists.txt). Configure the copy with `cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DXNWIDGETS_SOURCE_DIR="C:/src/XnWidgets"`, substituting your checkout path. Link xn_workspace, xn_properties and xn_history for this example.
 
 ## 2. Give objects stable IDs
 
@@ -40,17 +40,25 @@ auto* inspector = workspace.form(inspectorPanel);
 if (!inspector) return;
 ```
 
-Look up `selected` in the map. Load the name with `setText` and visibility with `setChecked`. For the folder or an empty selection, clear and disable both editors. When constructing the forms, initialize the tree and the fields from the same restored ID so they agree before the first user event.
+Call `properties.load(*inspector, objects.count(selected) != 0)` when the workspace opens and after selection changes. The loader populates fields silently and clears and disables them for a folder. Selecting a different object leaves document history untouched.
 
 ## 4. Send property edits back to the model
 
-The second form uses a `propertyGrid` with a `textField` for Name and a `checkBox` for Visible. In its `onChange`, resolve the current object by `selected`. A checkbox edit updates the object's boolean directly. A name edit also changes what the tree displays:
+Build a `ui::PropertySet` from `textProperty`, `flagProperty` or `numberProperty`. Each field has a stable widget ID, caption, typed reader and writer, and an optional validator. Supply `properties.grid()` to the form. In `onChange`, call `properties.edit(view, id)`. A returned message describes a validation or write error and can be displayed beside the grid. An empty message means success. Unknown IDs return `std::nullopt`.
 
-1. Read `view.text(nameField)`. Return if it already equals the model name. Loading a text editor can trigger a change notification.
-2. Copy the small model to `next` and change the name there. Call `workspace.form(hierarchyPanel)->setTreeNodes(tree, treeNodes(next))` after checking the form pointer.
-3. If the update succeeds, swap `next` into the live model. If it fails, restore the previous field text. The keyed update preserves selection and expanded branches, and it does not fire another tree selection event.
+A numeric scale binding in an application with a `double scale` can be declared as follows.
 
-An empty name appears as **(unnamed)** in the tree. The field keeps the empty value so the user can continue typing. For more property types, see the [scene editor's numeric and color fields](../examples/object_properties.hpp).
+```cpp
+xn::ui::PropertySet properties({
+    xn::ui::numberProperty(12, L"Scale",
+        {[&]{ return scale; }, [&](double next){ scale = next; return true; }},
+        {0.5, 4.0, 0.25})
+});
+```
+
+The example binds the name and visibility to the selected object's ID. Its name writer updates the tree with `setTreeText(tree, id, label)` before committing the name. An empty name displays as **(unnamed)** and remains editable. When a search is active, the example rebuilds the filtered rows because a renamed object can enter or leave the results. Rejected input stays visible until corrected or another object is selected.
+
+Both panels expose Undo and Redo for one document-owned `xn::History`. Each successful write records callbacks capturing the edited object's ID and its old and new values. Consecutive name changes are grouped until selection changes or a different command is recorded. History lasts for the current process.
 
 ## 5. Restore and save across launches
 
@@ -67,8 +75,11 @@ const auto savedViewport = inspector::loadViewport(viewFile);
 std::optional<ui::TreeViewport> finalViewport;
 dock::WorkspaceEvents events;
 events.onOpened = [&] {
-    if (auto* view = workspace.form(hierarchyPanel); view && savedViewport)
-        view->setTreeViewport(tree, *savedViewport);
+    if (auto* view = workspace.form(hierarchyPanel)) {
+        if (savedViewport) view->setTreeViewport(tree, *savedViewport);
+        syncInspector(*view);
+    }
+    updateButtons();
 };
 events.onClosing = [&] {
     if (beforeSearch) {

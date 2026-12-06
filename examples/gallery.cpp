@@ -21,11 +21,16 @@ Widget propertyPage(const ObjectProperties& first) {
 
 std::shared_ptr<const Icon> plusIcon() {
     auto icon = std::make_shared<Icon>();
-    icon->width = icon->height = 16;
-    icon->pixels.resize(256);
-    for (int y = 2; y < 14; ++y)
-        for (int x = 2; x < 14; ++x)
-            if ((x >= 7 && x <= 8) || (y >= 7 && y <= 8)) icon->pixels[y * 16 + x] = 0xff368b7c;
+    for (int side : {16,24,32}) {
+        IconRaster& raster = side == 16 ? static_cast<IconRaster&>(*icon) : icon->variants.emplace_back();
+        raster.width = raster.height = side;
+        raster.pixels.resize(side * side);
+        const int halfStroke = (side + 8) / 16;
+        for (int y = side/8; y < side-side/8; ++y)
+            for (int x = side/8; x < side-side/8; ++x)
+                if ((x >= side/2-halfStroke && x < side/2+halfStroke) ||
+                    (y >= side/2-halfStroke && y < side/2+halfStroke)) raster.pixels[y*side+x] = 0xff368b7c;
+    }
     return icon;
 }
 
@@ -81,14 +86,14 @@ Document document(const DocumentEdits& edits, Id id) {
 
 struct Documents {
     std::vector<Id> order = std::vector<Id>(100000);
-    DocumentEdits edits;
+    std::shared_ptr<DocumentEdits> edits = std::make_shared<DocumentEdits>();
     Id lastId = 100000;
     Documents() { std::iota(order.begin(),order.end(),1); }
 
     TableRows rows() const {
         return {order, [snapshot = edits](Id id, int column) -> std::wstring {
             if (column == 0) return std::to_wstring(id);
-            const auto row = document(snapshot,id);
+            const auto row = document(*snapshot,id);
             if (column == 1) return row.name;
             return row.draft ? L"Черновик" : L"Готов";
         }};
@@ -123,20 +128,28 @@ void recordSelection(FormView& view) {
 void changeDocument(FormView& view, Documents& documents, Id action, const Theme& theme, double scale) {
     const Id selected = view.selectedTableRowId(records);
     if (!selected && action != addRecord) return;
+    if (action == editRecord) {
+        const auto old = document(*documents.edits,selected);
+        auto value = editDocument(view,theme,scale,L"Изменить документ",old);
+        if (!value) return;
+        (*documents.edits)[selected] = std::move(*value);
+        if (view.refreshTableRow(records,selected)) recordSelection(view);
+        else (*documents.edits)[selected] = old;
+        return;
+    }
     const int row = view.selectedIndex(records);
     Documents updated = documents;
+    updated.edits = std::make_shared<DocumentEdits>(*documents.edits);
     if (action == deleteRecord) {
         updated.order.erase(updated.order.begin()+row);
-        updated.edits.erase(selected);
+        updated.edits->erase(selected);
     } else {
-        const bool adding = action == addRecord;
-        if (adding && updated.lastId == std::numeric_limits<Id>::max()) return;
-        const Id id = adding ? ++updated.lastId : selected;
-        auto value = editDocument(view,theme,scale,adding ? L"Добавить документ" : L"Изменить документ",
-                                  document(updated.edits,id));
+        if (updated.lastId == std::numeric_limits<Id>::max()) return;
+        const Id id = ++updated.lastId;
+        auto value = editDocument(view,theme,scale,L"Добавить документ",document(*updated.edits,id));
         if (!value) return;
-        updated.edits[id] = std::move(*value);
-        if (adding) updated.order.insert(row < 0 ? updated.order.end() : updated.order.begin()+row+1,id);
+        (*updated.edits)[id] = std::move(*value);
+        updated.order.insert(row < 0 ? updated.order.end() : updated.order.begin()+row+1,id);
     }
     if (!view.setTableRows(records,updated.rows())) return;
     documents = std::move(updated);

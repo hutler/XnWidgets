@@ -1,7 +1,16 @@
 #include "xn/ui.hpp"
+#include "xn/properties.hpp"
+#include <stdexcept>
 
 int main() {
     using namespace xn::ui;
+    PropertyBinding<double> scale{[]{ return 1.; },[](double){ return true; }};
+    auto scaleProperty = numberProperty(1,L"Scale",scale,{0.5,4,0.25});
+    if (PropertySet({scaleProperty}).grid().children.empty()) return 9;
+    try { PropertySet duplicate({scaleProperty,scaleProperty}); return 10; }
+    catch (const std::invalid_argument&) {}
+    try { numberProperty(1,L"Scale",scale,{1,0,1}); return 11; }
+    catch (const std::invalid_argument&) {}
     if (formatColor(colorPicker(1, L"Accent", 0x0312ad).color) != L"#0312AD") return 1;
     if (parseNumber(L" +1,25 ") != 1.25 || parseNumber(L"3.1.4")) return 2;
     if (parseNumber(formatNumber(0.000000125)) != 0.000000125) return 3;
@@ -18,6 +27,10 @@ int main() {
     }});
     if (queries != 1 || records.rows != 2 || records.cell(1,0) != L"7" || queries != 2) return 7;
     auto icon = std::make_shared<Icon>(Icon{1, 1, {0xff224466}});
+    icon->variants = {{4,4,std::vector<Color>(16)}, {2,1,std::vector<Color>(2)}, {9,9,{}}};
+    if (icon->rasterFor(1) != icon.get() || icon->rasterFor(2) != &icon->variants[1] ||
+        icon->rasterFor(3) != &icon->variants[0] || icon->rasterFor(9) != &icon->variants[0] ||
+        icon->rasterFor(0) || Icon{}.rasterFor(1)) return 8;
     auto tree = treeView(5, {{-1, L"Root", icon, icon}, {0, L"Leaf", icon, {}}}, 1);
     if (tree.selectedIndex != 1 || tree.nodes->at(1).parent != 0 || tree.nodes->at(0).expandedIcon != icon ||
         tree.nodes->at(1).id != 0) return 6;

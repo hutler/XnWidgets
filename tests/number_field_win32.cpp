@@ -1,5 +1,6 @@
 #include "win32_demo.hpp"
 #include "xn/ui.hpp"
+#include "xn/properties.hpp"
 #include <exception>
 #include <utility>
 
@@ -7,7 +8,7 @@ namespace {
 using namespace xn::ui;
 using win32test::require;
 constexpr wchar_t title[] = L"XnWidgets numeric field test";
-enum Fields { amount = 1, plain, invoke };
+enum Fields { amount = 1, plain, invoke, scaleField };
 
 void CALLBACK start(HWND, UINT, UINT_PTR timer, DWORD) {
     KillTimer(nullptr, timer);
@@ -17,15 +18,34 @@ void CALLBACK start(HWND, UINT, UINT_PTR timer, DWORD) {
 void checkField() {
     Form form;
     form.title = title;
+    double scale = 1.5;
+    int writes = 0, events = 0;
+    std::wstring error;
+    PropertySet props({numberProperty(scaleField,L"Scale",{[&]{ return scale; },
+        [&](double v){ ++writes; scale = v; return true; },
+        [](double v){ return v == 2 ? L"Reserved" : L""; }},{0.5,4,0.25})});
     form.content = column({numberField(amount, 4, {-1, 1, 0.1}), numberField(plain, 1),
-                           button(invoke, L"Test", ButtonRole::accept)});
+                           props.grid(),button(invoke, L"Test", ButtonRole::accept)});
     int changes = 0;
-    form.onChange = [&](FormView&, Id id) { if (id == amount) ++changes; };
+    form.onChange = [&](FormView& view, Id id) {
+        if (id == amount) ++changes;
+        if (id == scaleField) { ++events; error = *props.edit(view,id); }
+    };
     bool invoked = false;
     std::exception_ptr failure;
     form.onAction = [&](FormView& view, Id) {
         invoked = true;
         try {
+            props.load(view);
+            require(view.number(scaleField) == scale && !events && !writes, "loading a binding sends no edit");
+            view.setText(scaleField,L"-");
+            require(!error.empty() && view.text(scaleField) == L"-" && !writes, "incomplete draft preserved");
+            view.setText(scaleField,L"5");
+            require(!error.empty() && !writes, "range checked before writing");
+            view.setText(scaleField,L"2");
+            require(error == L"Reserved" && !writes, "custom validation message");
+            view.setText(scaleField,L"2,25");
+            require(error.empty() && scale == 2.25 && writes == 1 && events == 4, "valid edit written once");
             view.focus(plain);
             require(!GetWindow(GetFocus(), GW_CHILD), "plain number field remains an ordinary edit");
             view.focus(amount);

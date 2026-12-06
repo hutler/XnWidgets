@@ -24,9 +24,14 @@ struct BoxLayout {
     int maxWidth = 0, maxHeight = 0; // Zero means unlimited. Dimensions include padding.
     Align horizontal = Align::stretch, vertical = Align::stretch;
 };
-struct Icon {
+struct IconRaster {
     int width = 0, height = 0;
     std::vector<std::uint32_t> pixels; // Row-major, straight-alpha 0xAARRGGBB.
+};
+struct Icon : IconRaster {
+    std::vector<IconRaster> variants;
+    // Choose the smallest valid raster at least as large as the target, or the largest available.
+    const IconRaster* rasterFor(int targetPixels) const;
 };
 struct Shortcut {
     wchar_t key = 0; // Latin A-Z or 0-9.
@@ -167,6 +172,8 @@ public:
     // survive. Removing the selection selects its nearest surviving ancestor, or clears it.
     // An empty snapshot is valid. Invalid keys or parent indices leave the old tree intact.
     virtual bool setTreeNodes(Id, std::vector<TreeNode>) { return false; }
+    // Update one keyed node, including a child of a collapsed branch. Selection is silent.
+    virtual bool setTreeText(Id, Id, std::wstring) { return false; }
     virtual Id selectedTreeId(Id) const { return 0; } // Zero means no keyed selection.
     virtual bool setSelectedTreeId(Id, Id) { return false; } // Zero clears. Unknown IDs are rejected.
     // Keyed trees only. Restore silently, keeping the selection independent of the top row.
@@ -176,10 +183,14 @@ public:
     // Replace rows of a keyed table silently. A removed selection or top row prefers its
     // next surviving neighbour in the old order, then its predecessor. Columns stay in place.
     virtual bool setTableRows(Id, TableRows) { return false; }
+    // The existing cell provider now has new values for this key. Row order is unchanged.
+    virtual bool refreshTableRow(Id, Id) { return false; }
     virtual Id selectedTableRowId(Id) const { return 0; }
     virtual bool setSelectedTableRowId(Id, Id) { return false; } // Zero clears.
     std::optional<double> number(Id id) const { return parseNumber(text(id)); }
     virtual void setText(Id id, const std::wstring& value) = 0;
+    // Load text into a mounted control without sending onChange. False when unsupported.
+    virtual bool setTextSilently(Id, const std::wstring&) { return false; }
     virtual void setEnabled(Id id, bool enabled) = 0;
     virtual void focus(Id id) = 0;
     // Preferred share in [0, 1], before layout clamps it to the children's minimum sizes.

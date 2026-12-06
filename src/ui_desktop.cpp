@@ -34,6 +34,11 @@ public:
     void setText(Id id, const std::wstring& value) override {
         if (auto* w = find(id)) { w->text = value; refresh(); }
     }
+    bool setTextSilently(Id id, const std::wstring& value) override {
+        if (!find(id)) return false;
+        setText(id,value);
+        return true;
+    }
     void setEnabled(Id id, bool value) override {
         if (auto* w = find(id)) { w->enabled = value; refresh(); }
     }

@@ -1,0 +1,35 @@
+#pragma once
+
+#include "xn/ui.hpp"
+#include <variant>
+
+namespace xn::ui {
+
+// Reads target the current object. A failed write must leave the document unchanged.
+// Validation returns an empty string on success or an application-supplied diagnostic.
+template<class T> struct PropertyBinding {
+    std::function<T()> read;
+    std::function<bool(const T&)> write;
+    std::function<std::wstring(const T&)> validate;
+};
+
+struct BoundProperty {
+    PropertyRow row;
+    std::variant<PropertyBinding<std::wstring>,PropertyBinding<bool>,PropertyBinding<double>> binding;
+};
+BoundProperty textProperty(Id id, std::wstring label, PropertyBinding<std::wstring> binding, int maxLength = 256);
+BoundProperty flagProperty(Id id, std::wstring label, PropertyBinding<bool> binding, std::wstring caption = {});
+BoundProperty numberProperty(Id id, std::wstring label, PropertyBinding<double> binding, NumberRange range);
+
+class PropertySet {
+public:
+    explicit PropertySet(std::vector<BoundProperty> fields);
+    Widget grid(int labelWidth = 120, int gap = 6) const;
+    // Load on opening and selection changes. With no object, clear and disable all editors.
+    void load(FormView& view, bool hasObject = true) const;
+    // Empty string means success. Unknown IDs return nullopt. On rejection the draft stays visible.
+    std::optional<std::wstring> edit(FormView& view, Id field) const;
+private:
+    std::vector<BoundProperty> fields_;
+};
+}

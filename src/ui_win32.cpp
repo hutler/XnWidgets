@@ -54,6 +54,7 @@ public:
 private:
     Form form_;
     bool embedded_;
+    Id silentText_ = 0;
     HWND window_ = nullptr;
     HFONT font_ = nullptr;
     UINT dpi_ = 96;
@@ -146,7 +147,17 @@ private:
         auto* view = collection(id,Type::table);
         return view && view->selectTableRowId(row);
     }
-    void setText(Id id, const std::wstring& value) override;
+    bool updateText(Id id, const std::wstring& value, bool silent);
+    void setText(Id id, const std::wstring& value) override { updateText(id,value,false); }
+    bool setTextSilently(Id id, const std::wstring& value) override { return updateText(id,value,true); }
+    bool setTreeText(Id id, Id node, std::wstring value) override {
+        auto* view = collection(id,Type::tree);
+        return view && view->setTreeText(node,std::move(value));
+    }
+    bool refreshTableRow(Id id, Id row) override {
+        auto* view = collection(id,Type::table);
+        return view && view->refreshTableRow(row);
+    }
     void setEnabled(Id id, bool enabled) override;
     void focus(Id id) override;
     void setTitle(const std::wstring& title) override { SetWindowTextW(window_, title.c_str()); }
@@ -302,22 +313,29 @@ void Dialog::setSelectedIndex(Id id, int index) {
     }
 }
 
-void Dialog::setText(Id id, const std::wstring& value) {
+bool Dialog::updateText(Id id, const std::wstring& value, bool silent) {
     for (const Control& c : controls_) {
         if (id <= 0 || c.widget->id != id) continue;
-        if (text(id) == value) return;
+        if (text(id) == value) return true;
         const auto type = c.widget->type;
         if (type == Type::colorPicker) {
             c.widget->text = value;
             c.refreshColorCaption();
-        } else SetWindowTextW(c.window, value.c_str());
+        } else {
+            const Id previous = silentText_;
+            if (silent) silentText_ = id;
+            const BOOL updated = SetWindowTextW(c.window, value.c_str());
+            silentText_ = previous;
+            if (!updated) return false;
+        }
         if (type == Type::label || win32::isCheckable(type) || type == Type::button ||
             type == Type::groupBox || type == Type::colorPicker) {
             measureContent();
             layout();
         }
-        return;
+        return true;
     }
+    return false;
 }
 
 void Dialog::focus(Id id) {
@@ -1238,6 +1256,7 @@ INT_PTR CALLBACK Dialog::procedure(HWND window, UINT msg, WPARAM wp, LPARAM lp) 
             if (c.window != child || !IsWindowEnabled(child)) continue;
             const auto code = HIWORD(wp);
             if (c.stepButtons[1] && code == EN_CHANGE) c.updateStepButtons();
+            if (code == EN_CHANGE && self->silentText_ && self->silentText_ == c.widget->id) return TRUE;
             if (c.widget->type == Type::comboBox) {
                 if (c.comboNotification(code) && self->form_.onChange) self->form_.onChange(*self, c.widget->id);
             } else if (c.widget->type == Type::section && code == BN_CLICKED) {

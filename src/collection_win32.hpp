@@ -13,11 +13,13 @@ public:
     ~Collection();
     bool initialize(HWND window, Widget& widget);
     bool setTreeNodes(std::vector<TreeNode> nodes);
+    bool setTreeText(Id id, std::wstring text);
     Id selectedTreeId() const;
     bool selectTreeId(Id id);
     std::optional<TreeViewport> treeViewport() const;
     bool setTreeViewport(const TreeViewport& viewport);
     bool setTableRows(TableRows rows);
+    bool refreshTableRow(Id id);
     Id selectedTableRowId() const;
     bool selectTableRowId(Id id);
     int selected() const;
@@ -33,14 +35,14 @@ private:
     bool selecting_ = false;
     std::unordered_map<Id, int> tableIndex_;
     struct TreeItems {
-        std::shared_ptr<const std::vector<TreeNode>> nodes;
+        std::shared_ptr<std::vector<TreeNode>> nodes;
         std::unordered_map<Id, int> byId;
         std::vector<int> roots;
         std::vector<std::vector<int>> children;
         std::vector<HTREEITEM> handles;
         std::vector<const Icon*> icons;
         std::unordered_map<const Icon*, int> iconIndices;
-        bool prepare(std::shared_ptr<const std::vector<TreeNode>> source, bool requireIds);
+        bool prepare(std::shared_ptr<std::vector<TreeNode>> source, bool requireIds);
         bool insert(HWND window, HTREEITEM parent, const std::vector<int>& indices);
         bool materializeExpanded(HWND window, std::vector<bool> branches);
         int index(Id id) const;

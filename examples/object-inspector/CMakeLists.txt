@@ -11,5 +11,5 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
 endif()
 
 add_executable(XnObjectInspector WIN32 main.cpp)
-target_link_libraries(XnObjectInspector PRIVATE xn_workspace)
+target_link_libraries(XnObjectInspector PRIVATE xn_workspace xn_properties xn_history)
 set_target_properties(XnObjectInspector PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")

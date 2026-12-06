@@ -19,6 +19,12 @@ auto objectId = view.selectedTreeId(1);    // 42
 
 For virtual tables with editable rows, see the [keyed table walkthrough](build-a-tool.md).
 
+Use `view.setTreeText(tree, objectId, label)` to rename one keyed node. It keeps existing native items, including the selected item, and updates children that have yet to be expanded. Use `setTreeNodes` when filtering, inserting or reordering rows.
+
+After changing a record read by an existing virtual table's cell callback, call `view.refreshTableRow(table, recordId)` on the UI thread. The table requests that row's current values on repaint. Keep the provider's data alive for the lifetime of the table. Both keyed operations return false for an unknown ID.
+
+Tree and toolbar icons accept optional raster variants. Keep the ordinary raster in `Icon::pixels` and add larger sizes to `Icon::variants`. Each raster has its own width, height and straight-alpha pixels. At the window's current DPI and form scale, the renderer uses the smallest raster that covers the requested size, falling back to the largest valid raster.
+
 ## Restore a keyed tree across sessions
 
 `FormView::treeViewport(tree)` returns a `TreeViewport` with expanded branch IDs, the first visible row ID and a horizontal offset in 96-DPI logical pixels. It includes expanded descendants of collapsed branches. An unsupported or unkeyed control returns an empty optional.
