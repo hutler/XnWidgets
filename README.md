@@ -2,7 +2,7 @@
 
 A compact C++17 desktop UI library with a declarative widget tree, native windows and optional docking. The public widget and theme descriptions live in `include/xn`. The library uses Win32, X11 and AppKit directly.
 
-## Platform support in 0.4.2
+## Platform support in 0.5.0
 
 | Platform | Available |
 | --- | --- |
@@ -26,7 +26,9 @@ Download the archive for your platform from [Releases](https://github.com/hutler
 
 To detach **Инспектор** from a combined window, drag its tab into the center of its own pane and release. This also works when the window is maximized. You can also drop the tab outside the workspace or double-click it to detach.
 
-To dock **Инспектор** on the right, drag its tab to mid-height in the rightmost quarter of **Сцена**. Release when the outline frames the right half. The floating window becomes translucent, so you can target the scene beneath it. The other edges work the same way. Drop on another pane's tab strip or in its center to join its tabs. Press **Esc** to cancel.
+To dock **Инспектор** on the right, drag its tab over **Сцена**. A cross appears in the receiving pane. Point at the right arrow and release when the outline frames the intended area. The other arrows split left, above or below. The center adds a tab. Tab drags also accept the pane edges and tab strip as drop targets.
+
+You can also drag a floating single-panel window by its title bar. Release on a target in the cross to dock, or away from the cross to place the window normally. The floating window becomes translucent during the drag. Press **Esc** to cancel.
 
 ## Build from source
 

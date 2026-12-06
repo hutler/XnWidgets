@@ -1,4 +1,5 @@
 #include "dock.hpp"
+#include "dock_overlay_win32.hpp"
 #include "divider_win32.hpp"
 #include "embedded_win32.hpp"
 #include "object_properties.hpp"
@@ -34,7 +35,9 @@ struct Host {
     HWND hwnd = nullptr;
     UINT dpi = 96;
     bool keepWhenEmpty = false;
-    HWND previewFrame = nullptr;
+    DockOverlay overlay;
+    std::optional<POINT> captionGrab;
+    RECT moveStart{};
     ui::win32::Appearance appearance{};
     ui::Theme theme;
     Node root;
@@ -54,6 +57,9 @@ struct Drag {
     Zone zone = Zone::tabs;
     bool canDetach = false;
     LONG_PTR dragStyles = 0;
+    Rect guideBounds{};
+    UINT guideDpi = 0;
+    bool caption = false;
 };
 
 std::list<Host> hosts; // Nodes stay at stable addresses while windows are open.
@@ -69,10 +75,14 @@ Rect client(const Host& h) {
     return {0, 0, logical(r.right, h.dpi), logical(r.bottom, h.dpi)};
 }
 
-std::vector<Area> areas(Host& h, const Node* vacated = nullptr, std::vector<DockDivider>* dividers = nullptr) {
+Rect dockBounds(const Host& h) {
     Rect r = client(h);
     r.h = std::max(0, r.h - footerHeight);
-    return layout(h.root, r, vacated, dividers);
+    return r;
+}
+
+std::vector<Area> areas(Host& h, const Node* vacated = nullptr, std::vector<DockDivider>* dividers = nullptr) {
+    return layout(h.root, dockBounds(h), vacated, dividers);
 }
 
 Point local(const Host& h, POINT screen) {
@@ -174,8 +184,10 @@ void paint(Host& h, HDC dc) {
     fill(dc, footer, palette.raised);
     footer.x += 10;
     footer.w -= 20;
-    label(dc, footer, drag.from == &h && drag.canDetach ? L"Отпустите, чтобы открыть вкладку в отдельном окне" :
-          L"Вкладку в центр своей панели — отделить  ·  Esc — отмена", palette.muted);
+    const wchar_t* hint = L"Потяните вкладку к стрелке, чтобы пристыковать  ·  Esc — отмена";
+    if (drag.over == &h && drag.target) hint = dockAction(drag.zone);
+    else if (drag.from == &h && drag.canDetach) hint = L"Отпустите, чтобы открыть вкладку в отдельном окне";
+    label(dc, footer, hint, palette.muted);
     SelectObject(dc, oldFont);
     DeleteObject(font);
 }
@@ -274,32 +286,19 @@ void redrawFooter(Host& h) {
 void cancelDrag() {
     if (!drag.from) return;
     auto hwnd = drag.from->hwnd;
-    if (drag.over && drag.over->previewFrame) ShowWindow(drag.over->previewFrame, SW_HIDE);
+    if (drag.over) {
+        drag.over->overlay.hide();
+        redrawFooter(*drag.over);
+    }
     if (drag.canDetach) redrawFooter(*drag.from);
     const LONG_PTR dragStyles = drag.dragStyles;
+    const bool capturedTab = !drag.caption;
     drag = {};
-    if (GetCapture() == hwnd) ReleaseCapture();
+    if (capturedTab && GetCapture() == hwnd) ReleaseCapture();
     if (dragStyles) {
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & ~dragStyles);
         RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
     }
-}
-
-// A hollow child paints above the embedded controls without intercepting the drag.
-void showPreview(Host& h, Rect rect) {
-    if (!h.previewFrame)
-        h.previewFrame = CreateWindowExW(WS_EX_TRANSPARENT, L"STATIC", L"", WS_CHILD | WS_DISABLED | SS_OWNERDRAW,
-            0, 0, 0, 0, h.hwnd, nullptr, GetModuleHandleW(nullptr), nullptr);
-    if (!h.previewFrame) return;
-    int x = physical(rect.x, h.dpi), y = physical(rect.y, h.dpi);
-    int w = physical(rect.x + rect.w, h.dpi) - x, height = physical(rect.y + rect.h, h.dpi) - y;
-    int stroke = physical(3, h.dpi);
-    HRGN border = CreateRectRgn(0, 0, w, height);
-    HRGN inside = CreateRectRgn(stroke, stroke, std::max(stroke, w - stroke), std::max(stroke, height - stroke));
-    if (inside) { CombineRgn(border, border, inside, RGN_DIFF); DeleteObject(inside); }
-    if (!SetWindowRgn(h.previewFrame, border, FALSE)) DeleteObject(border);
-    SetWindowPos(h.previewFrame, HWND_TOP, x, y, w, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    RedrawWindow(h.previewFrame, nullptr, nullptr, RDW_INVALIDATE);
 }
 
 void trackDrag(POINT screen) {
@@ -324,6 +323,7 @@ void trackDrag(POINT screen) {
     Node* target = nullptr;
     Zone zone = Zone::tabs;
     Rect targetBounds{};
+    DockGuides guides{};
     HWND hit = WindowFromPoint(screen);
     HWND root = GetAncestor(hit, GA_ROOT);
     bool canDetach = MonitorFromPoint(screen, MONITOR_DEFAULTTONULL) != nullptr;
@@ -337,42 +337,63 @@ void trackDrag(POINT screen) {
         p.x = std::clamp(p.x, 0, width - 1);
         for (const Area& a : areas(h)) {
             if (!a.bounds.contains(p)) continue;
-            if (!a.group->tabs.empty() && p.y >= a.bounds.y + tabHeight) {
-                Rect body = a.bounds;
-                body.y += tabHeight;
-                body.h -= tabHeight;
-                zone = dropZone(body, p);
+            const bool own = a.group == drag.source;
+            const bool sides = !a.group->tabs.empty() && (!own || a.group->tabs.size() > 1);
+            Rect body = a.bounds;
+            body.y += tabHeight;
+            body.h = std::max(0, body.h - tabHeight);
+            guides = dockGuides(body, !own, sides);
+            if (sides && body.contains(p)) zone = dropZone(body, p);
+            bool onGuide = false;
+            for (const DockGuide& guide : guides) {
+                if (guide.bounds.contains(p)) { zone = guide.zone; onGuide = true; break; }
             }
-            if (a.group == drag.source && (zone == Zone::tabs || a.group->tabs.size() == 1)) {
+            if (!own || sides) {
+                over = &h;
+                targetBounds = a.bounds;
+            }
+            if (own && (zone == Zone::tabs || !sides)) {
                 canDetach = p.y >= a.bounds.y + tabHeight &&
                     (h.keepWhenEmpty || h.root.first || a.group->tabs.size() > 1);
                 break;
             }
-            over = &h;
-            target = a.group;
-            targetBounds = a.bounds;
+            // Moving by the title bar docks only on an explicit target. The
+            // rest of the pane remains available for ordinary window placement.
+            if (!drag.caption || onGuide) target = a.group;
             break;
         }
         break;
     }
-    if (over != drag.over || target != drag.target || zone != drag.zone) {
-        if (drag.over && drag.over->previewFrame) ShowWindow(drag.over->previewFrame, SW_HIDE);
+    const Rect old = drag.guideBounds;
+    if (over != drag.over || target != drag.target || zone != drag.zone || (over && over->dpi != drag.guideDpi) ||
+        old.x != targetBounds.x || old.y != targetBounds.y || old.w != targetBounds.w || old.h != targetBounds.h) {
+        if (drag.over && drag.over != over) {
+            drag.over->overlay.hide();
+            redrawFooter(*drag.over);
+        }
         drag.over = over;
         drag.target = target;
         drag.zone = zone;
-        if (over) showPreview(*over, preview(targetBounds, zone));
+        drag.guideBounds = targetBounds;
+        drag.guideDpi = over ? over->dpi : 0;
+        if (over) {
+            Rect outline{};
+            if (target) outline = previewDrop(over->root, dockBounds(*over), *drag.source, drag.panel, *target, zone);
+            over->overlay.show(over->hwnd, over->dpi, guides, target ? std::optional<Zone>{zone} : std::nullopt, outline);
+            redrawFooter(*over);
+        }
     }
     if (!over && drag.dragStyles) {
         RECT floating{};
         GetWindowRect(drag.from->hwnd, &floating);
         if (PtInRect(&floating, screen)) canDetach = false;
     }
-    canDetach = !over && canDetach;
+    canDetach = !drag.caption && !target && canDetach;
     if (drag.canDetach != canDetach) {
         drag.canDetach = canDetach;
         redrawFooter(*drag.from);
     }
-    SetCursor(LoadCursorW(nullptr, over || drag.canDetach ? IDC_SIZEALL : IDC_NO));
+    if (!drag.caption) SetCursor(LoadCursorW(nullptr, target || drag.canDetach ? IDC_SIZEALL : IDC_NO));
 }
 
 void detach(Host& h, Node& group, PanelId panel, POINT screen);
@@ -389,7 +410,7 @@ void finishTransfer(Host& source, Host& destination) {
 
 void finishDrag(POINT screen) {
     if (!drag.from) return;
-    trackDrag(screen);
+    if (!drag.caption) trackDrag(screen);
     const Drag done = drag;
     cancelDrag();
     if (done.target && movePanel(done.from->root, *done.source, done.panel, *done.target, done.zone)) {
@@ -515,10 +536,8 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_DRAWITEM: {
         const auto& item = *reinterpret_cast<DRAWITEMSTRUCT*>(lp);
-        if (item.hwndItem != h->previewFrame) break;
-        SetDCBrushColor(item.hDC, ui::win32::native(h->appearance.colors.accent));
-        FillRect(item.hDC, &item.rcItem, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
-        return TRUE;
+        if (h->overlay.draw(item, h->appearance.colors)) return TRUE;
+        break;
     }
     case WM_ERASEBKGND:
         return 1;
@@ -563,6 +582,45 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         info->ptMinTrackSize = {physical(240, h->dpi), physical(160, h->dpi)};
         return 0;
     }
+    case WM_NCLBUTTONDOWN:
+        h->captionGrab.reset();
+        if (wp == HTCAPTION && !h->keepWhenEmpty && !h->root.first && h->root.tabs.size() == 1)
+            h->captionGrab = POINT{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+        break;
+    case WM_SYSCOMMAND:
+        if ((wp & 0xfff0) == SC_MOVE && (wp & 0xf) != HTCAPTION) h->captionGrab.reset();
+        break;
+    case WM_ENTERSIZEMOVE:
+        GetWindowRect(hwnd, &h->moveStart);
+        break;
+    case WM_MOVING:
+        if (h->captionGrab) {
+            if (!drag.from) {
+                drag = {h, &h->root, h->root.active, *h->captionGrab};
+                drag.caption = true;
+            }
+            if (drag.from != h || !drag.caption) break;
+            const RECT& proposed = *reinterpret_cast<RECT*>(lp);
+            POINT cursor{proposed.left + h->captionGrab->x - h->moveStart.left,
+                         proposed.top + h->captionGrab->y - h->moveStart.top};
+            POINT actual{};
+            if (GetCursorPos(&actual) && PtInRect(&proposed, actual)) cursor = actual;
+            trackDrag(cursor);
+        }
+        break;
+    case WM_EXITSIZEMOVE: {
+        h->captionGrab.reset();
+        if (drag.from != h || !drag.caption) break;
+        RECT placed{};
+        GetWindowRect(hwnd, &placed);
+        // A cancelled native move restores its starting placement. Windows owns
+        // the capture and continues to handle snap, resizing and keyboard moves.
+        if (drag.target && !EqualRect(&h->moveStart, &placed) && !(GetAsyncKeyState(VK_ESCAPE) & 0x8000) &&
+            !(GetAsyncKeyState(VK_LBUTTON) & 0x8000))
+            finishDrag({});
+        else cancelDrag();
+        return 0;
+    }
     case WM_LBUTTONDOWN:
     case WM_LBUTTONDBLCLK:
         cancelDrag();
@@ -570,22 +628,26 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         press(*h, screenPoint(hwnd, lp), msg == WM_LBUTTONDBLCLK);
         return 0;
     case WM_MOUSEMOVE:
-        if (drag.from == h) trackDrag(screenPoint(hwnd, lp));
+        if (drag.from == h && !drag.caption) trackDrag(screenPoint(hwnd, lp));
         return 0;
     case WM_LBUTTONUP:
-        if (drag.from == h) finishDrag(screenPoint(hwnd, lp));
+        if (drag.from == h && !drag.caption) finishDrag(screenPoint(hwnd, lp));
         return 0;
     case WM_KEYDOWN:
         if (wp == VK_ESCAPE) cancelDrag();
         break;
     case WM_ACTIVATEAPP:
-        if (!wp) cancelDrag();
+        if (!wp) {
+            h->captionGrab.reset();
+            cancelDrag();
+        }
         break;
     case WM_CANCELMODE:
+        if (drag.from == h && drag.caption) h->captionGrab.reset();
         cancelDrag();
         break;
     case WM_CAPTURECHANGED:
-        if (drag.from == h) cancelDrag();
+        if (drag.from == h && !drag.caption) cancelDrag();
         break;
     case WM_CLOSE:
         closeHost(*h);

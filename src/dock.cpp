@@ -77,6 +77,21 @@ Rect preview(Rect r, Zone zone) {
     return zone == Zone::left || zone == Zone::top ? a : b;
 }
 
+DockGuides dockGuides(Rect body, bool allowTabs, bool allowSides) {
+    constexpr int gap = 4;
+    const int extent = std::min(body.w, body.h);
+    const int side = std::min(36, (extent - 2 * gap) / 3);
+    const bool cross = allowSides && side >= 16;
+    const int size = cross ? side : std::clamp(extent, 0, 36);
+    const int x = body.x + (body.w - size) / 2, y = body.y + (body.h - size) / 2;
+    auto tile = [&](int dx, int dy, bool visible) -> Rect {
+        return visible ? Rect{x + dx * (size + gap), y + dy * (size + gap), size, size} : Rect{};
+    };
+    return {{{Zone::tabs, tile(0, 0, allowTabs && size >= 16)},
+             {Zone::left, tile(-1, 0, cross)}, {Zone::right, tile(1, 0, cross)},
+             {Zone::top, tile(0, -1, cross)}, {Zone::bottom, tile(0, 1, cross)}}};
+}
+
 static void collapseEmpty(Node& node) {
     if (!node.first) return;
     collapseEmpty(*node.first);
@@ -118,6 +133,36 @@ bool movePanel(Node& sourceRoot, Node& source, PanelId panel, Node& target, Zone
     }
     collapseEmpty(sourceRoot);
     return true;
+}
+
+Rect previewDrop(const Node& destinationRoot, Rect bounds, const Node& source, PanelId panel,
+                 const Node& target, Zone zone) {
+    // Run the same transfer on a copy: removing a source leaf can expand the
+    // target, and adding a split can change the minimum size of its ancestors.
+    Node copy, external;
+    external.tabs = {panel};
+    Node* from = &external;
+    Node* to = nullptr;
+    auto clone = [&](auto& recurse, const Node& original, Node& node) -> void {
+        node.tabs = original.tabs;
+        node.active = original.active;
+        node.ratio = original.ratio;
+        node.axis = original.axis;
+        if (&original == &source) from = &node;
+        if (&original == &target) to = &node;
+        if (original.first) {
+            node.first = std::make_unique<Node>();
+            node.second = std::make_unique<Node>();
+            recurse(recurse, *original.first, *node.first);
+            recurse(recurse, *original.second, *node.second);
+        }
+    };
+    clone(clone, destinationRoot, copy);
+    if (to && movePanel(from == &external ? external : copy, *from, panel, *to, zone)) {
+        for (const Area& a : layout(copy, bounds))
+            if (a.group->active == panel) return a.bounds;
+    }
+    return {};
 }
 
 } // namespace xn

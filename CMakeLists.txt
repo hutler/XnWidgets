@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(XnWidgets VERSION 0.4.2 LANGUAGES CXX)
+project(XnWidgets VERSION 0.5.0 LANGUAGES CXX)
 
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
@@ -29,6 +29,9 @@ if(BUILD_TESTING)
     target_include_directories(xn_splitter_test PRIVATE src)
     target_compile_features(xn_splitter_test PRIVATE cxx_std_17)
     add_test(NAME splitter_geometry COMMAND xn_splitter_test)
+    add_executable(xn_dock_guides_test tests/dock_guides.cpp)
+    target_link_libraries(xn_dock_guides_test PRIVATE xn_dock)
+    add_test(NAME dock_guide_geometry COMMAND xn_dock_guides_test)
 endif()
 
 if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -84,7 +87,7 @@ if(WIN32)
     target_compile_definitions(XnSplitter PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_link_libraries(XnSplitter PRIVATE xn_ui)
 
-    add_executable(XnWidgets WIN32 src/win32.cpp)
+    add_executable(XnWidgets WIN32 src/win32.cpp src/dock_overlay_win32.cpp)
     target_compile_definitions(XnWidgets PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN
         _WIN32_WINNT=0x0A00)
     target_link_libraries(XnWidgets PRIVATE xn_dock xn_demo_preferences user32 gdi32)
@@ -99,8 +102,11 @@ if(WIN32)
         add_test(NAME dock_mixed_dpi_windows COMMAND xn_monitor_test $<TARGET_FILE:XnWidgets> --mixed)
         add_test(NAME dock_undock_windows COMMAND xn_monitor_test $<TARGET_FILE:XnWidgets> --undock)
         add_test(NAME dock_right_windows COMMAND xn_monitor_test $<TARGET_FILE:XnWidgets> --right)
+        add_test(NAME dock_guides_windows COMMAND xn_monitor_test $<TARGET_FILE:XnWidgets> --guides)
+        add_test(NAME dock_caption_windows COMMAND xn_monitor_test $<TARGET_FILE:XnWidgets> --caption)
         add_test(NAME dock_live_paint_windows COMMAND xn_monitor_test $<TARGET_FILE:XnWidgets> --paint)
-        set_tests_properties(dock_roundtrip_windows dock_mixed_dpi_windows dock_undock_windows dock_right_windows dock_live_paint_windows
+        set_tests_properties(dock_roundtrip_windows dock_mixed_dpi_windows dock_undock_windows dock_right_windows
+                             dock_guides_windows dock_caption_windows dock_live_paint_windows
                              PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30)
         add_executable(xn_property_grid_test tests/property_grid_win32.cpp)
         target_compile_features(xn_property_grid_test PRIVATE cxx_std_17)

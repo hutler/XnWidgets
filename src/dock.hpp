@@ -2,6 +2,7 @@
 
 #include "xn/split.hpp"
 #include "split_layout.hpp"
+#include <array>
 #include <memory>
 #include <vector>
 
@@ -19,6 +20,8 @@ struct Rect {
 };
 
 enum class Zone { tabs, left, right, top, bottom };
+struct DockGuide { Zone zone; Rect bounds; };
+using DockGuides = std::array<DockGuide, 5>;
 using Axis = ui::Axis;
 
 // A leaf owns tab IDs. A branch divides its rectangle between two children.
@@ -45,7 +48,10 @@ struct DockDivider {
 std::vector<Area> layout(Node& root, Rect bounds, const Node* vacated = nullptr,
                          std::vector<DockDivider>* dividers = nullptr);
 Zone dropZone(Rect bounds, Point cursor);
+DockGuides dockGuides(Rect body, bool allowTabs, bool allowSides);
 Rect preview(Rect bounds, Zone zone);
+Rect previewDrop(const Node& destinationRoot, Rect bounds, const Node& source, PanelId panel,
+                 const Node& target, Zone zone);
 bool movePanel(Node& sourceRoot, Node& source, PanelId panel, Node& target, Zone zone);
 
 } // namespace xn

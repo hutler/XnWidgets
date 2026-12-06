@@ -167,7 +167,7 @@ void checkRightDock(const wchar_t* exe, std::wstring& desktop, RightDrop drop) {
         require(GetAncestor(WindowFromPoint(end), GA_ROOT) == tool, "floating inspector covers right edge");
         pointer(tool, WM_LBUTTONDOWN, start);
         pointer(tool, WM_MOUSEMOVE, end);
-        require(!IsWindowVisible(FindWindowExW(main, nullptr, L"STATIC", nullptr)),
+        require(!IsWindowVisible(FindWindowExW(main, nullptr, L"STATIC", L"Предпросмотр стыковки")),
                 "another application between the two hosts blocks docking");
         pointer(tool, WM_LBUTTONUP, end);
         require(GetParent(form) == tool, "blocked drop keeps the existing floating window");
@@ -184,7 +184,7 @@ void checkRightDock(const wchar_t* exe, std::wstring& desktop, RightDrop drop) {
     GUITHREADINFO input{sizeof(input)};
     require(GetGUIThreadInfo(GetWindowThreadProcessId(tool, nullptr), &input) && input.hwndCapture == tool,
             "floating tab retains capture above the destination");
-    HWND frame = FindWindowExW(main, nullptr, L"STATIC", nullptr);
+    HWND frame = FindWindowExW(main, nullptr, L"STATIC", L"Предпросмотр стыковки");
     require(frame && IsWindowVisible(frame), "right drop preview is visible");
     const RECT outline = bounds(frame);
     const POINT half = toScreen(main, r.right / 2, 0), right = toScreen(main, r.right, 0);
@@ -195,6 +195,110 @@ void checkRightDock(const wchar_t* exe, std::wstring& desktop, RightDrop drop) {
     require(!IsWindow(tool) && GetParent(form) == main && divider && IsWindowVisible(form) &&
             std::abs(bounds(form).left - bounds(divider).right) <= 1 &&
             std::abs(bounds(form).right - right.x) <= 1, "live inspector docks to the right of the divider");
+}
+
+void checkGuides(const wchar_t* exe, std::wstring& desktop, int choice) {
+    DemoProcess demo;
+    demo.start(exe, desktop);
+    HWND main = demo.window(hostClass, L"Сцена — XnWidgets");
+    HWND tool = demo.window(hostClass, L"Инспектор — XnWidgets");
+    HWND form = FindWindowExW(tool, nullptr, L"#32770", L"Свойства объекта");
+    // Drop a Scene tab onto the live Inspector; the targets must be visible above its native controls.
+    RECT r{};
+    GetClientRect(tool, &r);
+    const POINT middle = toScreen(tool, r.right / 2, r.bottom / 2);
+    const POINT start = toScreen(main, 20, 12);
+    const wchar_t* names[]{L"Добавить во вкладки", L"Пристыковать слева", L"Пристыковать справа",
+                           L"Пристыковать сверху", L"Пристыковать снизу"};
+    pointer(main, WM_LBUTTONDOWN, start);
+    pointer(main, WM_MOUSEMOVE, middle);
+    HWND tiles[5]{};
+    for (int i = 0; i < 5; ++i) {
+        tiles[i] = FindWindowExW(tool, nullptr, L"STATIC", names[i]);
+        require(tiles[i] && IsWindowVisible(tiles[i]), "all five dock targets visible above Inspector");
+    }
+    const auto center = [](HWND tile) {
+        const auto rect = bounds(tile);
+        return POINT{(rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2};
+    };
+    const POINT c = center(tiles[0]);
+    require(center(tiles[1]).x < c.x && center(tiles[2]).x > c.x &&
+            center(tiles[3]).y < c.y && center(tiles[4]).y > c.y, "target directions match their positions");
+    const POINT end = center(tiles[choice]);
+    const auto before = clientPixels(tiles[choice]);
+    pointer(main, WM_MOUSEMOVE, end);
+    if (choice) require(before != clientPixels(tiles[choice]), "hover highlights the chosen direction");
+    HWND frame = FindWindowExW(tool, nullptr, L"STATIC", L"Предпросмотр стыковки");
+    require(IsWindowVisible(frame), "drop displays its outline");
+    const RECT outline = bounds(frame);
+    const POINT origin = toScreen(tool, 0, 0), right = toScreen(tool, r.right, 0);
+    if (choice == 1) require(outline.left == origin.x && outline.right < c.x, "left preview");
+    if (choice == 2) require(outline.left > c.x && std::abs(outline.right - right.x) <= 1, "right preview");
+    if (choice == 3) require(outline.top == origin.y && outline.bottom < c.y, "top preview");
+    if (choice == 4) require(outline.top > origin.y + r.bottom / 3 && outline.bottom > c.y, "bottom preview");
+    if (!choice) {
+        pointer(main, WM_MOUSEMOVE, start);
+        for (auto tile : tiles) require(!IsWindowVisible(tile), "leaving the receiver hides its targets");
+        pointer(main, WM_MOUSEMOVE, end);
+        SendMessageW(main, WM_KEYDOWN, VK_ESCAPE, 1);
+        require(GetParent(form) == tool && !IsWindowVisible(frame), "Escape clears the preview");
+        for (auto tile : tiles) require(!IsWindowVisible(tile), "Escape hides all targets");
+        pointer(main, WM_LBUTTONDOWN, start);
+        pointer(main, WM_MOUSEMOVE, end);
+    }
+    pointer(main, WM_LBUTTONUP, end);
+    for (auto tile : tiles) require(!IsWindowVisible(tile), "targets disappear after drop");
+    HWND bar = FindWindowExW(tool, nullptr, L"XnWidgets.Splitter", nullptr);
+    if (!choice) {
+        require(!bar && !IsWindowVisible(form) && IsWindow(main), "center joins the receiver's tab group");
+        return;
+    }
+    require(IsWindowVisible(bar) && IsWindowVisible(form), "side drop keeps both panes visible");
+    const RECT divider = bounds(bar);
+    if (choice == 1) require(std::abs(outline.right - divider.left) <= 1, "left result matches preview");
+    if (choice == 2) require(std::abs(outline.left - divider.right) <= 1, "right result matches preview");
+    if (choice == 3) require(std::abs(outline.bottom - divider.top) <= 1, "top result matches preview");
+    if (choice == 4) require(std::abs(outline.top - divider.bottom) <= 1, "bottom result matches preview");
+}
+
+enum class CaptionDrop { onArrow, away, cancel };
+
+void checkCaption(const wchar_t* exe, std::wstring& desktop, CaptionDrop drop) {
+    DemoProcess demo;
+    demo.start(exe, desktop);
+    HWND main = demo.window(hostClass, L"Сцена — XnWidgets");
+    HWND tool = demo.window(hostClass, L"Инспектор — XnWidgets");
+    HWND form = FindWindowExW(tool, nullptr, L"#32770", L"Свойства объекта");
+    const RECT original = bounds(tool);
+    const POINT grab{original.left + 65, toScreen(tool, 0, 0).y - 12};
+    DWORD_PTR result{};
+    SendMessageTimeoutW(tool, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(grab.x, grab.y), SMTO_BLOCK, 100, &result);
+    // Drive the native move notifications on the private desktop without moving the user's pointer.
+    SendMessageW(tool, WM_ENTERSIZEMOVE, 0, 0);
+    RECT body{};
+    GetClientRect(main, &body);
+    auto move = [&](POINT p) {
+        RECT proposed = original;
+        OffsetRect(&proposed, p.x - grab.x, p.y - grab.y);
+        SendMessageW(tool, WM_MOVING, 0, reinterpret_cast<LPARAM>(&proposed));
+        SetWindowPos(tool, nullptr, proposed.left, proposed.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    };
+    move(toScreen(main, body.right / 3, body.bottom / 3));
+    HWND tile = FindWindowExW(main, nullptr, L"STATIC", L"Пристыковать справа");
+    require(IsWindowVisible(tile), "moving floating window by caption reveals targets");
+    const RECT button = bounds(tile);
+    const POINT end = drop == CaptionDrop::away ? toScreen(main, body.right / 3, body.bottom / 3) :
+        POINT{(button.left + button.right) / 2, (button.top + button.bottom) / 2};
+    move(end);
+    require(bool(IsWindowVisible(FindWindowExW(main, nullptr, L"STATIC", L"Предпросмотр стыковки"))) ==
+            (drop != CaptionDrop::away), "caption previews docking only on a target");
+    if (drop == CaptionDrop::cancel) SetWindowPos(tool, nullptr, original.left, original.top, 0, 0,
+                                                  SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    SendMessageW(tool, WM_EXITSIZEMOVE, 0, 0);
+    require(!IsWindowVisible(tile), "finishing native move clears guides");
+    if (drop != CaptionDrop::onArrow) require(GetParent(form) == tool, "free placement and cancellation keep the window floating");
+    else require(GetParent(form) == main && FindWindowExW(main, nullptr, L"XnWidgets.Splitter", nullptr),
+                 "releasing native move on right guide docks the floating inspector");
 }
 
 void roundTrip(const wchar_t* exe, std::wstring& desktop, const Screen& dest, const Screen& origin) {
@@ -254,6 +358,15 @@ int wmain(int argc, wchar_t** argv) {
     const bool mixed = std::wstring(argv[2]) == L"--mixed";
     bool unavailable = false;
     int status = win32test::onDesktop([&](std::wstring& desktop) {
+        if (std::wstring(argv[2]) == L"--caption") {
+            for (auto drop : {CaptionDrop::onArrow, CaptionDrop::away, CaptionDrop::cancel})
+                checkCaption(argv[1], desktop, drop);
+            return;
+        }
+        if (std::wstring(argv[2]) == L"--guides") {
+            for (int i = 0; i < 5; ++i) checkGuides(argv[1], desktop, i);
+            return;
+        }
         if (std::wstring(argv[2]) == L"--right") {
             for (auto drop : {RightDrop::coveredEdge, RightDrop::outerQuarter, RightDrop::resizeBorder})
                 checkRightDock(argv[1], desktop, drop);
