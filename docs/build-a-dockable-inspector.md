@@ -7,7 +7,7 @@ Build a two-window tool with an object tree and a property grid. Editing a name 
 Use Windows 10/11, CMake 3.20+ and Visual Studio 2022 with **Desktop development with C++**. Run these commands in PowerShell. If you already have this release checked out, start at the first CMake command in the repository root.
 
 ```powershell
-git clone --branch v0.12.3 --depth 1 https://github.com/hutler/XnWidgets.git
+git clone --branch v0.13.0 --depth 1 https://github.com/hutler/XnWidgets.git
 cd XnWidgets
 cmake -S examples/object-inspector -B build/inspector -G "Visual Studio 17 2022" -A x64
 cmake --build build/inspector --config Release --target XnObjectInspector
@@ -25,6 +25,8 @@ In `main.cpp`, the application owns an `Objects` map and a `selected` object ID 
 | 0 · Scene | −1 (root) | 10 | Both fields disabled |
 | 1 · Camera | 0 | 40 | Camera, checked |
 | 2 · Key light | 0 | 70 | Key light, unchecked |
+
+The **Set dressing** branch contains **Foreground** and **Background**, each with 48 editable props. Object IDs are unique across both groups even when the displayed names match.
 
 `treeNodes()` builds a parent-first snapshot. Each `TreeNode::parent` points to an earlier **row index**. Each `TreeNode::id` holds a unique positive **object or folder ID**. Find the saved ID in the current snapshot and pass its row index to `treeView`. A cleared selection uses index −1. During editing, read the stable ID via `selectedTreeId(tree)`.
 
@@ -54,17 +56,32 @@ An empty name appears as **(unnamed)** in the tree. The field keeps the empty va
 
 Use the application-specific directory `%LOCALAPPDATA%\XnWidgets\ObjectInspector\`. Load `objects.ini` into the default model **before** constructing either form. Each entry is keyed by stable object ID and holds its UTF-16 name and visibility. Missing or invalid entries leave that object's defaults in place.
 
-Read the selected node ID from `view.ini`. An older profile, an unreadable entry or an ID that no longer exists opens on the camera. The Scene folder and a cleared selection (ID 0) are valid saved states. On close, save a changed selection even if no properties were edited. Keeping it in its own file lets a selection-only session update the view without rewriting object records.
+Read the selected ID and optional tree viewport from `view.ini`. Profiles from 0.12.3 retain their selection and start with the default branch expansion. A missing or obsolete selected ID falls back to the camera. The Scene folder and a cleared selection (ID 0) are valid states.
 
 Before entering the message loop, call `workspace.setLayoutFile(directory / L"layout.xndock")` and check its result. Then register the panels and run the workspace:
 
 ```cpp
 if (!workspace.addPanel({hierarchyPanel, L"Objects", std::move(hierarchy)}) ||
     !workspace.addPanel({inspectorPanel, L"Inspector", std::move(inspector)})) return 1;
-const int result = workspace.run({{hierarchyPanel}, {inspectorPanel}});
+const auto savedViewport = inspector::loadViewport(viewFile);
+std::optional<ui::TreeViewport> finalViewport;
+dock::WorkspaceEvents events;
+events.onOpened = [&] {
+    if (auto* view = workspace.form(hierarchyPanel); view && savedViewport)
+        view->setTreeViewport(tree, *savedViewport);
+};
+events.onClosing = [&] {
+    if (auto* view = workspace.form(hierarchyPanel)) {
+        selected = view->selectedTreeId(tree);
+        finalViewport = view->treeViewport(tree);
+    }
+};
+const int result = workspace.run({{hierarchyPanel}, {inspectorPanel}}, events);
 ```
 
 The initial groups open two windows on first launch. A saved layout takes precedence on subsequent launches. The workspace writes panel groups, split sizes and floating-window bounds when the user closes the main host. Closing just the floating inspector returns its panel to the other host.
+
+Restore the viewport after the workspace applies the native window layout. Capture it before the controls are destroyed. Store the expanded IDs, the first visible ID and the horizontal offset together with the selection. Scrolling or expanding a branch alone is enough to update `view.ini`. Read the [keyed tree contract](collections.md) for missing nodes and scroll bounds.
 
 Keep the object model alive until `run()` returns. Successful edits mark it as changed. On exit, write a changed model to a temporary file, replace `objects.ini` only after all records have been written, and report any failure. The [workspace API](../include/xn/dock.hpp) and [docking guide](docking.md) cover the layout lifecycle and monitor changes.
 
@@ -76,6 +93,7 @@ Keep the object model alive until `run()` returns. Successful edits mark it as c
 4. Double-click the docked **Inspector** tab to float it again. Select **Rim light** and confirm the floating inspector follows the selection.
 5. Move and resize the floating **Inspector**. Leave **Rim light** selected, close **Objects**, then relaunch. Before clicking anything, check that **Rim light** is selected and its name and checked visibility are already displayed in the restored inspector.
 6. Select **Orbit camera**, close **Objects** without editing any fields, and relaunch. The inspector now opens on **Orbit camera**.
+7. Leave the camera selected. Expand **Set dressing → Foreground** using the arrows and scroll until **Prop 20** is the first visible row. Close **Objects** and relaunch. **Prop 20** is still at the top, **Foreground** is expanded and the inspector still shows the camera. Try scrolling in **Background** and restarting again without selecting or editing a prop.
 
 The native interaction test uses an isolated profile. It checks the floating window bounds, selection and field values across process restarts, including a selection-only session, a cleared selection and older profiles. Run it from the repository root:
 

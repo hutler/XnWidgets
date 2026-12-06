@@ -18,3 +18,11 @@ auto objectId = view.selectedTreeId(1);    // 42
 `setTreeNodes` preserves the selected ID, expanded branches and the top visible row when possible. Deleting the selection chooses its nearest surviving ancestor, or clears it. Deleting the top row anchors the view at its next surviving visible neighbour, then its predecessor. Use `setSelectedTreeId` to select explicitly. Programmatic updates are silent. Invalid IDs and parent indices return `false` and preserve the current tree.
 
 For virtual tables with editable rows, see the [keyed table walkthrough](build-a-tool.md).
+
+## Restore a keyed tree across sessions
+
+`FormView::treeViewport(tree)` returns a `TreeViewport` with expanded branch IDs, the first visible row ID and a horizontal offset in 96-DPI logical pixels. It includes expanded descendants of collapsed branches. An unsupported or unkeyed control returns an empty optional.
+
+Initialize the selection, then apply `setTreeViewport(tree, saved)` after layout. The current selection and its ancestor path survive. Obsolete branch IDs are ignored. If the saved top row is inside a collapsed branch, the tree scrolls to the visible ancestor. If that ID is gone, the native control keeps its available scroll position. Both axes are limited by the current window size and content.
+
+In a docking workspace, use `WorkspaceEvents::onOpened` to restore the viewport and `onClosing` to capture it while the form is mounted. See the [complete inspector example](../examples/object-inspector/main.cpp).

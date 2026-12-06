@@ -12,10 +12,25 @@ constexpr dock::PanelId hierarchyPanel = 1, inspectorPanel = 2;
 constexpr ui::Id tree = 1, nameField = 2, visibleField = 3;
 constexpr ui::Id rootId = 10, cameraId = 40, lightId = 70;
 
+Objects sceneObjects() {
+    constexpr ui::Id set = 100, foreground = 110, background = 210;
+    Objects objects{{cameraId, {L"Camera", true}}, {lightId, {L"Key light", false}},
+                    {set, {L"Set dressing", true}}, {foreground, {L"Foreground", true, set}},
+                    {background, {L"Background", true, set}}};
+    for (auto group : {foreground, background}) {
+        for (int i = 1; i <= 48; ++i)
+            objects.emplace(group + i, inspector::Object{L"Prop " + std::to_wstring(i), true, group});
+    }
+    return objects;
+}
+
 std::vector<ui::TreeNode> treeNodes(const Objects& objects) {
     std::vector<ui::TreeNode> nodes{{-1, L"Scene", {}, {}, rootId}};
+    std::map<ui::Id,int> rows{{rootId,0}};
     for (const auto& [id, object] : objects) {
-        nodes.push_back({0, object.name.empty() ? L"(unnamed)" : object.name, {}, {}, id});
+        rows.emplace(id,static_cast<int>(nodes.size()));
+        nodes.push_back({rows.at(object.parent ? object.parent : rootId),
+                         object.name.empty() ? L"(unnamed)" : object.name, {}, {}, id});
     }
     return nodes;
 }
@@ -29,7 +44,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     }
     const auto propertiesFile = directory / L"objects.ini";
     const auto viewFile = directory / L"view.ini";
-    Objects objects{{cameraId, {L"Camera", true}}, {lightId, {L"Key light", false}}};
+    Objects objects = sceneObjects();
     inspector::loadObjects(propertiesFile, objects);
     bool propertiesChanged = false;
     const ui::Id saved = inspector::loadSelection(viewFile, cameraId);
@@ -86,11 +101,27 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
     if (!workspace.addPanel({hierarchyPanel, L"Objects", std::move(hierarchy)}) ||
         !workspace.addPanel({inspectorPanel, L"Inspector", std::move(inspector)})) return 1;
-    const int result = workspace.run({{hierarchyPanel}, {inspectorPanel}});
+    const auto savedViewport = inspector::loadViewport(viewFile);
+    std::optional<ui::TreeViewport> finalViewport;
+    dock::WorkspaceEvents events;
+    events.onOpened = [&] {
+        if (auto* view = workspace.form(hierarchyPanel); view && savedViewport)
+            view->setTreeViewport(tree,*savedViewport);
+    };
+    events.onClosing = [&] {
+        if (auto* view = workspace.form(hierarchyPanel)) {
+            selected = view->selectedTreeId(tree);
+            finalViewport = view->treeViewport(tree);
+        }
+    };
+    const int result = workspace.run({{hierarchyPanel}, {inspectorPanel}},events);
     const bool propertiesSaved = !propertiesChanged || inspector::saveObjects(propertiesFile, objects);
-    const bool selectionSaved = selected == saved || inspector::saveSelection(viewFile, selected);
-    if (!propertiesSaved || !selectionSaved) {
-        MessageBoxW(nullptr, !propertiesSaved ? L"Could not save object properties." : L"Could not save the tree selection.",
+    const bool viewChanged = finalViewport && (!savedViewport || selected != saved ||
+        finalViewport->expandedIds != savedViewport->expandedIds || finalViewport->firstVisibleId != savedViewport->firstVisibleId ||
+        finalViewport->horizontalOffset != savedViewport->horizontalOffset);
+    const bool viewSaved = !viewChanged || inspector::saveTreeView(viewFile,selected,*finalViewport);
+    if (!propertiesSaved || !viewSaved) {
+        MessageBoxW(nullptr, !propertiesSaved ? L"Could not save object properties." : L"Could not save the tree view.",
                     L"Object Inspector", MB_ICONERROR);
         return 1;
     }

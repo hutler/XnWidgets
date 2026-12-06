@@ -15,7 +15,7 @@ XnWidgets is an AI-first C++17 library for building native desktop tools. A codi
 
 ## What runs where
 
-| Platform | Native UI in 0.12.3 |
+| Platform | Native UI in 0.13.0 |
 | --- | --- |
 | Windows 10/11 | Forms, themes, menus, property grids, trees and virtual tables. Dock panels between top-level windows and monitors, then save and restore the layout. |
 | Linux (X11 or XWayland) | Native windows and a form with one column of labels and buttons, rendered with X11 and Xft. |
@@ -39,7 +39,7 @@ On Windows x64, extract the release ZIP and run an executable. The Linux x86-64 
 | Program | Try |
 | --- | --- |
 | `XnBasic` | Try the same two-button counter as on Linux and macOS. |
-| `XnObjectInspector` | Rename **Key light** and leave it selected. Float **Inspector**, move it, then close **Objects**. On relaunch the tree selects the same object and the inspector shows its saved properties at its previous position and size. |
+| `XnObjectInspector` | Select **Key light**, expand **Set dressing → Foreground**, and scroll down to a prop. Close **Objects** and relaunch. The tree opens on the same visible rows while the inspector still shows the light. |
 | `XnGallery` | On **Коллекции**, select a document in the 100,000-row virtual table. **Добавить…** inserts after the selection, **Изменить…** edits the name and status, and **Удалить** removes the selected document. Edits live for this session. On **Свойства**, edit a name, numeric scale, visibility and color. |
 | `XnSettings` | Adjust the scale with the slider or numeric field. Select the custom theme on the appearance tab to change its accent color. Apply saves preferences for the demos. |
 | `XnSplitter` | Drag a divider independently of the docking system. |

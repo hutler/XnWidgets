@@ -18,6 +18,11 @@ struct Panel {
 
 namespace detail { struct Session; }
 
+struct WorkspaceEvents {
+    std::function<void()> onOpened;  // Panels are mounted and the initial window layout has been applied.
+    std::function<void()> onClosing; // Normal exit, while mounted controls can still be read.
+};
+
 class Workspace {
 public:
     // A supplied theme provider styles the host and all its panels. It is
@@ -49,6 +54,7 @@ public:
     // An explicit layout must contain every registered ID exactly once.
     // Runs the UI thread's message loop. Returns zero on normal close.
     int run(std::vector<std::vector<PanelId>> windows = {});
+    int run(std::vector<std::vector<PanelId>> windows, const WorkspaceEvents& events);
 
     // UI-thread actions during run(). Move an existing panel relative to another
     // panel, or open it in a floating window. Return false for invalid IDs or a no-op.

@@ -280,6 +280,23 @@ void checkWalkthrough(const wchar_t* exe, std::wstring& desktop) {
     SendMessageW(name, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(renamed));
     SendMessageW(visible, BM_CLICK, 0, 0);
     require(TreeView_SelectItem(tree, light), "leave renamed light selected at shutdown");
+    require(SetWindowPos(objects,nullptr,monitor.rcWork.left + 5,monitor.rcWork.top + 10,430,330,
+                         SWP_NOZORDER | SWP_NOACTIVATE), "give tree a scrollable viewport");
+    auto set = TreeView_GetNextSibling(tree,light);
+    require(set && TreeView_Expand(tree,set,TVE_EXPAND), "open set dressing");
+    auto foreground = TreeView_GetChild(tree,set);
+    auto background = TreeView_GetNextSibling(tree,foreground);
+    require(foreground && background && TreeView_Expand(tree,foreground,TVE_EXPAND), "open foreground branch");
+    auto prop = [&](HTREEITEM group,int number) {
+        auto item = TreeView_GetChild(tree,group);
+        for (int i = 1; item && i < number; ++i) item = TreeView_GetNextSibling(tree,item);
+        return item;
+    };
+    auto setTop = [&](HTREEITEM item) {
+        require(item && TreeView_SelectSetFirstVisible(tree,item) && TreeView_GetFirstVisible(tree) == item,
+                "scroll to a prop independently of selection");
+    };
+    setTop(prop(foreground,20));
     auto closeSession = [&](DemoProcess& session) {
         SendMessageW(objects, WM_CLOSE, 0, 0);
         DWORD code;
@@ -300,6 +317,9 @@ void checkWalkthrough(const wchar_t* exe, std::wstring& desktop) {
         root = TreeView_GetRoot(tree);
         camera = TreeView_GetChild(tree, root);
         light = TreeView_GetNextSibling(tree, camera);
+        set = TreeView_GetNextSibling(tree,light);
+        foreground = TreeView_GetChild(tree,set);
+        background = TreeView_GetNextSibling(tree,foreground);
         require(root && name && visible, "restored panels are mounted");
     };
     closeSession(demo);
@@ -308,15 +328,31 @@ void checkWalkthrough(const wchar_t* exe, std::wstring& desktop) {
     reopen(restarted);
     require(light && TreeView_GetSelection(tree) == light && value(name) == L"Rim light" &&
             SendMessageW(visible, BM_GETCHECK, 0, 0) == BST_CHECKED, "first frame shows the previously selected light");
+    require(foreground && background && (TreeView_GetItemState(tree,foreground,TVIS_EXPANDED) & TVIS_EXPANDED) &&
+            !(TreeView_GetItemState(tree,background,TVIS_EXPANDED) & TVIS_EXPANDED) &&
+            TreeView_GetFirstVisible(tree) == prop(foreground,20), "restore open and closed branches and off-selection top row");
+    require(TreeView_Expand(tree,background,TVE_EXPAND), "open background without selecting a new object");
+    setTop(prop(background,24));
+    closeSession(restarted);
+
+    DemoProcess scrolled;
+    reopen(scrolled);
+    require(TreeView_GetSelection(tree) == light && value(name) == L"Rim light" && prop(background,24) &&
+            TreeView_GetFirstVisible(tree) == prop(background,24), "changes to only branches and scrolling survive restart");
     require(TreeView_SelectItem(tree, camera) && value(name) == renamed &&
             SendMessageW(visible, BM_GETCHECK, 0, 0) == BST_UNCHECKED, "restore camera name, Unicode and visibility");
     require(TreeView_SelectItem(tree, root), "change only selection to the Scene folder");
-    closeSession(restarted);
+    require(TreeView_Expand(tree,set,TVE_COLLAPSE), "collapse ancestor of expanded groups");
+    closeSession(scrolled);
 
     DemoProcess folderSession;
     reopen(folderSession);
     require(TreeView_GetSelection(tree) == root && value(name).empty() && !IsWindowEnabled(name) &&
             !IsWindowEnabled(visible), "selection-only session restores folder with empty disabled editors");
+    require(set && !(TreeView_GetItemState(tree,set,TVIS_EXPANDED) & TVIS_EXPANDED) &&
+            TreeView_Expand(tree,set,TVE_EXPAND) && prop(background,24) &&
+            (TreeView_GetItemState(tree,background,TVIS_EXPANDED) & TVIS_EXPANDED),
+            "reopening a collapsed ancestor reveals its remembered expanded descendants");
     require(TreeView_SelectItem(tree, nullptr), "clear selection before closing");
     closeSession(folderSession);
 
@@ -328,6 +364,15 @@ void checkWalkthrough(const wchar_t* exe, std::wstring& desktop) {
 
     const auto viewFile = profile.root / L"XnWidgets" / L"ObjectInspector" / L"view.ini";
     require(std::filesystem::remove(viewFile), "simulate a 0.12.2 profile without saved selection");
+    int legacyLight = 70;
+    require(WritePrivateProfileStructW(L"Tree.v1",L"SelectedId",&legacyLight,sizeof(legacyLight),viewFile.c_str()),
+            "write a 0.12.3 selection-only profile");
+    DemoProcess legacy;
+    reopen(legacy);
+    require(light && TreeView_GetSelection(tree) == light && value(name) == L"Rim light",
+            "selection-only profile opens the saved object with default branch expansion");
+    closeSession(legacy);
+    require(std::filesystem::remove(viewFile), "reset private profile to pre-selection format");
     for (bool unknownId : {false, true}) {
         if (unknownId) {
             int missing = 9999;
@@ -340,6 +385,34 @@ void checkWalkthrough(const wchar_t* exe, std::wstring& desktop) {
                 IsWindowEnabled(name), "missing or obsolete selection falls back to the existing camera properties");
         closeSession(fallback);
     }
+
+    DemoProcess tabbed;
+    reopen(tabbed);
+    require(TreeView_Expand(tree,set,TVE_EXPAND), "open set for tabbed layout");
+    foreground = TreeView_GetChild(tree,set);
+    require(TreeView_Expand(tree,foreground,TVE_EXPAND), "open props for tabbed layout");
+    setTop(prop(foreground,22));
+    GetClientRect(objects,&client);
+    POINT center{client.right / 2,client.bottom / 2};
+    MapWindowPoints(objects,floating,&center,1);
+    // Bring Objects above the previously moved floating inspector at the drop point.
+    SetWindowPos(objects,HWND_TOP,0,0,0,0,SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    SendMessageW(floating,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(12,12));
+    SendMessageW(floating,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(center.x,center.y));
+    SendMessageW(floating,WM_LBUTTONUP,0,MAKELPARAM(center.x,center.y));
+    require(GetParent(fields) == objects && !IsWindowVisible(tree), "tree is behind the Inspector tab at shutdown");
+    closeSession(tabbed);
+    DemoProcess tabRestart;
+    tabRestart.start(exe,desktop);
+    objects = tabRestart.window(host,L"Inspector — Object Inspector");
+    clickLogical(objects,20,12);
+    hierarchy = FindWindowExW(objects,nullptr,L"#32770",L"Objects");
+    tree = FindWindowExW(hierarchy,nullptr,WC_TREEVIEWW,nullptr);
+    camera = TreeView_GetChild(tree,TreeView_GetRoot(tree));
+    foreground = TreeView_GetChild(tree,TreeView_GetNextSibling(tree,TreeView_GetNextSibling(tree,camera)));
+    require(IsWindowVisible(tree) && prop(foreground,22) && TreeView_GetFirstVisible(tree) == prop(foreground,22),
+            "previously inactive tree opens at the saved top row");
+    closeSession(tabRestart);
 }
 }
 

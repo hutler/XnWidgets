@@ -13,6 +13,7 @@ inline constexpr int nameLimit = 256;
 struct Object {
     std::wstring name;
     bool visible;
+    xn::ui::Id parent = 0; // Zero places an object directly under Scene.
 };
 using Objects = std::map<xn::ui::Id, Object>;
 
@@ -38,7 +39,8 @@ inline void loadObjects(const std::filesystem::path& file, Objects& objects) {
         SavedObject record{};
         if (!GetPrivateProfileStructW(section, std::to_wstring(id).c_str(), &record, sizeof(record), file.c_str()) ||
             record.name[nameLimit] != 0 || (record.visible != 0 && record.visible != 1)) continue;
-        object = {record.name, record.visible != 0};
+        object.name = record.name;
+        object.visible = record.visible != 0;
     }
 }
 
@@ -74,9 +76,37 @@ inline xn::ui::Id loadSelection(const std::filesystem::path& file, xn::ui::Id fa
     return GetPrivateProfileStructW(L"Tree.v1", L"SelectedId", &id, sizeof(id), file.c_str()) ? id : fallback;
 }
 
-inline bool saveSelection(const std::filesystem::path& file, xn::ui::Id id) {
+struct ViewportHeader {
+    xn::ui::Id firstVisible;
+    int horizontalOffset;
+    unsigned branchCount;
+};
+inline constexpr unsigned maxSavedBranches = 2048;
+inline constexpr wchar_t viewportSection[] = L"TreeViewport.v1";
+
+inline std::optional<xn::ui::TreeViewport> loadViewport(const std::filesystem::path& file) {
+    ViewportHeader header{};
+    if (!GetPrivateProfileStructW(viewportSection,L"Viewport",&header,sizeof(header),file.c_str()) ||
+        header.firstVisible < 0 || header.horizontalOffset < 0 || header.branchCount > maxSavedBranches) return {};
+    xn::ui::TreeViewport viewport;
+    viewport.firstVisibleId = header.firstVisible;
+    viewport.horizontalOffset = header.horizontalOffset;
+    viewport.expandedIds.resize(header.branchCount);
+    if (header.branchCount && !GetPrivateProfileStructW(viewportSection,L"Expanded",viewport.expandedIds.data(),
+            header.branchCount * sizeof(xn::ui::Id),file.c_str())) return {};
+    return viewport;
+}
+
+inline bool saveTreeView(const std::filesystem::path& file, xn::ui::Id id, const xn::ui::TreeViewport& viewport) {
+    if (viewport.expandedIds.size() > maxSavedBranches) return false;
     return replaceProfile(file, [&](const std::filesystem::path& temporary) {
-        return WritePrivateProfileStructW(L"Tree.v1", L"SelectedId", &id, sizeof(id), temporary.c_str());
+        ViewportHeader header{viewport.firstVisibleId, viewport.horizontalOffset, static_cast<unsigned>(viewport.expandedIds.size())};
+        // The Windows profile API takes a writable buffer even for writes.
+        auto expanded = viewport.expandedIds;
+        return WritePrivateProfileStructW(L"Tree.v1", L"SelectedId", &id, sizeof(id), temporary.c_str()) &&
+               WritePrivateProfileStructW(viewportSection,L"Viewport",&header,sizeof(header),temporary.c_str()) &&
+               (!header.branchCount || WritePrivateProfileStructW(viewportSection,L"Expanded",expanded.data(),
+                    header.branchCount * sizeof(xn::ui::Id),temporary.c_str()));
     });
 }
 }

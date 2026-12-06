@@ -242,6 +242,16 @@ void checkTreeUpdates() {
             SendMessageW(tv,WM_HSCROLL,SB_LINERIGHT,0);
             const int horizontal = GetScrollPos(tv,SB_HORZ);
             require(horizontal > 0, "scroll horizontally before update");
+            auto viewport = view.treeViewport(tree);
+            require(viewport && viewport->firstVisibleId == 152 && viewport->horizontalOffset > 0,
+                    "capture keyed anchor and horizontal offset");
+            require(view.setTreeViewport(tree,{{99999},110,0}), "ignore obsolete expanded IDs");
+            require(textOf(TreeView_GetFirstVisible(tv)) == L"Row 10" && GetScrollPos(tv,SB_HORZ) == 0 &&
+                    !open(TreeView_GetNextSibling(tv,branch)) && view.selectedTreeId(tree) == 152,
+                    "restore a different viewport without moving the caret");
+            require(view.setTreeViewport(tree,*viewport) && textOf(TreeView_GetFirstVisible(tv)) == anchor &&
+                    std::abs(GetScrollPos(tv,SB_HORZ) - horizontal) <= 1, "restore both scroll axes by ID");
+            SendMessageW(tv,WM_HSCROLL,MAKEWPARAM(SB_THUMBPOSITION,horizontal),0);
             rows.insert(rows.begin(),{-1,L"Inserted",{},{},999});
             for (auto& row : rows) if (row.parent >= 0) ++row.parent;
             require(view.setTreeNodes(tree,rows), "insert before the selected row");

@@ -15,6 +15,8 @@ public:
     bool setTreeNodes(std::vector<TreeNode> nodes);
     Id selectedTreeId() const;
     bool selectTreeId(Id id);
+    std::optional<TreeViewport> treeViewport() const;
+    bool setTreeViewport(const TreeViewport& viewport);
     bool setTableRows(TableRows rows);
     Id selectedTableRowId() const;
     bool selectTableRowId(Id id);
@@ -40,6 +42,7 @@ private:
         std::unordered_map<const Icon*, int> iconIndices;
         bool prepare(std::shared_ptr<const std::vector<TreeNode>> source, bool requireIds);
         bool insert(HWND window, HTREEITEM parent, const std::vector<int>& indices);
+        bool materializeExpanded(HWND window, std::vector<bool> branches);
         int index(Id id) const;
     } tree_;
     bool renameTreeLabels(const std::vector<TreeNode>& rows);

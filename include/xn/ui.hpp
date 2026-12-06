@@ -60,6 +60,12 @@ struct TreeNode {
     Id id = 0; // For an updatable tree, give every node a unique positive ID. Parent is still a row index.
 };
 
+struct TreeViewport {
+    std::vector<Id> expandedIds;
+    Id firstVisibleId = 0;
+    int horizontalOffset = 0; // Logical pixels at 96 DPI.
+};
+
 struct Widget {
     Type type;
     Id id = 0;
@@ -163,6 +169,10 @@ public:
     virtual bool setTreeNodes(Id, std::vector<TreeNode>) { return false; }
     virtual Id selectedTreeId(Id) const { return 0; } // Zero means no keyed selection.
     virtual bool setSelectedTreeId(Id, Id) { return false; } // Zero clears. Unknown IDs are rejected.
+    // Keyed trees only. Restore silently, keeping the selection independent of the top row.
+    // Missing IDs are ignored. Ancestors of the current selection stay expanded.
+    virtual std::optional<TreeViewport> treeViewport(Id) const { return {}; }
+    virtual bool setTreeViewport(Id, const TreeViewport&) { return false; }
     // Replace rows of a keyed table silently. A removed selection or top row prefers its
     // next surviving neighbour in the old order, then its predecessor. Columns stay in place.
     virtual bool setTableRows(Id, TableRows) { return false; }

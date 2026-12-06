@@ -136,6 +136,7 @@ bool Collection::TreeItems::insert(HWND window, HTREEITEM parent, const std::vec
     // Inserting before the first avoids quadratic scans of long sibling lists.
     for (auto it = indices.rbegin(); it != indices.rend(); ++it) {
         const int i = *it;
+        if (handles[i]) continue;
         TVINSERTSTRUCTW node{};
         node.hParent = parent;
         node.hInsertAfter = TVI_FIRST;
@@ -150,6 +151,59 @@ bool Collection::TreeItems::insert(HWND window, HTREEITEM parent, const std::vec
         handles[i] = TreeView_InsertItem(window, &node);
         if (!handles[i]) return false;
     }
+    return true;
+}
+
+bool Collection::TreeItems::materializeExpanded(HWND window, std::vector<bool> branches) {
+    // Expanded descendants can be remembered beneath a collapsed ancestor.
+    for (size_t i = branches.size(); i-- > 0; ) {
+        const int parent = (*nodes)[i].parent;
+        if (branches[i] && parent >= 0) branches[parent] = true;
+    }
+    for (size_t i = 0; i < branches.size(); ++i)
+        if (branches[i] && !insert(window,handles[i],children[i])) return false;
+    return true;
+}
+
+std::optional<TreeViewport> Collection::treeViewport() const {
+    if (tree_.byId.size() != tree_.nodes->size()) return {};
+    TreeViewport state;
+    for (size_t i = 0; i < tree_.handles.size(); ++i) {
+        if (tree_.handles[i] && !tree_.children[i].empty() &&
+            (TreeView_GetItemState(window_,tree_.handles[i],TVIS_EXPANDED) & TVIS_EXPANDED))
+            state.expandedIds.push_back((*tree_.nodes)[i].id);
+    }
+    const int top = indexOf(TreeView_GetFirstVisible(window_));
+    if (top >= 0) state.firstVisibleId = (*tree_.nodes)[top].id;
+    state.horizontalOffset = MulDiv(GetScrollPos(window_,SB_HORZ),96,GetDpiForWindow(window_));
+    return state;
+}
+
+bool Collection::setTreeViewport(const TreeViewport& state) {
+    if (tree_.byId.size() != tree_.nodes->size() || state.horizontalOffset < 0) return false;
+    const auto& nodes = *tree_.nodes;
+    std::vector<bool> expanded(nodes.size());
+    for (Id id : state.expandedIds) {
+        const int i = tree_.index(id);
+        if (i >= 0 && !tree_.children[i].empty()) expanded[i] = true;
+    }
+    const int caret = selected();
+    for (int i = caret < 0 ? -1 : nodes[caret].parent; i >= 0; i = nodes[i].parent)
+        expanded[i] = true;
+    if (!tree_.materializeExpanded(window_,expanded)) return false;
+    for (int i = count_; i-- > 0; ) {
+        const auto item = tree_.handles[i];
+        if (item && !tree_.children[i].empty() &&
+            bool(TreeView_GetItemState(window_,item,TVIS_EXPANDED) & TVIS_EXPANDED) != expanded[i])
+            TreeView_Expand(window_,item,expanded[i] ? TVE_EXPAND : TVE_COLLAPSE);
+    }
+    int top = tree_.index(state.firstVisibleId);
+    for (int p = top < 0 ? -1 : nodes[top].parent; p >= 0; p = nodes[p].parent)
+        if (!expanded[p]) top = p;
+    if (top >= 0) TreeView_SelectSetFirstVisible(window_,tree_.handles[top]);
+    const int x = MulDiv(std::min(state.horizontalOffset,65535),GetDpiForWindow(window_),96);
+    if (GetScrollPos(window_,SB_HORZ) != x)
+        SendMessageW(window_,WM_HSCROLL,MAKEWPARAM(SB_THUMBPOSITION,std::min(x,65535)),0);
     return true;
 }
 
@@ -310,16 +364,10 @@ bool Collection::setTreeNodes(std::vector<TreeNode> nodes) {
     const int anchor = scrollAnchor(first,next,visible);
     const int horizontal = GetScrollPos(window_,SB_HORZ);
 
-    // Materialize the children of expanded nodes, including remembered expansions
-    // below a collapsed ancestor. All other branches stay lazy.
-    auto materialize = expanded;
-    for (size_t i = rows.size(); i-- > 0; )
-        if (materialize[i] && rows[i].parent >= 0) materialize[rows[i].parent] = true;
     const bool redraw = (GetWindowLongPtrW(window_,GWL_STYLE) & WS_VISIBLE) != 0;
     if (redraw) SendMessageW(window_,WM_SETREDRAW,FALSE,0);
     bool ok = next.insert(window_,TVI_ROOT,next.roots);
-    for (size_t i = 0; ok && i < rows.size(); ++i)
-        if (materialize[i]) ok = next.insert(window_,next.handles[i],next.children[i]);
+    if (ok) ok = next.materializeExpanded(window_,expanded);
     if (ok) ok = sizeImages(next, imageSize_ ? imageSize_ : 16);
     if (ok) {
         // All fallible item and icon creation finished. Retire the old native roots.

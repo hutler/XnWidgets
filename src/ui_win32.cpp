@@ -126,6 +126,14 @@ private:
         auto* view = collection(id,Type::tree);
         return view && view->selectTreeId(node);
     }
+    std::optional<TreeViewport> treeViewport(Id id) const override {
+        auto* view = collection(id,Type::tree);
+        return view ? view->treeViewport() : std::nullopt;
+    }
+    bool setTreeViewport(Id id, const TreeViewport& viewport) override {
+        auto* view = collection(id,Type::tree);
+        return view && view->setTreeViewport(viewport);
+    }
     bool setTableRows(Id id, TableRows rows) override {
         auto* view = collection(id,Type::table);
         return view && view->setTableRows(std::move(rows));

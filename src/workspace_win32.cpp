@@ -107,7 +107,7 @@ struct Session {
     bool saveLayout() const;
     Host* createHost(RECT bounds);
     LRESULT message(Host* h, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
-    int run(std::vector<std::vector<PanelId>> windows);
+    int run(std::vector<std::vector<PanelId>> windows, const WorkspaceEvents& events);
 };
 
 int logical(int pixels, UINT dpi) { return MulDiv(pixels, 96, dpi); }
@@ -1077,7 +1077,7 @@ void showHost(const Host& h, int command) {
     if (maximize && IsWindowVisible(h.hwnd) && !IsIconic(h.hwnd) && !IsZoomed(h.hwnd)) ShowWindow(h.hwnd, SW_MAXIMIZE);
 }
 
-int Session::run(std::vector<std::vector<PanelId>> windows) {
+int Session::run(std::vector<std::vector<PanelId>> windows, const WorkspaceEvents& events) {
     if (running || order.empty()) return 1;
     if (windows.empty()) windows.push_back(order);
     std::set<PanelId> seen;
@@ -1133,6 +1133,7 @@ int Session::run(std::vector<std::vector<PanelId>> windows) {
         startup.cb = sizeof(startup);
         GetStartupInfoW(&startup);
         showHost(hosts.front(), startup.dwFlags & STARTF_USESHOWWINDOW ? startup.wShowWindow : SW_SHOWNORMAL);
+        if (events.onOpened) events.onOpened();
     }
 
     MSG msg{};
@@ -1155,6 +1156,7 @@ int Session::run(std::vector<std::vector<PanelId>> windows) {
         if (!handled) { TranslateMessage(&msg); DispatchMessageW(&msg); }
     }
     cancelDrag();
+    if (layoutReady && !failed && !result && events.onClosing) events.onClosing();
     if (!failed && !result && !layoutFile.empty() && !saveLayout()) failed = true;
     layoutReady = false;
     for (Host& h : hosts) if (h.hwnd) { cancelInput(h); DestroyWindow(h.hwnd); }
@@ -1212,7 +1214,10 @@ bool Workspace::addPanel(Panel panel) {
     return true;
 }
 
-int Workspace::run(std::vector<std::vector<PanelId>> windows) { return session_->run(std::move(windows)); }
+int Workspace::run(std::vector<std::vector<PanelId>> windows) { return run(std::move(windows),{}); }
+int Workspace::run(std::vector<std::vector<PanelId>> windows, const WorkspaceEvents& events) {
+    return session_->run(std::move(windows),events);
+}
 
 bool Workspace::dockPanel(PanelId panel, PanelId target, Placement placement) {
     const auto from = session_->locate(panel), to = session_->locate(target);
