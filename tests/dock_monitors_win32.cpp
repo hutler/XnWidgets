@@ -139,6 +139,54 @@ void checkLayoutPaint(const wchar_t* exe, std::wstring& desktop) {
 
 enum class RightDrop { coveredEdge, outerQuarter, resizeBorder };
 
+void checkNotes(const wchar_t* exe, std::wstring& desktop) {
+    DemoProcess demo;
+    demo.start(exe, desktop);
+    HWND main = demo.window(hostClass, L"Черновик — Заметки");
+    HWND tool = demo.window(hostClass, L"Сведения — Заметки");
+    HWND draft = FindWindowExW(main, nullptr, L"#32770", L"Черновик");
+    HWND info = FindWindowExW(tool, nullptr, L"#32770", L"Сведения");
+    HWND body = FindWindowExW(draft, nullptr, L"Edit", nullptr);
+    HWND title = FindWindowExW(info, nullptr, L"Edit", nullptr);
+    require(body && title && IsWindowVisible(body) && IsWindowVisible(title), "two independent public panel forms");
+    SendMessageW(title, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"Проверка черновика"));
+    auto replaceBody = [&](const wchar_t* value) {
+        SendMessageW(body, EM_SETSEL, 0, -1);
+        SendMessageW(body, EM_REPLACESEL, TRUE, reinterpret_cast<LPARAM>(value));
+    };
+    replaceBody(L"один два\r\nтри четыре");
+    require(FindWindowExW(info, nullptr, L"Static", L"Слов в заметке: 4"), "callback updates another window by panel ID");
+
+    RECT r{};
+    GetClientRect(main, &r);
+    drag(tool, toScreen(tool, 18, 12), toScreen(main, r.right - 5, r.bottom / 2));
+    HWND bar = FindWindowExW(main, nullptr, L"XnWidgets.Splitter", nullptr);
+    require(!IsWindow(tool) && GetParent(info) == main && bar && IsWindowVisible(title), "two forms dock side by side");
+    const RECT handle = bounds(bar);
+    const POINT grab{(handle.left + handle.right) / 2, (handle.top + handle.bottom) / 2};
+    pointer(bar, WM_LBUTTONDOWN, grab);
+    pointer(bar, WM_MOUSEMOVE, {grab.x + 25, grab.y});
+    pointer(bar, WM_LBUTTONUP, {grab.x + 25, grab.y});
+    require(std::abs(bounds(bar).left - handle.left - 25) <= 2, "independent app resizes its panels");
+
+    const POINT tabs = toScreen(main, 22, 12);
+    drag(main, {bounds(info).left + 14, tabs.y}, tabs);
+    require(IsWindowVisible(title) && !IsWindowVisible(body) && !IsWindow(bar), "joining tabs hides only the inactive form");
+    const auto tab = MulDiv(112, GetDpiForWindow(main), 96);
+    drag(main, toScreen(main, tab + tab / 2, 12), toScreen(main, r.right / 2, r.bottom / 2));
+    HWND floating = GetParent(info);
+    require(floating != main && IsWindowVisible(floating) && IsWindowVisible(body), "tear-off restores two independent windows");
+    wchar_t saved[80]{};
+    SendMessageW(title, WM_GETTEXT, 80, reinterpret_cast<LPARAM>(saved));
+    require(std::wstring(saved) == L"Проверка черновика", "title survives split, tab and tear-off");
+    SendMessageW(body, WM_GETTEXT, 80, reinterpret_cast<LPARAM>(saved));
+    require(std::wstring(saved) == L"один два\r\nтри четыре", "multiline text survives panel moves");
+    replaceBody(L"два слова");
+    require(FindWindowExW(info, nullptr, L"Static", L"Слов в заметке: 2"), "callbacks still reach the detached form");
+    SendMessageW(floating, WM_CLOSE, 0, 0);
+    require(IsWindow(main) && GetParent(info) == main, "closing the auxiliary host returns the panel to the main host");
+}
+
 void checkRightDock(const wchar_t* exe, std::wstring& desktop, RightDrop drop) {
     DemoProcess demo;
     demo.start(exe, desktop);
@@ -358,6 +406,7 @@ int wmain(int argc, wchar_t** argv) {
     const bool mixed = std::wstring(argv[2]) == L"--mixed";
     bool unavailable = false;
     int status = win32test::onDesktop([&](std::wstring& desktop) {
+        if (std::wstring(argv[2]) == L"--notes") { checkNotes(argv[1], desktop); return; }
         if (std::wstring(argv[2]) == L"--caption") {
             for (auto drop : {CaptionDrop::onArrow, CaptionDrop::away, CaptionDrop::cancel})
                 checkCaption(argv[1], desktop, drop);

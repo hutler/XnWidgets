@@ -18,6 +18,5 @@ bool saveSettings(const Settings& settings);
 bool validTitle(const std::wstring& title);
 bool validScale(double scale);
 xn::ui::Theme makeTheme(ThemeChoice choice, xn::ui::Color accent);
-unsigned int themeChangeMessage();
 void notifyDockWindows();
 } // namespace demo

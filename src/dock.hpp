@@ -1,6 +1,7 @@
 #pragma once
 
 #include "xn/split.hpp"
+#include "xn/dock_placement.hpp"
 #include "split_layout.hpp"
 #include <array>
 #include <memory>
@@ -19,7 +20,7 @@ struct Rect {
     bool contains(Point p) const;
 };
 
-enum class Zone { tabs, left, right, top, bottom };
+using Zone = dock::Placement;
 struct DockGuide { Zone zone; Rect bounds; };
 using DockGuides = std::array<DockGuide, 5>;
 using Axis = ui::Axis;

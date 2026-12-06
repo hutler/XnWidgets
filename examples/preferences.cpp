@@ -86,14 +86,9 @@ Theme makeTheme(ThemeChoice choice, Color accent) {
     return theme;
 }
 
-unsigned int themeChangeMessage() {
-    static const UINT msg = RegisterWindowMessageW(L"XnWidgets.Demo.ThemeChanged");
-    return msg;
-}
-
 void notifyDockWindows() {
     HWND after = nullptr;
     while ((after = FindWindowExW(nullptr, after, L"XnWidgets.Workspace", nullptr)))
-        PostMessageW(after, themeChangeMessage(), 0, 0);
+        PostMessageW(after, WM_SETTINGCHANGE, 0, 0);
 }
 } // namespace demo

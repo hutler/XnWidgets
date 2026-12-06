@@ -26,13 +26,19 @@ jobs:
       - name: Test with an X11 display
         if: runner.os == 'Linux'
         run: xvfb-run -a ctest --test-dir build -C Release --output-on-failure --no-tests=error
+      - name: Build standalone docking example
+        if: runner.os == 'Windows'
+        run: |
+          cmake -S examples/notes -B notes-build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build notes-build --config Release --target XnNotes --parallel 4
       - name: Package Windows examples
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $version = ((Select-String '^CMAKE_PROJECT_VERSION:STATIC=(.+)$' build/CMakeCache.txt).Matches[0]).Groups[1].Value
           New-Item -ItemType Directory -Path dist | Out-Null
-          $files = 'XnBasic','XnGallery','XnSettings','XnSplitter','XnWidgets' | ForEach-Object { "build/Release/$_.exe" }
+          $files = 'XnBasic','XnGallery','XnSettings','XnSplitter','XnWidgets','XnNotes' | ForEach-Object { "build/Release/$_.exe" }
           Compress-Archive -LiteralPath ($files + 'README.md' + 'LICENSE') -DestinationPath "dist/XnWidgets-$version-windows-x64.zip"
       - name: Package Linux and macOS examples
         if: runner.os != 'Windows'

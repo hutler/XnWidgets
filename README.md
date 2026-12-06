@@ -2,7 +2,7 @@
 
 A compact C++17 desktop UI library with a declarative widget tree, native windows and optional docking. The public widget and theme descriptions live in `include/xn`. The library uses Win32, X11 and AppKit directly.
 
-## Platform support in 0.5.0
+## Platform support in 0.6.0
 
 | Platform | Available |
 | --- | --- |
@@ -22,6 +22,7 @@ Download the archive for your platform from [Releases](https://github.com/hutler
 | `XnGallery` | On the Properties tab (Свойства), edit a name, numeric scale, visibility and color. Switch objects to see their independent values. The Collections tab includes tree icons and a 100,000-row virtual table. |
 | `XnSettings` | Adjust the scale with the slider or numeric field. Select the custom theme on the appearance tab to change its accent color. Apply saves preferences for the demos. |
 | `XnSplitter` | Drag a divider independently of the docking system. |
+| `XnNotes` | Write in **Черновик** and watch the word count in **Сведения**. Give the note a title, then dock and detach either panel. Both fields keep their contents. |
 | `XnWidgets` | Select an object in **Иерархия** and edit its name, scale, visibility and color directly in **Инспектор**. Open **Сцена** to see it, or dock Inspector against an edge to keep the scene and controls side by side. Edits live for the current session. |
 
 To detach **Инспектор** from a combined window, drag its tab into the center of its own pane and release. This also works when the window is maximized. You can also drop the tab outside the workspace or double-click it to detach.
@@ -29,6 +30,35 @@ To detach **Инспектор** from a combined window, drag its tab into the c
 To dock **Инспектор** on the right, drag its tab over **Сцена**. A cross appears in the receiving pane. Point at the right arrow and release when the outline frames the intended area. The other arrows split left, above or below. The center adds a tab. Tab drags also accept the pane edges and tab strip as drop targets.
 
 You can also drag a floating single-panel window by its title bar. Release on a target in the cross to dock, or away from the cross to place the window normally. The floating window becomes translucent during the drag. Press **Esc** to cancel.
+
+## Docking in your own Windows app
+
+Link the CMake target `xn_workspace` and include `<xn/dock.hpp>`. Register each panel with a positive ID, a tab title and either a widget form or a custom-painted surface. Widget IDs are local to each form. This example starts two independent windows.
+
+```cpp
+#include "xn/dock.hpp"
+
+int main() {
+    xn::dock::Workspace workspace(L"My app");
+    xn::ui::Form editor, properties;
+    editor.content = xn::ui::multilineField(1, L"Draft");
+    properties.content = xn::ui::textField(1, L"Untitled");
+    if (!workspace.addPanel({10, L"Editor", std::move(editor)}) ||
+        !workspace.addPanel({20, L"Properties", std::move(properties)})) return 1;
+    return workspace.run({{10}, {20}});
+}
+```
+
+`run()` opens all panels as tabs in registration order. For an explicit layout, list each panel exactly once. During a UI callback, `workspace.dockPanel(20, 10, xn::dock::Placement::right)` splits the editor and places Properties on its right. `floatPanel(20)` detaches it. `form(20)` accesses the same live controls after either operation. Closing a host returns its panels to another open host. Closing the last window ends the session.
+
+To try an independent CMake project, build the [Notes example](examples/notes/main.cpp) directly from the repository root.
+
+```sh
+cmake -S examples/notes -B build-notes
+cmake --build build-notes --config Release
+```
+
+Its [CMake file](examples/notes/CMakeLists.txt) consumes XnWidgets with `add_subdirectory` and links only `xn_workspace`. The workspace API uses portable C++ types. The native workspace backend in this release is available on Windows.
 
 ## Build from source
 

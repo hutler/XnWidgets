@@ -2,36 +2,28 @@
 #include "dock_overlay_win32.hpp"
 #include "divider_win32.hpp"
 #include "embedded_win32.hpp"
-#include "object_properties.hpp"
+#include "xn/dock.hpp"
 #include "paint_buffer_win32.hpp"
-#include "preferences.hpp"
 #include "theme_win32.hpp"
 
 #include <windows.h>
 #include <windowsx.h>
 #include <algorithm>
-#include <array>
+#include <map>
+#include <set>
 #include <cmath>
 #include <cstdlib>
 #include <list>
 #include <string>
 
-namespace {
-using namespace xn;
+namespace xn::dock::detail {
 
 constexpr wchar_t windowClass[] = L"XnWidgets.Workspace";
 constexpr int tabHeight = 34, footerHeight = 26;
-enum Panel { scene = 1, hierarchy, inspector };
-constexpr const wchar_t* panelNames[] = {L"", L"Сцена", L"Иерархия", L"Инспектор"};
-std::array<demo::ObjectProperties, 3> objects{{
-    {L"Платформа", 1, true, 0x428bca}, {L"Точка старта", 1, true, 0x47a88a},
-    {L"Источник света", 1, true, 0xffc857}
-}};
-std::unique_ptr<ui::win32::EmbeddedForm> propertyForm;
-bool loadingObject = false;
-constexpr ui::Id inspectorMessage = 1;
+struct Session;
 
 struct Host {
+    Session* owner = nullptr;
     HWND hwnd = nullptr;
     UINT dpi = 96;
     bool keepWhenEmpty = false;
@@ -62,9 +54,41 @@ struct Drag {
     bool caption = false;
 };
 
-std::list<Host> hosts; // Nodes stay at stable addresses while windows are open.
-Drag drag;
-int selectedObject = 0;
+struct RegisteredPanel {
+    Panel definition;
+    std::unique_ptr<ui::win32::EmbeddedForm> view;
+};
+
+struct Session {
+    std::wstring title;
+    std::function<ui::Theme()> theme;
+    std::map<PanelId, RegisteredPanel> panels;
+    std::vector<PanelId> order;
+    std::list<Host> hosts; // Window procedures and drag operations retain stable host addresses.
+    Drag drag;
+    bool running = false;
+    bool failed = false;
+
+    void paint(Host& h, HDC dc);
+    void arrangePanels(Host& h);
+    void updateTitle(Host& h);
+    void cancelDrag();
+    void trackDrag(POINT screen);
+    void finishTransfer(Host& source, Host& destination);
+    void finishDrag(POINT screen);
+    bool detach(Host& h, Node& group, PanelId panel, POINT screen);
+    struct Location { Host* host = nullptr; Node* group = nullptr; };
+    Location locate(PanelId id);
+    void fail() {
+        failed = true;
+        PostThreadMessageW(GetCurrentThreadId(), WM_NULL, 0, 0);
+    }
+    void press(Host& h, POINT screen, bool doubleClick);
+    void closeHost(Host& closing);
+    Host* createHost(RECT bounds);
+    LRESULT message(Host* h, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+    int run(std::vector<std::vector<PanelId>> windows);
+};
 
 int logical(int pixels, UINT dpi) { return MulDiv(pixels, 96, dpi); }
 int physical(int units, UINT dpi) { return MulDiv(units, dpi, 96); }
@@ -112,40 +136,25 @@ Rect tabRect(const Area& a, int index) {
     return {a.bounds.x + index * width, a.bounds.y, width, tabHeight};
 }
 
-void paintContent(HDC dc, PanelId panel, Rect r, const ui::Palette& p) {
-    if (panel == scene) {
-        fill(dc, r, p.background);
-        for (int x = r.x + 16; x < r.x + r.w; x += 24) fill(dc, {x, r.y, 1, r.h}, p.raised);
-        for (int y = r.y + 16; y < r.y + r.h; y += 24) fill(dc, {r.x, y, r.w, 1}, p.raised);
-        const int cx = r.x + r.w / 2, cy = r.y + r.h / 2;
-        const Rect shapes[] = {{cx - 80, cy, 160, 16}, {cx - 54, cy - 22, 16, 22},
-                               {cx + 45, cy - 51, 12, 12}};
-        for (size_t i = 0; i < objects.size(); ++i) {
-            const auto& obj = objects[i];
-            if (!obj.visible) continue;
-            auto shape = shapes[i];
-            const int w = std::max(1L, std::lround(shape.w * obj.scale));
-            const int h = std::max(1L, std::lround(shape.h * obj.scale));
-            shape = {shape.x + (shape.w - w) / 2, shape.y + (shape.h - h) / 2, w, h};
-            if (i == static_cast<size_t>(selectedObject))
-                fill(dc, {shape.x - 2, shape.y - 2, w + 4, h + 4}, p.accent);
-            fill(dc, shape, obj.color);
-        }
-    } else if (panel == hierarchy) {
-        for (int i = 0; i < static_cast<int>(objects.size()); ++i) {
-            Rect row{r.x + 8, r.y + 8 + i * 32, r.w - 16, 32};
-            if (i == selectedObject) fill(dc, row, p.selection);
-            row.x += 12;
-            row.w -= 12;
-            label(dc, row, objects[i].name.empty() ? L"Без имени" : objects[i].name.c_str(),
-                  i == selectedObject ? p.onSelection : p.text);
-        }
-    } else if (!panel) {
-        label(dc, r, L"Перетащите вкладку сюда", p.muted, DT_CENTER);
+class PanelCanvas final : public Canvas {
+public:
+    PanelCanvas(HDC dc, Rect body) : dc_(dc), body_(body) {}
+    void fill(int x, int y, int w, int h, ui::Color color) override {
+        detail::fill(dc_, {body_.x + x, body_.y + y, w, h}, color);
     }
-}
+    void text(int x, int y, int w, int h, std::wstring_view value, ui::Color color) override {
+        if (value.empty() || w <= 0 || h <= 0) return;
+        RECT r = native({body_.x + x, body_.y + y, w, h});
+        SetTextColor(dc_, ui::win32::native(color));
+        DrawTextW(dc_, value.data(), static_cast<int>(value.size()), &r,
+                  DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+    }
+private:
+    HDC dc_;
+    Rect body_;
+};
 
-void paint(Host& h, HDC dc) {
+void Session::paint(Host& h, HDC dc) {
     const auto& palette = h.appearance.colors;
     // Input, hit tests and drawing share window-local logical units.
     SetMapMode(dc, MM_ANISOTROPIC);
@@ -171,12 +180,19 @@ void paint(Host& h, HDC dc) {
                 fill(dc, tab, palette.selection);
                 fill(dc, {tab.x, tab.y + tab.h - 2, tab.w, 2}, palette.accent);
             }
-            label(dc, tab, panelNames[panel], panel == a.group->active ? palette.onSelection : palette.text, DT_CENTER);
+            label(dc, tab, panels.at(panel).definition.title.c_str(), panel == a.group->active ? palette.onSelection : palette.text, DT_CENTER);
         }
         Rect body{r.x, r.y + tabHeight, r.w, r.h - tabHeight};
         const int contentClip = SaveDC(dc);
         IntersectClipRect(dc, body.x, body.y, body.x + body.w, body.y + body.h);
-        paintContent(dc, a.group->active, body, palette);
+        if (PanelId id = a.group->active) {
+            if (auto* surface = std::get_if<Surface>(&panels.at(id).definition.content)) {
+                PanelCanvas canvas(dc, body);
+                if (body.w > 0 && body.h > 0) surface->paint(canvas, body.w, body.h, palette);
+            }
+        } else {
+            label(dc, body, L"Перетащите вкладку сюда", palette.muted, DT_CENTER);
+        }
         RestoreDC(dc, contentClip);
         RestoreDC(dc, saved);
     }
@@ -196,49 +212,36 @@ void redraw(Host* h) {
     if (h && h->hwnd) InvalidateRect(h->hwnd, nullptr, FALSE);
 }
 
-ui::Form inspectorFields(const ui::Theme& theme) {
-    ui::Form form;
-    form.title = L"Свойства объекта";
-    form.padding = 8;
-    form.theme = theme;
-    form.content = ui::scrollArea(ui::column({demo::properties::editors(objects[selectedObject], 78),
-                                             ui::label(L"", inspectorMessage)}));
-    form.onChange = [](ui::FormView& view, ui::Id id) {
-        if (loadingObject) return;
-        auto edit = demo::properties::edit(objects[selectedObject], view, id);
-        if (id == demo::properties::scale)
-            view.setText(inspectorMessage, edit == demo::properties::Edit::invalidScale ? demo::properties::scaleHint : L"");
-        if (edit == demo::properties::Edit::applied)
-            for (Host& window : hosts) redraw(&window);
-    };
-    return form;
-}
-
-void arrangePanels(Host& h) {
+void Session::arrangePanels(Host& h) {
     std::vector<DockDivider> positions;
-    auto panels = areas(h, nullptr, &positions);
-    for (const auto& a : panels) {
-        const auto& tabs = a.group->tabs;
-        if (std::find(tabs.begin(), tabs.end(), inspector) == tabs.end()) continue;
-        if (!propertyForm || !propertyForm->window())
-            propertyForm = ui::win32::embed(h.hwnd, inspectorFields(h.theme));
-        if (!propertyForm) break;
-        HWND child = propertyForm->window();
-        if (GetParent(child) != h.hwnd) {
-            ShowWindow(child, SW_HIDE);
-            if (!SetParent(child, h.hwnd)) break;
-            propertyForm->setTheme(h.theme);
-        }
-        if (a.group->active != inspector) {
-            ShowWindow(child, SW_HIDE);
-        } else {
-            auto r = a.bounds;
-            auto x = physical(r.x, h.dpi), y = physical(r.y + tabHeight, h.dpi);
+    for (const Area& a : areas(h, nullptr, &positions)) {
+        for (PanelId id : a.group->tabs) {
+            auto& panel = panels.at(id);
+            auto* form = std::get_if<ui::Form>(&panel.definition.content);
+            if (!form) continue;
+            if (!panel.view) {
+                auto content = *form;
+                if (content.title.empty()) content.title = panel.definition.title;
+                if (theme) content.theme = h.theme;
+                panel.view = ui::win32::embed(h.hwnd, std::move(content));
+                if (!panel.view) { fail(); return; }
+            }
+            HWND child = panel.view->window();
+            if (GetParent(child) != h.hwnd) {
+                ShowWindow(child, SW_HIDE);
+                if (!SetParent(child, h.hwnd)) { fail(); return; }
+                if (theme) panel.view->setTheme(h.theme);
+            }
+            if (a.group->active != id) {
+                ShowWindow(child, SW_HIDE);
+                continue;
+            }
+            const Rect r = a.bounds;
+            const int x = physical(r.x, h.dpi), y = physical(r.y + tabHeight, h.dpi);
             SetWindowPos(child, nullptr, x, y, physical(r.x + r.w, h.dpi) - x,
                          std::max(0, physical(r.y + r.h, h.dpi) - y),
                          SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS | SWP_SHOWWINDOW);
         }
-        break;
     }
     h.bars.resize(positions.size());
     for (size_t i = 0; i < positions.size(); ++i) {
@@ -247,7 +250,7 @@ void arrangePanels(Host& h) {
         bar.node = pos.branch;
         if (!bar.divider) {
             auto handle = std::make_unique<ui::win32::Divider>();
-            if (!handle->create(h.hwnd, static_cast<int>(i + 1), L"Разделитель панелей", [&h, i](double value) {
+            if (!handle->create(h.hwnd, static_cast<int>(i + 1), L"Разделитель панелей", [this, &h, i](double value) {
                 h.bars[i].node->ratio = value;
                 arrangePanels(h);
             })) continue;
@@ -263,16 +266,16 @@ void arrangePanels(Host& h) {
     RedrawWindow(h.hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
 }
 
-void updateTitle(Host& h) {
-    std::wstring title;
+void Session::updateTitle(Host& h) {
+    std::wstring caption;
     for (const Area& a : areas(h)) {
         if (!a.group->active) continue;
-        if (!title.empty()) title += L" + ";
-        title += panelNames[a.group->active];
+        if (!caption.empty()) caption += L" + ";
+        caption += panels.at(a.group->active).definition.title;
     }
-    if (!title.empty()) title += L" — ";
-    title += L"XnWidgets";
-    SetWindowTextW(h.hwnd, title.c_str());
+    if (!caption.empty() && !title.empty()) caption += L" — ";
+    caption += title;
+    SetWindowTextW(h.hwnd, caption.c_str());
     arrangePanels(h);
 }
 
@@ -283,7 +286,7 @@ void redrawFooter(Host& h) {
     InvalidateRect(h.hwnd, &r, FALSE);
 }
 
-void cancelDrag() {
+void Session::cancelDrag() {
     if (!drag.from) return;
     auto hwnd = drag.from->hwnd;
     if (drag.over) {
@@ -301,7 +304,7 @@ void cancelDrag() {
     }
 }
 
-void trackDrag(POINT screen) {
+void Session::trackDrag(POINT screen) {
     if (!drag.from) return;
     if (!drag.moving) {
         UINT dpi = drag.from->dpi;
@@ -396,11 +399,10 @@ void trackDrag(POINT screen) {
     if (!drag.caption) SetCursor(LoadCursorW(nullptr, target || drag.canDetach ? IDC_SIZEALL : IDC_NO));
 }
 
-void detach(Host& h, Node& group, PanelId panel, POINT screen);
 
-void finishTransfer(Host& source, Host& destination) {
+void Session::finishTransfer(Host& source, Host& destination) {
     updateTitle(destination);
-    if (&source == &destination) return;
+    if (failed || &source == &destination) return;
     if (!source.keepWhenEmpty && !source.root.first && source.root.tabs.empty()) {
         DestroyWindow(source.hwnd);
     } else {
@@ -408,7 +410,7 @@ void finishTransfer(Host& source, Host& destination) {
     }
 }
 
-void finishDrag(POINT screen) {
+void Session::finishDrag(POINT screen) {
     if (!drag.from) return;
     if (!drag.caption) trackDrag(screen);
     const Drag done = drag;
@@ -422,7 +424,6 @@ void finishDrag(POINT screen) {
     }
 }
 
-Host* createHost(RECT bounds);
 
 RECT workArea(HMONITOR monitor) {
     MONITORINFO info{};
@@ -439,7 +440,7 @@ RECT detachedBounds(POINT screen, RECT work, UINT dpi) {
     return {x, y, x + w, y + height};
 }
 
-void detach(Host& h, Node& group, PanelId panel, POINT screen) {
+bool Session::detach(Host& h, Node& group, PanelId panel, POINT screen) {
     const RECT work = workArea(MonitorFromPoint(screen, MONITOR_DEFAULTTONEAREST));
     if (Host* next = createHost(detachedBounds(screen, work, h.dpi))) {
         // A drop can create a window on a display with a different scale than the source.
@@ -450,14 +451,30 @@ void detach(Host& h, Node& group, PanelId panel, POINT screen) {
         }
         if (!movePanel(h.root, group, panel, next->root, Zone::tabs)) {
             DestroyWindow(next->hwnd);
-            return;
+            return false;
         }
         finishTransfer(h, *next);
+        if (failed) return false;
         ShowWindow(next->hwnd, SW_SHOWNORMAL);
+        return true;
     }
+    return false;
 }
 
-void press(Host& h, POINT screen, bool doubleClick) {
+Session::Location Session::locate(PanelId id) {
+    if (running && !failed && panels.count(id)) {
+        for (Host& h : hosts) {
+            if (!h.hwnd) continue;
+            for (const Area& a : areas(h)) {
+                const auto& tabs = a.group->tabs;
+                if (std::find(tabs.begin(), tabs.end(), id) != tabs.end()) return {&h, a.group};
+            }
+        }
+    }
+    return {};
+}
+
+void Session::press(Host& h, POINT screen, bool doubleClick) {
     const Point p = local(h, screen);
     for (const Area& a : areas(h)) {
         if (!a.bounds.contains(p)) continue;
@@ -474,19 +491,10 @@ void press(Host& h, POINT screen, bool doubleClick) {
             }
             return;
         }
-        if (a.group->active == hierarchy) {
-            const int y = p.y - a.bounds.y - tabHeight - 8;
-            if (y >= 0 && y < static_cast<int>(objects.size()) * 32 && selectedObject != y / 32 &&
-                p.x >= a.bounds.x + 8 && p.x < a.bounds.x + a.bounds.w - 8) {
-                selectedObject = y / 32;
-                if (propertyForm && propertyForm->window()) {
-                    loadingObject = true;
-                    demo::properties::load(*propertyForm, objects[selectedObject]);
-                    propertyForm->setText(inspectorMessage, L"");
-                    loadingObject = false;
-                }
-                for (Host& window : hosts) redraw(&window);
-            }
+        if (a.group->active && p.y >= a.bounds.y + tabHeight) {
+            auto* surface = std::get_if<Surface>(&panels.at(a.group->active).definition.content);
+            if (surface && surface->onPress) surface->onPress(p.x - a.bounds.x, p.y - a.bounds.y - tabHeight,
+                                                              a.bounds.w, a.bounds.h - tabHeight);
         }
         return;
     }
@@ -498,7 +506,7 @@ POINT screenPoint(HWND hwnd, LPARAM packed) {
     return p;
 }
 
-void closeHost(Host& closing) {
+void Session::closeHost(Host& closing) {
     cancelDrag();
     for (Host& other : hosts) {
         if (&other == &closing || !other.hwnd) continue;
@@ -522,14 +530,19 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         h->dpi = GetDpiForWindow(hwnd);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(h));
     }
-    if (!h) return DefWindowProcW(hwnd, msg, wp, lp);
+    return h ? h->owner->message(h, hwnd, msg, wp, lp) : DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+LRESULT Session::message(Host* h, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_CREATE || msg == WM_SETTINGCHANGE || msg == WM_SYSCOLORCHANGE ||
-        msg == WM_THEMECHANGED || msg == demo::themeChangeMessage()) {
-        const auto preferences = demo::loadSettings();
-        h->theme = demo::makeTheme(preferences.choice, preferences.accent);
+        msg == WM_THEMECHANGED) {
+        h->theme = theme ? theme() : ui::Theme{};
         h->appearance = ui::win32::resolve(h->theme);
         for (auto& bar : h->bars) if (bar.divider) bar.divider->setAppearance(h->appearance, h->theme);
-        if (propertyForm && GetParent(propertyForm->window()) == hwnd) propertyForm->setTheme(h->theme);
+        if (theme) for (auto& entry : panels) {
+            auto& view = entry.second.view;
+            if (view && GetParent(view->window()) == hwnd) view->setTheme(h->theme);
+        }
         ui::win32::applyCaption(hwnd, h->appearance);
         redraw(h);
     }
@@ -551,7 +564,7 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_PAINT: {
         PAINTSTRUCT ps;
         HDC screen = BeginPaint(hwnd, &ps);
-        h->buffer.present(hwnd, screen, ps.rcPaint, [h](HDC dc) { paint(*h, dc); });
+        h->buffer.present(hwnd, screen, ps.rcPaint, [this, h](HDC dc) { paint(*h, dc); });
         EndPaint(hwnd, &ps);
         return 0;
     }
@@ -656,15 +669,16 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
         h->hwnd = nullptr;
         if (std::none_of(hosts.begin(), hosts.end(), [](const Host& w) { return w.hwnd; }))
-            PostQuitMessage(0);
+            PostThreadMessageW(GetCurrentThreadId(), WM_NULL, 0, 0);
         break;
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
-Host* createHost(RECT bounds) {
+Host* Session::createHost(RECT bounds) {
     Host& h = hosts.emplace_back();
-    HWND hwnd = CreateWindowExW(0, windowClass, L"XnWidgets", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+    h.owner = this;
+    HWND hwnd = CreateWindowExW(0, windowClass, title.c_str(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
         bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top,
         nullptr, nullptr, GetModuleHandleW(nullptr), &h);
     if (!hwnd) {
@@ -684,48 +698,141 @@ RECT inset(RECT r) {
     InflateRect(&r, -(r.right - r.left) / 12, -(r.bottom - r.top) / 10);
     return r;
 }
-} // namespace
-
-int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
+int Session::run(std::vector<std::vector<PanelId>> windows) {
+    if (running || order.empty()) return 1;
+    if (windows.empty()) windows.push_back(order);
+    std::set<PanelId> seen;
+    for (const auto& tabs : windows) {
+        if (tabs.empty()) return 1;
+        for (PanelId id : tabs)
+            if (!panels.count(id) || !seen.insert(id).second) return 1;
+    }
+    if (seen.size() != panels.size()) return 1;
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    WNDCLASSW cls{};
-    cls.style = CS_DBLCLKS;
-    cls.hInstance = instance;
-    cls.lpfnWndProc = windowProc;
-    cls.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    cls.lpszClassName = windowClass;
-    if (!RegisterClassW(&cls)) return 1;
+    static const ATOM atom = [] {
+        WNDCLASSW cls{};
+        cls.style = CS_DBLCLKS;
+        cls.hInstance = GetModuleHandleW(nullptr);
+        cls.lpfnWndProc = windowProc;
+        cls.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        cls.lpszClassName = windowClass;
+        return RegisterClassW(&cls);
+    }();
+    if (!atom) return 1;
 
     std::vector<HMONITOR> monitors;
     EnumDisplayMonitors(nullptr, nullptr, collectMonitor, reinterpret_cast<LPARAM>(&monitors));
-    HMONITOR primary = MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY);
-    auto secondary = std::find_if(monitors.begin(), monitors.end(), [primary](HMONITOR m) { return m != primary; });
-    RECT left = workArea(primary), right = left;
-    if (secondary != monitors.end()) {
-        right = workArea(*secondary);
-    } else {
-        left.right = right.left = left.left + (left.right - left.left) / 2;
+    if (monitors.empty()) return 1;
+    const auto primary = MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY);
+    const auto first = std::find(monitors.begin(), monitors.end(), primary);
+    if (first != monitors.end()) std::iter_swap(monitors.begin(), first);
+
+    running = true;
+    failed = false;
+    for (size_t i = 0; i < windows.size(); ++i) {
+        RECT work = workArea(monitors[i % monitors.size()]);
+        if (windows.size() == 2 && monitors.size() == 1) {
+            const LONG mid = work.left + (work.right - work.left) / 2;
+            if (i == 0) work.right = mid;
+            else work.left = mid;
+        }
+        RECT r = inset(work);
+        const int offset = static_cast<int>((i / monitors.size()) % 8) * 20;
+        if (windows.size() > 2) OffsetRect(&r, std::min<LONG>(offset, work.right - r.right),
+                                          std::min<LONG>(offset, work.bottom - r.bottom));
+        Host* h = createHost(r);
+        if (!h) { failed = true; break; }
+        h->keepWhenEmpty = i == 0;
+        h->root.tabs = std::move(windows[i]);
+        h->root.active = h->root.tabs.front();
+        updateTitle(*h);
+        if (failed) break;
     }
-    Host* editor = createHost(inset(left));
-    Host* tools = createHost(inset(right));
-    if (!editor || !tools) return 1;
-    editor->keepWhenEmpty = true;
-    editor->root.tabs = {scene, hierarchy};
-    editor->root.active = scene;
-    tools->root.tabs = {inspector};
-    tools->root.active = inspector;
-    updateTitle(*editor);
-    updateTitle(*tools);
-    ShowWindow(tools->hwnd, SW_SHOWNOACTIVATE);
-    ShowWindow(editor->hwnd, show);
+    if (!failed) {
+        for (Host& h : hosts) if (!h.keepWhenEmpty) ShowWindow(h.hwnd, SW_SHOWNOACTIVATE);
+        STARTUPINFOW startup{};
+        startup.cb = sizeof(startup);
+        GetStartupInfoW(&startup);
+        ShowWindow(hosts.front().hwnd, startup.dwFlags & STARTF_USESHOWWINDOW ? startup.wShowWindow : SW_SHOWNORMAL);
+    }
 
     MSG msg{};
-    while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
-        if (propertyForm && IsChild(propertyForm->window(), msg.hwnd) &&
-            IsDialogMessageW(propertyForm->window(), &msg)) continue;
-        TranslateMessage(&msg);
-        DispatchMessageW(&msg);
+    int result = 0;
+    while (!failed) {
         hosts.remove_if([](const Host& h) { return !h.hwnd; });
+        if (hosts.empty()) break;
+        const BOOL received = GetMessageW(&msg, nullptr, 0, 0);
+        if (received <= 0) { result = received < 0 ? 1 : static_cast<int>(msg.wParam); break; }
+        bool handled = false;
+        for (const auto& entry : panels) {
+            const auto& view = entry.second.view;
+            if (!view) continue;
+            const HWND child = view->window();
+            if ((msg.hwnd == child || IsChild(child, msg.hwnd)) && IsDialogMessageW(child, &msg)) {
+                handled = true;
+                break;
+            }
+        }
+        if (!handled) { TranslateMessage(&msg); DispatchMessageW(&msg); }
     }
-    return static_cast<int>(msg.wParam);
+    cancelDrag();
+    for (Host& h : hosts) if (h.hwnd) DestroyWindow(h.hwnd);
+    for (auto& entry : panels) entry.second.view.reset();
+    hosts.clear();
+    running = false;
+    return failed ? 1 : result;
 }
+
+} // namespace xn::dock::detail
+
+namespace xn::dock {
+
+Workspace::Workspace(std::wstring title, std::function<ui::Theme()> theme)
+    : session_(std::make_unique<detail::Session>()) {
+    session_->title = std::move(title);
+    session_->theme = std::move(theme);
+}
+Workspace::~Workspace() = default;
+
+bool Workspace::addPanel(Panel panel) {
+    if (session_->running || panel.id <= 0 || panel.title.empty() || session_->panels.count(panel.id)) return false;
+    if (auto* form = std::get_if<ui::Form>(&panel.content)) {
+        if (!form->menus.empty() || !std::isfinite(form->scale) || form->scale <= 0) return false;
+    } else if (!std::get<Surface>(panel.content).paint) return false;
+    const auto id = panel.id;
+    session_->panels.emplace(id, detail::RegisteredPanel{std::move(panel), {}});
+    session_->order.push_back(id);
+    return true;
+}
+
+int Workspace::run(std::vector<std::vector<PanelId>> windows) { return session_->run(std::move(windows)); }
+
+bool Workspace::dockPanel(PanelId panel, PanelId target, Placement placement) {
+    const auto from = session_->locate(panel), to = session_->locate(target);
+    if (!from.host || !to.host || panel == target) return false;
+    session_->cancelDrag();
+    if (!movePanel(from.host->root, *from.group, panel, *to.group, placement)) return false;
+    session_->finishTransfer(*from.host, *to.host);
+    return !session_->failed;
+}
+
+bool Workspace::floatPanel(PanelId panel) {
+    const auto from = session_->locate(panel);
+    if (!from.host || (!from.host->keepWhenEmpty && !from.host->root.first && from.group->tabs.size() == 1)) return false;
+    session_->cancelDrag();
+    RECT r{};
+    GetWindowRect(from.host->hwnd, &r);
+    return session_->detach(*from.host, *from.group, panel, {(r.left + r.right) / 2, (r.top + r.bottom) / 2});
+}
+
+ui::FormView* Workspace::form(PanelId id) const {
+    const auto it = session_->panels.find(id);
+    if (it == session_->panels.end() || !it->second.view || !it->second.view->window()) return nullptr;
+    return it->second.view.get();
+}
+
+void Workspace::repaint() {
+    for (auto& h : session_->hosts) detail::redraw(&h);
+}
+
+} // namespace xn::dock

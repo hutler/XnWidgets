@@ -104,7 +104,7 @@ private:
     void setProgressValue(Id id, int value) override;
     int showDialog(Form form) override { return runWindow(std::move(form), GetAncestor(window_, GA_ROOT)); }
     void closeWithResult(int result) override {
-        if (embedded_) DestroyWindow(window_);
+        if (embedded_) PostMessageW(GetParent(window_), WM_CLOSE, 0, 0);
         else EndDialog(window_, result);
     }
     std::optional<int> sliderValue(Id id) const override;
@@ -1056,7 +1056,10 @@ INT_PTR CALLBACK Dialog::procedure(HWND window, UINT msg, WPARAM wp, LPARAM lp) 
     if (msg == WM_INITDIALOG) {
         self = reinterpret_cast<Dialog*>(lp);
         SetWindowLongPtrW(window, DWLP_USER, lp);
-        if (!self->initialize(window)) self->closeWithResult(1);
+        if (!self->initialize(window)) {
+            if (self->embedded_) DestroyWindow(window);
+            else self->closeWithResult(1);
+        }
         else if (!self->embedded_) {
             HWND first = GetNextDlgTabItem(window, nullptr, FALSE);
             if (first) { SetFocus(first); return FALSE; }
