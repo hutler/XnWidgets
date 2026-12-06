@@ -40,5 +40,6 @@ int runExample() {
                                ui::label(wordCount(initial), count)});
     if (!notes.addPanel({draft, L"Черновик", std::move(editor)}) ||
         !notes.addPanel({details, L"Сведения", std::move(info)})) return 1;
+    if (!notes.setViewMenu(L"Вид", {details}, L"Сбросить раскладку")) return 1;
     return notes.run({{draft}, {details}});
 }

@@ -300,6 +300,123 @@ void checkNotesRestarts(const wchar_t* exe, std::wstring& desktop, const NotesPr
     }
 }
 
+HMENU viewMenu(HWND host, bool detailsVisible) {
+    HMENU bar = GetMenu(host), menu = GetSubMenu(bar, 0);
+    wchar_t caption[64]{};
+    require(menu && GetMenuStringW(bar, 0, caption, 64, MF_BYPOSITION) && std::wstring(caption) == L"Вид",
+            "native View menu on workspace host");
+    require(GetMenuStringW(menu, 0, caption, 64, MF_BYPOSITION) && std::wstring(caption) == L"Сведения" &&
+            GetMenuStringW(menu, 2, caption, 64, MF_BYPOSITION) && std::wstring(caption) == L"Сбросить раскладку",
+            "toggle and reset commands available");
+    require(bool(GetMenuState(menu, 0, MF_BYPOSITION) & MF_CHECKED) == detailsVisible, "panel checkmark");
+    return menu;
+}
+
+void viewCommand(HWND host, bool visible, int item = 0) {
+    const UINT command = GetMenuItemID(viewMenu(host, visible), item);
+    SendMessageW(host, WM_COMMAND, command, 0);
+}
+
+void checkNotesView(const wchar_t* exe, std::wstring& desktop) {
+    constexpr auto draftTitle = L"Черновик — Заметки", infoTitle = L"Сведения — Заметки";
+    RECT initialMain{}, initialTool{}, floating{}, divider{};
+    {
+        DemoProcess demo;
+        demo.start(exe, desktop);
+        HWND main = demo.window(hostClass, draftTitle), tool = demo.window(hostClass, infoTitle);
+        initialMain = bounds(main);
+        initialTool = bounds(tool);
+        require(SetWindowPos(tool, nullptr, initialTool.left + 13, initialTool.top + 17, initialTool.right - initialTool.left - 19,
+                             initialTool.bottom - initialTool.top - 23, SWP_NOZORDER | SWP_NOACTIVATE), "move floating details");
+        floating = bounds(tool);
+        maximizeNotes(tool, true);
+        viewCommand(tool, true);
+        require(!IsWindowVisible(tool) && IsWindowVisible(main), "hide single-panel floating window");
+        viewMenu(main, false);
+        closeNotes(demo, main);
+    }
+    {
+        DemoProcess demo;
+        demo.start(exe, desktop);
+        HWND main = demo.window(hostClass, draftTitle);
+        HWND host = nullptr;
+        while ((host = FindWindowExW(nullptr, host, hostClass, nullptr))) {
+            DWORD pid;
+            GetWindowThreadProcessId(host, &pid);
+            require(pid != demo.pid || host == main || !IsWindowVisible(host), "floating window stays hidden after restart");
+        }
+        viewCommand(main, false);
+        HWND tool = demo.window(hostClass, infoTitle);
+        require(IsZoomed(tool), "previously maximized floating panel stays maximized when shown");
+        maximizeNotes(tool, false);
+        RECT r = bounds(tool);
+        require(EqualRect(&r, &floating), "floating panel returns to previous outer rectangle");
+        GetClientRect(main, &r);
+        drag(tool, toScreen(tool, 12, 12), toScreen(main, r.right - 5, r.bottom / 2));
+        HWND bar = FindWindowExW(main, nullptr, L"XnWidgets.Splitter", nullptr);
+        const auto half = bounds(bar);
+        POINT grab{(half.left + half.right) / 2, (half.top + half.bottom) / 2}, end{grab.x - r.right / 9, grab.y};
+        pointer(bar, WM_LBUTTONDOWN, grab);
+        pointer(bar, WM_MOUSEMOVE, end);
+        pointer(bar, WM_LBUTTONUP, end);
+        divider = bounds(bar);
+        require(divider.left < half.left - 2, "non-default divider position");
+        viewCommand(main, true);
+        HWND draft = FindWindowExW(main, nullptr, L"#32770", L"Черновик");
+        require(!IsWindow(bar) && bounds(draft).right > divider.right && IsWindowVisible(main), "hidden split frees its space");
+        closeNotes(demo, main);
+    }
+    {
+        DemoProcess demo;
+        demo.start(exe, desktop);
+        HWND main = demo.window(hostClass, draftTitle);
+        HWND info = FindWindowExW(main, nullptr, L"#32770", L"Сведения");
+        require(info && !IsWindowVisible(info) && !FindWindowExW(main, nullptr, L"XnWidgets.Splitter", nullptr),
+                "right split stays hidden across restart");
+        viewCommand(main, false);
+        auto r = bounds(FindWindowExW(main, nullptr, L"XnWidgets.Splitter", nullptr));
+        require(EqualRect(&divider, &r) && IsWindowVisible(info) && std::abs(bounds(info).left - r.right) <= 1,
+                "right split restored at exact divider position");
+        const auto tab = toScreen(main, 16, 12);
+        drag(main, {bounds(info).left + 14, tab.y}, tab);
+        viewCommand(main, true);
+        closeNotes(demo, main);
+    }
+    {
+        DemoProcess demo;
+        demo.start(exe, desktop);
+        HWND main = demo.window(hostClass, draftTitle);
+        HWND info = FindWindowExW(main, nullptr, L"#32770", L"Сведения");
+        require(info && !IsWindowVisible(info), "second tab stays hidden after restart");
+        viewCommand(main, false);
+        require(IsWindowVisible(info) && !FindWindowExW(main, nullptr, L"XnWidgets.Splitter", nullptr), "restored tab selected");
+        const auto first = toScreen(main, 16, 12);
+        pointer(main, WM_LBUTTONDOWN, first);
+        pointer(main, WM_LBUTTONUP, first);
+        require(!IsWindowVisible(info), "first tab is still Draft");
+        HWND title = FindWindowExW(info, nullptr, L"Edit", nullptr);
+        SendMessageW(title, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"До сброса"));
+        viewCommand(main, true);
+        viewCommand(main, false, 2);
+        HWND tool = demo.window(hostClass, infoTitle);
+        wchar_t value[32]{};
+        SendMessageW(title, WM_GETTEXT, 32, reinterpret_cast<LPARAM>(value));
+        require(GetParent(info) == tool && IsWindowVisible(title) && std::wstring(value) == L"До сброса",
+                "reset shows the hidden panel with its live edits");
+        viewMenu(tool, true);
+        closeNotes(demo, main);
+    }
+    {
+        DemoProcess demo;
+        demo.start(exe, desktop);
+        HWND main = demo.window(hostClass, draftTitle), tool = demo.window(hostClass, infoTitle);
+        const auto a = bounds(main), b = bounds(tool);
+        require(EqualRect(&a, &initialMain) && EqualRect(&b, &initialTool), "reset initial two window layout survives restart");
+        viewMenu(main, true);
+        closeNotes(demo, main);
+    }
+}
+
 void checkNotes(const wchar_t* exe, std::wstring& desktop) {
     DemoProcess demo;
     demo.start(exe, desktop);
@@ -567,9 +684,10 @@ int wmain(int argc, wchar_t** argv) {
     const bool mixed = std::wstring(argv[2]) == L"--mixed";
     bool unavailable = false;
     int status = win32test::onDesktop([&](std::wstring& desktop) {
-        if (std::wstring(argv[2]) == L"--notes" || std::wstring(argv[2]) == L"--notes-restart") {
+        if (std::wstring(argv[2]) == L"--notes" || std::wstring(argv[2]) == L"--notes-restart" || std::wstring(argv[2]) == L"--notes-view") {
             NotesProfile profile;
             if (std::wstring(argv[2]) == L"--notes") checkNotes(argv[1], desktop);
+            else if (std::wstring(argv[2]) == L"--notes-view") checkNotesView(argv[1], desktop);
             else checkNotesRestarts(argv[1], desktop, profile);
             return;
         }

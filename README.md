@@ -2,7 +2,7 @@
 
 A compact C++17 desktop UI library with a declarative widget tree, native windows and optional docking. The public widget and theme descriptions live in `include/xn`. The library uses Win32, X11 and AppKit directly.
 
-## Platform support in 0.7.0
+## Platform support in 0.8.0
 
 | Platform | Available |
 | --- | --- |
@@ -54,6 +54,10 @@ int main() {
 To remember a layout, call `workspace.setLayoutFile(path)` before `run()` and keep panel IDs stable across releases. With persistence enabled, closing the first window saves the whole workspace and ends the session. Closing a floating window returns its panels to another host. The next launch restores tab order and selection, split directions and proportions, monitor placement, normal window sizes and maximized state. If a monitor is missing, its windows move onto the primary work area at the current DPI.
 
 The path belongs to the application. Notes uses `%LOCALAPPDATA%\XnWidgets\Notes\layout.xndock`. The workspace creates the parent directory and replaces the file atomically on save. A failed save makes `run()` return a nonzero result. A missing, invalid or entirely obsolete layout opens the initial windows passed to `run()`. Removed panels are pruned and new panels join the first tab group of the main host.
+
+In Notes, choose **Вид → Сведения** in either window to hide or show the details panel. Try hiding it after docking it on the right and moving the divider. Close the main window, launch Notes again and toggle **Сведения** to restore the previous split. Floating panels also remember their window position. **Вид → Сбросить раскладку** restores the two original windows and keeps the current session’s edits.
+
+To expose these commands in another application, call `workspace.setViewMenu(L"View", {20}, L"Reset layout")` after registering your panels and before `run()`. During the session, `setPanelVisible(id, visible)`, `isPanelVisible(id)` and `resetLayout()` provide the same operations through the API. An inactive tab still counts as visible. A hidden panel keeps its place in the saved layout and its form stays available for in-session updates. Layouts saved by version 0.7.0 are supported.
 
 To try an independent CMake project, build the [Notes example](examples/notes/main.cpp) directly from the repository root.
 

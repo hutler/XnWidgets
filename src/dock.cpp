@@ -5,6 +5,21 @@
 
 namespace xn {
 
+PanelId Node::firstVisibleTab() const {
+    for (PanelId id : tabs) if (!hidden.count(id)) return id;
+    return 0;
+}
+
+bool Node::hasVisiblePanels() const {
+    return first ? first->hasVisiblePanels() || second->hasVisiblePanels() : visibleTabs() != 0;
+}
+
+Node* Node::findPanel(PanelId panel) {
+    if (!first) return std::find(tabs.begin(), tabs.end(), panel) != tabs.end() ? this : nullptr;
+    if (Node* group = first->findPanel(panel)) return group;
+    return second->findPanel(panel);
+}
+
 bool Rect::contains(Point p) const {
     return p.x >= x && p.y >= y && p.x < x + w && p.y < y + h;
 }
@@ -23,10 +38,10 @@ static void divide(Rect bounds, Axis axis, ui::SplitRange range, double ratio, R
 }
 
 static int minimum(const Node& node, Axis axis, const Node* vacated) {
-    if (!node.first) return axis == Axis::horizontal ? 80 : 56;
-    if (node.first.get() == vacated) return minimum(*node.second, axis, vacated);
-    if (node.second.get() == vacated) return minimum(*node.first, axis, vacated);
+    if (&node == vacated) return 0;
+    if (!node.first) return node.visibleTabs() ? (axis == Axis::horizontal ? 80 : 56) : 0;
     const int a = minimum(*node.first, axis, vacated), b = minimum(*node.second, axis, vacated);
+    if (!a || !b) return a + b;
     return node.axis == axis ? a + ui::splitterThickness + b : std::max(a, b);
 }
 
@@ -36,14 +51,15 @@ static void collect(Node& node, Rect bounds, const Node* vacated, std::vector<Ar
         areas.push_back({&node, bounds});
         return;
     }
-    if (node.first.get() == vacated || node.second.get() == vacated) {
-        Node& remaining = node.first.get() == vacated ? *node.second : *node.first;
+    const int aMin = minimum(*node.first, node.axis, vacated), bMin = minimum(*node.second, node.axis, vacated);
+    if (!aMin || !bMin) {
+        Node& remaining = bMin ? *node.second : *node.first;
         collect(remaining, bounds, vacated, areas, dividers);
         return;
     }
     Rect a, b;
     const auto range = ui::splitRange(node.axis == Axis::horizontal ? bounds.w : bounds.h, ui::splitterThickness,
-        minimum(*node.first, node.axis, vacated), minimum(*node.second, node.axis, vacated));
+        aMin, bMin);
     if (dividers) dividers->push_back({&node, bounds, range});
     divide(bounds, node.axis, range, node.ratio, a, b);
     collect(*node.first, a, vacated, areas, dividers);
@@ -106,10 +122,10 @@ static void collapseEmpty(Node& node) {
 
 bool movePanel(Node& sourceRoot, Node& source, PanelId panel, Node& target, Zone zone) {
     auto it = std::find(source.tabs.begin(), source.tabs.end(), panel);
-    if (it == source.tabs.end() || target.first) return false;
-    if (&source == &target && (zone == Zone::tabs || source.tabs.size() == 1)) return false;
+    if (it == source.tabs.end() || source.hidden.count(panel) || target.first) return false;
+    if (&source == &target && (zone == Zone::tabs || source.visibleTabs() == 1)) return false;
 
-    if (target.tabs.empty()) zone = Zone::tabs;
+    if (!target.visibleTabs()) zone = Zone::tabs;
     std::unique_ptr<Node> existing, incoming;
     if (zone == Zone::tabs) {
         target.tabs.push_back(panel);
@@ -121,7 +137,7 @@ bool movePanel(Node& sourceRoot, Node& source, PanelId panel, Node& target, Zone
         incoming->active = panel;
     }
     source.tabs.erase(it);
-    if (source.active == panel) source.active = source.tabs.empty() ? 0 : source.tabs.front();
+    if (source.active == panel) source.active = source.firstVisibleTab();
 
     if (zone != Zone::tabs) {
         *existing = std::move(target);
@@ -145,6 +161,7 @@ Rect previewDrop(const Node& destinationRoot, Rect bounds, const Node& source, P
     Node* to = nullptr;
     auto clone = [&](auto& recurse, const Node& original, Node& node) -> void {
         node.tabs = original.tabs;
+        node.hidden = original.hidden;
         node.active = original.active;
         node.ratio = original.ratio;
         node.axis = original.axis;

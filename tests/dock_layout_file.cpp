@@ -42,7 +42,23 @@ void check() {
                          "split x 0.5 tabs 1 1 1 tabs 2 1 2"}) {
         require(decodeLayout(header + invalid, ids).empty(), "invalid tree rejected");
     }
-    require(decodeLayout("XnDock 2 1" + header.substr(header.find('\n')) + tree, ids).empty(), "unsupported version");
+    require(decodeLayout("XnDock 3 1" + header.substr(header.find('\n')) + tree, ids).empty(), "unsupported version");
+    const auto v2 = "XnDock 2 1" + header.substr(header.find('\n'));
+    auto hidden = decodeLayout(v2 + "split h 0.32\ntabs 0 2 -1 -2\ntabs 3 2 3 -4", {1,2,3,4});
+    require(hidden.size() == 1 && hidden[0].root.first->hidden.size() == 2, "retain a fully hidden split");
+    auto& branch = hidden[0].root;
+    std::vector<DockDivider> bars;
+    auto visible = xn::layout(branch, {0,0,800,400}, nullptr, &bars);
+    require(visible.size() == 1 && visible[0].group == branch.second.get() && visible[0].bounds.w == 800 &&
+            bars.empty(), "visible branch expands over hidden sibling");
+    require(movePanel(branch, *branch.second, 3, *branch.first, Zone::tabs) && branch.first &&
+            branch.second->hidden.count(4), "moving the final visible tab retains hidden slots");
+    auto saved = decodeLayout(encodeLayout({{hidden[0].frame, branch}}), {2,3,4,5});
+    require(saved.size() == 1 && saved[0].root.ratio == 0.32 && saved[0].root.first->tabs == std::vector<int>({2,3,5}) &&
+            saved[0].root.first->hidden.count(2) && saved[0].root.first->active == 3 && saved[0].root.second->active == 0,
+            "hidden tabs survive moves, retired IDs and newly registered panels");
+    for (auto invalid : {"tabs 1 1 -1", "tabs 0 2 -1 1", "tabs 0 1 2", "tabs 0 1 -2147483648"})
+        require(decodeLayout(v2 + invalid, ids).empty(), "invalid hidden or active IDs");
 }
 }
 

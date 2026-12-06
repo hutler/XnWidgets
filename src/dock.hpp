@@ -5,6 +5,7 @@
 #include "split_layout.hpp"
 #include <array>
 #include <memory>
+#include <set>
 #include <vector>
 
 namespace xn {
@@ -32,6 +33,12 @@ struct Node {
     Axis axis = Axis::horizontal;
     double ratio = 0.5;
     std::unique_ptr<Node> first, second;
+    // Hidden tabs keep their positions in tabs and in the split tree.
+    std::set<PanelId> hidden;
+    std::size_t visibleTabs() const { return tabs.size() - hidden.size(); }
+    PanelId firstVisibleTab() const;
+    Node* findPanel(PanelId panel);
+    bool hasVisiblePanels() const;
 };
 
 struct Area {

@@ -51,6 +51,11 @@ public:
     // A failed save makes run() return nonzero.
     bool setLayoutFile(std::filesystem::path path);
 
+    // Install a native menu on each host. Each listed registered panel gets a
+    // checked visibility toggle; the last command restores the initial layout.
+    // Call before run(). Captions are supplied by the application.
+    bool setViewMenu(std::wstring title, std::vector<PanelId> panels, std::wstring resetCaption);
+
     // One tab group per initial native window. The first is the persistent host.
     // An empty layout opens all panels in registration order in a single window.
     // An explicit layout must contain every registered ID exactly once.
@@ -61,6 +66,13 @@ public:
     // panel, or open it in a floating window. Return false for invalid IDs or a no-op.
     bool dockPanel(PanelId panel, PanelId target, Placement placement);
     bool floatPanel(PanelId panel);
+
+    // During run(). Inactive tabs count as visible. Showing a hidden panel
+    // selects it at its previous position. Hiding keeps its form mounted.
+    bool isPanelVisible(PanelId panel) const;
+    bool setPanelVisible(PanelId panel, bool visible);
+    // Restore the window groups passed to run(), including their default bounds.
+    bool resetLayout();
 
     // UI thread only. A mounted form keeps its view and controls across docking.
     // Returns nullptr outside run(), for unknown IDs and for painted surfaces.

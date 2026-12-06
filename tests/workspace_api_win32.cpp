@@ -24,12 +24,16 @@ void check() {
     form.onAction = [&](ui::FormView& view, ui::Id) {
         ++actions;
         scoped = scoped && workspace.form(7) == &view && !workspace.addPanel({42, L"Late", ui::Form{}}) &&
-            !workspace.setLayoutFile(L"late.xndock");
+            !workspace.setLayoutFile(L"late.xndock") && !workspace.setViewMenu(L"View", {9}, L"Reset");
         auto* other = workspace.form(9);
         if (other) other->setText(1, L"Draft");
         scoped = scoped && other && workspace.dockPanel(9, 7, dock::Placement::right) &&
             workspace.floatPanel(9) && !workspace.floatPanel(9) && workspace.dockPanel(9, 7, dock::Placement::tabs) &&
-            workspace.form(9) == other && other->text(1) == L"Draft";
+            workspace.form(9) == other && other->text(1) == L"Draft" &&
+            workspace.isPanelVisible(7) && workspace.isPanelVisible(9) &&
+            workspace.setPanelVisible(9, false) && !workspace.isPanelVisible(9) && !workspace.floatPanel(9) &&
+            !workspace.dockPanel(7, 9, dock::Placement::right) && workspace.setPanelVisible(9, false) &&
+            workspace.setPanelVisible(9, true) && workspace.isPanelVisible(9) && workspace.form(9) == other;
         view.close();
     };
     require(!workspace.addPanel({0, L"No ID", form}) && !workspace.addPanel({8, L"", form}) &&
@@ -44,6 +48,9 @@ void check() {
             workspace.run({{}, {7, 9}}) != 0 && workspace.run({{7}}) != 0,
             "invalid initial layouts are rejected");
     require(workspace.setLayoutFile(L"layout.xndock") && workspace.setLayoutFile({}), "disable persistence before run");
+    require(!workspace.isPanelVisible(7) && !workspace.setPanelVisible(7, true) && !workspace.resetLayout() &&
+            !workspace.setViewMenu(L"View", {9,9}, L"Reset") && !workspace.setViewMenu(L"View", {123}, L"Reset") &&
+            workspace.setViewMenu(L"View", {9}, L"Reset"), "configure panel commands before run");
     const auto timer = SetTimer(nullptr, 0, 20, closeForm);
     require(timer != 0, "test callback timer");
     const int first = workspace.run();

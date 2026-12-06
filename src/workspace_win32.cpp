@@ -73,8 +73,12 @@ struct Session {
     bool quitRequested = false;
     bool layoutReady = false;
     std::filesystem::path layoutFile;
+    std::vector<std::vector<PanelId>> initialWindows;
+    std::wstring menuTitle, resetCaption;
+    std::vector<PanelId> menuPanels;
 
     void paint(Host& h, HDC dc);
+    void mountPanels(Host& h, Node& node);
     void arrangePanels(Host& h);
     void updateTitle(Host& h);
     void cancelDrag();
@@ -84,6 +88,11 @@ struct Session {
     bool detach(Host& h, Node& group, PanelId panel, POINT screen);
     struct Location { Host* host = nullptr; Node* group = nullptr; };
     Location locate(PanelId id);
+    bool isVisible(PanelId id);
+    bool setVisible(PanelId id, bool visible);
+    bool resetLayout();
+    bool attachMenu(HWND window);
+    void refreshMenus();
     void fail() {
         failed = true;
         PostThreadMessageW(GetCurrentThreadId(), WM_NULL, 0, 0);
@@ -115,6 +124,13 @@ std::vector<Area> areas(Host& h, const Node* vacated = nullptr, std::vector<Dock
     return layout(h.root, dockBounds(h), vacated, dividers);
 }
 
+Node* singleFloatingGroup(Host& h) {
+    if (h.keepWhenEmpty) return nullptr;
+    const auto visible = areas(h);
+    if (visible.size() != 1 || visible.front().group->visibleTabs() != 1) return nullptr;
+    return visible.front().group;
+}
+
 Point local(const Host& h, POINT screen) {
     ScreenToClient(h.hwnd, &screen);
     return {logical(screen.x, h.dpi), logical(screen.y, h.dpi)};
@@ -137,7 +153,7 @@ void label(HDC dc, Rect r, const wchar_t* value, ui::Color color, UINT align = D
 }
 
 Rect tabRect(const Area& a, int index) {
-    const int count = static_cast<int>(a.group->tabs.size());
+    const int count = static_cast<int>(a.group->visibleTabs());
     const int width = std::min(112, a.bounds.w / std::max(1, count));
     return {a.bounds.x + index * width, a.bounds.y, width, tabHeight};
 }
@@ -179,9 +195,10 @@ void Session::paint(Host& h, HDC dc) {
         IntersectClipRect(dc, r.x, r.y, r.x + r.w, r.y + r.h);
         fill(dc, r, palette.surface);
         fill(dc, {r.x, r.y, r.w, tabHeight}, palette.raised);
-        for (int i = 0; i < static_cast<int>(a.group->tabs.size()); ++i) {
-            const auto panel = a.group->tabs[i];
-            Rect tab = tabRect(a, i);
+        int index = 0;
+        for (auto panel : a.group->tabs) {
+            if (a.group->hidden.count(panel)) continue;
+            Rect tab = tabRect(a, index++);
             if (panel == a.group->active) {
                 fill(dc, tab, palette.selection);
                 fill(dc, {tab.x, tab.y + tab.h - 2, tab.w, 2}, palette.accent);
@@ -218,36 +235,57 @@ void redraw(Host* h) {
     if (h && h->hwnd) InvalidateRect(h->hwnd, nullptr, FALSE);
 }
 
+void showHost(const Host& h, int command);
+
+void syncHostVisibility(Host& h) {
+    if (!h.keepWhenEmpty && !h.root.hasVisiblePanels()) {
+        if (IsWindowVisible(h.hwnd)) {
+            if (auto frame = captureFrame(h.hwnd)) h.startMaximized = frame->maximized;
+            ShowWindow(h.hwnd, SW_HIDE);
+        }
+    } else if (!IsWindowVisible(h.hwnd)) {
+        showHost(h, SW_SHOWNOACTIVATE);
+    }
+}
+
+void Session::mountPanels(Host& h, Node& node) {
+    if (node.first) {
+        mountPanels(h, *node.first);
+        if (!failed) mountPanels(h, *node.second);
+        return;
+    }
+    for (PanelId id : node.tabs) {
+        auto& panel = panels.at(id);
+        auto* form = std::get_if<ui::Form>(&panel.definition.content);
+        if (!form) continue;
+        if (!panel.view) {
+            auto content = *form;
+            if (content.title.empty()) content.title = panel.definition.title;
+            if (theme) content.theme = h.theme;
+            panel.view = ui::win32::embed(h.hwnd, std::move(content));
+            if (!panel.view) { fail(); return; }
+        }
+        HWND child = panel.view->window();
+        if (GetParent(child) != h.hwnd) {
+            ShowWindow(child, SW_HIDE);
+            if (!SetParent(child, h.hwnd)) { fail(); return; }
+            if (theme) panel.view->setTheme(h.theme);
+        }
+        if (node.active != id) ShowWindow(child, SW_HIDE);
+    }
+}
+
 void Session::arrangePanels(Host& h) {
     std::vector<DockDivider> positions;
     for (const Area& a : areas(h, nullptr, &positions)) {
-        for (PanelId id : a.group->tabs) {
-            auto& panel = panels.at(id);
-            auto* form = std::get_if<ui::Form>(&panel.definition.content);
-            if (!form) continue;
-            if (!panel.view) {
-                auto content = *form;
-                if (content.title.empty()) content.title = panel.definition.title;
-                if (theme) content.theme = h.theme;
-                panel.view = ui::win32::embed(h.hwnd, std::move(content));
-                if (!panel.view) { fail(); return; }
-            }
-            HWND child = panel.view->window();
-            if (GetParent(child) != h.hwnd) {
-                ShowWindow(child, SW_HIDE);
-                if (!SetParent(child, h.hwnd)) { fail(); return; }
-                if (theme) panel.view->setTheme(h.theme);
-            }
-            if (a.group->active != id) {
-                ShowWindow(child, SW_HIDE);
-                continue;
-            }
-            const Rect r = a.bounds;
-            const int x = physical(r.x, h.dpi), y = physical(r.y + tabHeight, h.dpi);
-            SetWindowPos(child, nullptr, x, y, physical(r.x + r.w, h.dpi) - x,
-                         std::max(0, physical(r.y + r.h, h.dpi) - y),
-                         SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS | SWP_SHOWWINDOW);
-        }
+        if (!a.group->active) continue;
+        auto& view = panels.at(a.group->active).view;
+        if (!view) continue;
+        const Rect r = a.bounds;
+        const int x = physical(r.x, h.dpi), y = physical(r.y + tabHeight, h.dpi);
+        SetWindowPos(view->window(), nullptr, x, y, physical(r.x + r.w, h.dpi) - x,
+                     std::max(0, physical(r.y + r.h, h.dpi) - y),
+                     SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS | SWP_SHOWWINDOW);
     }
     h.bars.resize(positions.size());
     for (size_t i = 0; i < positions.size(); ++i) {
@@ -273,6 +311,8 @@ void Session::arrangePanels(Host& h) {
 }
 
 void Session::updateTitle(Host& h) {
+    mountPanels(h, h.root);
+    if (failed) return;
     std::wstring caption;
     for (const Area& a : areas(h)) {
         if (!a.group->active) continue;
@@ -319,7 +359,7 @@ void Session::trackDrag(POINT screen) {
         drag.moving = true;
         // A floating single-tab host is the item being dragged. Let native hit
         // testing see the window below it while the tab retains mouse capture.
-        if (!drag.from->keepWhenEmpty && !drag.from->root.first && drag.source->tabs.size() == 1) {
+        if (singleFloatingGroup(*drag.from) == drag.source) {
             HWND hwnd = drag.from->hwnd;
             const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
             const LONG_PTR flags = WS_EX_LAYERED | WS_EX_TRANSPARENT;
@@ -347,7 +387,7 @@ void Session::trackDrag(POINT screen) {
         for (const Area& a : areas(h)) {
             if (!a.bounds.contains(p)) continue;
             const bool own = a.group == drag.source;
-            const bool sides = !a.group->tabs.empty() && (!own || a.group->tabs.size() > 1);
+            const bool sides = a.group->visibleTabs() && (!own || a.group->visibleTabs() > 1);
             Rect body = a.bounds;
             body.y += tabHeight;
             body.h = std::max(0, body.h - tabHeight);
@@ -413,6 +453,7 @@ void Session::finishTransfer(Host& source, Host& destination) {
         DestroyWindow(source.hwnd);
     } else {
         updateTitle(source);
+        syncHostVisibility(source);
     }
 }
 
@@ -471,10 +512,7 @@ Session::Location Session::locate(PanelId id) {
     if (running && !failed && panels.count(id)) {
         for (Host& h : hosts) {
             if (!h.hwnd) continue;
-            for (const Area& a : areas(h)) {
-                const auto& tabs = a.group->tabs;
-                if (std::find(tabs.begin(), tabs.end(), id) != tabs.end()) return {&h, a.group};
-            }
+            if (Node* group = h.root.findPanel(id)) return {&h, group};
         }
     }
     return {};
@@ -484,9 +522,10 @@ void Session::press(Host& h, POINT screen, bool doubleClick) {
     const Point p = local(h, screen);
     for (const Area& a : areas(h)) {
         if (!a.bounds.contains(p)) continue;
-        for (int i = 0; i < static_cast<int>(a.group->tabs.size()); ++i) {
-            if (!tabRect(a, i).contains(p)) continue;
-            const PanelId panel = a.group->tabs[i];
+        int index = 0;
+        for (const PanelId panel : a.group->tabs) {
+            if (a.group->hidden.count(panel)) continue;
+            if (!tabRect(a, index++).contains(p)) continue;
             a.group->active = panel;
             updateTitle(h);
             if (doubleClick) {
@@ -514,7 +553,10 @@ POINT screenPoint(HWND hwnd, LPARAM packed) {
 
 void Session::closeHost(Host& closing) {
     cancelDrag();
-    if (closing.keepWhenEmpty && !layoutFile.empty()) {
+    const bool lastVisible = std::none_of(hosts.begin(), hosts.end(), [&](const Host& h) {
+        return &h != &closing && h.hwnd && IsWindowVisible(h.hwnd);
+    });
+    if (closing.keepWhenEmpty && (!layoutFile.empty() || lastVisible)) {
         quitRequested = true;
         PostThreadMessageW(GetCurrentThreadId(), WM_NULL, 0, 0);
         return;
@@ -522,12 +564,16 @@ void Session::closeHost(Host& closing) {
     for (Host& other : hosts) {
         if (&other == &closing || !other.hwnd) continue;
         Node& target = *areas(other).front().group;
-        // The entire closing tree is discarded together, so its nodes stay valid here.
-        for (const Area& a : areas(closing)) {
-            target.tabs.insert(target.tabs.end(), a.group->tabs.begin(), a.group->tabs.end());
-        }
-        if (!target.active && !target.tabs.empty()) target.active = target.tabs.front();
+        auto merge = [&](auto& visit, const Node& n) -> void {
+            if (n.first) { visit(visit, *n.first); visit(visit, *n.second); return; }
+            target.tabs.insert(target.tabs.end(), n.tabs.begin(), n.tabs.end());
+            target.hidden.insert(n.hidden.begin(), n.hidden.end());
+        };
+        merge(merge, closing.root);
+        if (!target.active) target.active = target.firstVisibleTab();
+        if (closing.keepWhenEmpty) other.keepWhenEmpty = true;
         updateTitle(other);
+        syncHostVisibility(other);
         break;
     }
     DestroyWindow(closing.hwnd);
@@ -538,6 +584,7 @@ bool Session::saveLayout() const {
     for (const Host& h : hosts) if (h.hwnd) {
         auto frame = captureFrame(h.hwnd);
         if (!frame) return false;
+        if (!IsWindowVisible(h.hwnd)) frame->maximized = h.startMaximized;
         windows.push_back({std::move(*frame), h.root});
     }
     return replaceLayout(layoutFile, windows);
@@ -568,6 +615,17 @@ LRESULT Session::message(Host* h, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         redraw(h);
     }
     switch (msg) {
+    case WM_COMMAND:
+        if (!lp && !menuTitle.empty()) {
+            const auto command = LOWORD(wp);
+            if (command > 0 && command <= menuPanels.size()) {
+                const auto id = menuPanels[command - 1];
+                setVisible(id, !isVisible(id));
+                return 0;
+            }
+            if (command == menuPanels.size() + 1) { resetLayout(); return 0; }
+        }
+        break;
     case WM_DRAWITEM: {
         const auto& item = *reinterpret_cast<DRAWITEMSTRUCT*>(lp);
         if (h->overlay.draw(item, h->appearance.colors)) return TRUE;
@@ -618,7 +676,7 @@ LRESULT Session::message(Host* h, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_NCLBUTTONDOWN:
         h->captionGrab.reset();
-        if (wp == HTCAPTION && !h->keepWhenEmpty && !h->root.first && h->root.tabs.size() == 1)
+        if (wp == HTCAPTION && singleFloatingGroup(*h))
             h->captionGrab = POINT{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
         break;
     case WM_SYSCOMMAND:
@@ -630,7 +688,9 @@ LRESULT Session::message(Host* h, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_MOVING:
         if (h->captionGrab) {
             if (!drag.from) {
-                drag = {h, &h->root, h->root.active, *h->captionGrab};
+                Node* group = singleFloatingGroup(*h);
+                if (!group) break;
+                drag = {h, group, group->active, *h->captionGrab};
                 drag.caption = true;
             }
             if (drag.from != h || !drag.caption) break;
@@ -709,7 +769,66 @@ Host* Session::createHost(RECT bounds) {
         hosts.pop_back();
         return nullptr;
     }
+    if (!menuTitle.empty() && !attachMenu(hwnd)) {
+        DestroyWindow(hwnd);
+        hosts.pop_back();
+        return nullptr;
+    }
     return &h;
+}
+
+bool Session::attachMenu(HWND window) {
+    HMENU bar = CreateMenu(), popup = CreatePopupMenu();
+    if (!bar || !popup || !AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(popup), menuTitle.c_str())) {
+        if (popup) DestroyMenu(popup);
+        if (bar) DestroyMenu(bar);
+        return false;
+    }
+    for (size_t i = 0; i < menuPanels.size(); ++i) {
+        auto id = menuPanels[i];
+        const UINT flags = MF_STRING | (isVisible(id) ? MF_CHECKED : MF_UNCHECKED);
+        if (!AppendMenuW(popup, flags, i + 1, panels.at(id).definition.title.c_str())) {
+            DestroyMenu(bar);
+            return false;
+        }
+    }
+    if (AppendMenuW(popup, MF_SEPARATOR, 0, nullptr) &&
+        AppendMenuW(popup, MF_STRING, menuPanels.size() + 1, resetCaption.c_str()) && SetMenu(window, bar)) return true;
+    DestroyMenu(bar);
+    return false;
+}
+
+void Session::refreshMenus() {
+    if (menuTitle.empty()) return;
+    for (size_t i = 0; i < menuPanels.size(); ++i) {
+        const UINT flag = isVisible(menuPanels[i]) ? MF_CHECKED : MF_UNCHECKED;
+        for (auto& h : hosts) if (h.hwnd)
+            CheckMenuItem(GetSubMenu(GetMenu(h.hwnd), 0), static_cast<UINT>(i + 1), MF_BYCOMMAND | flag);
+    }
+}
+
+bool Session::isVisible(PanelId id) {
+    auto place = locate(id);
+    return place.group && !place.group->hidden.count(id);
+}
+
+bool Session::setVisible(PanelId id, bool visible) {
+    if (!layoutReady || quitRequested) return false;
+    auto [host, group] = locate(id);
+    if (!group) return false;
+    if (visible == !group->hidden.count(id)) return true;
+    cancelDrag();
+    if (visible) {
+        group->hidden.erase(id);
+        group->active = id;
+    } else {
+        group->hidden.insert(id);
+        if (group->active == id) group->active = group->firstVisibleTab();
+    }
+    updateTitle(*host);
+    syncHostVisibility(*host);
+    refreshMenus();
+    return !failed;
 }
 
 BOOL CALLBACK collectMonitor(HMONITOR monitor, HDC, LPRECT, LPARAM data) {
@@ -721,6 +840,73 @@ BOOL CALLBACK collectMonitor(HMONITOR monitor, HDC, LPRECT, LPARAM data) {
 RECT inset(RECT r) {
     InflateRect(&r, -(r.right - r.left) / 12, -(r.bottom - r.top) / 10);
     return r;
+}
+
+std::vector<HMONITOR> currentMonitors() {
+    std::vector<HMONITOR> monitors;
+    EnumDisplayMonitors(nullptr, nullptr, collectMonitor, reinterpret_cast<LPARAM>(&monitors));
+    const auto primary = MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY);
+    auto first = std::find(monitors.begin(), monitors.end(), primary);
+    if (first != monitors.end()) std::iter_swap(monitors.begin(), first);
+    return monitors;
+}
+
+RECT initialBounds(const std::vector<HMONITOR>& monitors, size_t i, size_t count) {
+    RECT work = workArea(monitors[i % monitors.size()]);
+    if (count == 2 && monitors.size() == 1) {
+        const LONG mid = work.left + (work.right - work.left) / 2;
+        if (i == 0) work.right = mid;
+        else work.left = mid;
+    }
+    RECT r = inset(work);
+    const int offset = static_cast<int>((i / monitors.size()) % 8) * 20;
+    if (count > 2) OffsetRect(&r, std::min<LONG>(offset, work.right - r.right),
+                              std::min<LONG>(offset, work.bottom - r.bottom));
+    return r;
+}
+
+void initialGroup(Host& host, const std::vector<PanelId>& tabs) {
+    host.root = Node{};
+    host.root.tabs = tabs;
+    host.root.active = tabs.front();
+}
+
+bool Session::resetLayout() {
+    if (!layoutReady || failed || quitRequested) return false;
+    const auto monitors = currentMonitors();
+    if (monitors.empty()) return false;
+    cancelDrag();
+    std::vector<Host*> previous;
+    for (auto& h : hosts) if (h.hwnd) previous.push_back(&h);
+    if (previous.empty()) return false;
+    Host& main = *previous.front();
+    std::vector<Host*> next{&main};
+    for (size_t i = 1; i < initialWindows.size(); ++i) {
+        auto* host = createHost(initialBounds(monitors, i, initialWindows.size()));
+        if (!host) break;
+        next.push_back(host);
+    }
+    const auto r = initialBounds(monitors, 0, initialWindows.size());
+    if (next.size() == initialWindows.size()) {
+        if (IsZoomed(main.hwnd) || IsIconic(main.hwnd)) ShowWindow(main.hwnd, SW_RESTORE);
+        if (SetWindowPos(main.hwnd, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top,
+                         SWP_NOZORDER | SWP_NOACTIVATE)) {
+            main.startMaximized = false;
+            main.keepWhenEmpty = true;
+            for (size_t i = 0; i < next.size(); ++i) {
+                initialGroup(*next[i], initialWindows[i]);
+                updateTitle(*next[i]);
+                if (failed) return false;
+            }
+            // All live forms have been reparented before their old windows are destroyed.
+            for (Host* host : previous) if (host != &main) DestroyWindow(host->hwnd);
+            for (Host* host : next) syncHostVisibility(*host);
+            refreshMenus();
+            return true;
+        }
+    }
+    for (Host* host : next) if (host != &main) DestroyWindow(host->hwnd);
+    return false;
 }
 
 void showHost(const Host& h, int command) {
@@ -753,36 +939,23 @@ int Session::run(std::vector<std::vector<PanelId>> windows) {
     }();
     if (!atom) return 1;
 
-    std::vector<HMONITOR> monitors;
-    EnumDisplayMonitors(nullptr, nullptr, collectMonitor, reinterpret_cast<LPARAM>(&monitors));
+    const auto monitors = currentMonitors();
     if (monitors.empty()) return 1;
-    const auto primary = MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY);
-    const auto first = std::find(monitors.begin(), monitors.end(), primary);
-    if (first != monitors.end()) std::iter_swap(monitors.begin(), first);
 
     running = true;
     failed = false;
     quitRequested = false;
+    initialWindows = std::move(windows);
     auto saved = layoutFile.empty() ? std::vector<WindowLayout>{} : loadLayout(layoutFile, order);
-    const size_t count = saved.empty() ? windows.size() : saved.size();
+    const size_t count = saved.empty() ? initialWindows.size() : saved.size();
     for (size_t i = 0; i < count; ++i) {
         auto monitor = saved.empty() ? monitors[i % monitors.size()] : savedMonitor(saved[i].frame, monitors);
-        RECT work = workArea(monitor);
-        if (saved.empty() && count == 2 && monitors.size() == 1) {
-            const LONG mid = work.left + (work.right - work.left) / 2;
-            if (i == 0) work.right = mid;
-            else work.left = mid;
-        }
-        RECT r = inset(work);
-        const int offset = static_cast<int>((i / monitors.size()) % 8) * 20;
-        if (saved.empty() && count > 2) OffsetRect(&r, std::min<LONG>(offset, work.right - r.right),
-                                          std::min<LONG>(offset, work.bottom - r.bottom));
+        RECT r = saved.empty() ? initialBounds(monitors, i, count) : inset(workArea(monitor));
         Host* h = createHost(r);
         if (!h) { failed = true; break; }
         h->keepWhenEmpty = i == 0;
         if (saved.empty()) {
-            h->root.tabs = std::move(windows[i]);
-            h->root.active = h->root.tabs.front();
+            initialGroup(*h, initialWindows[i]);
         } else {
             if (!positionWindow(h->hwnd, monitor, saved[i].frame)) { failed = true; break; }
             h->startMaximized = saved[i].frame.maximized;
@@ -793,7 +966,8 @@ int Session::run(std::vector<std::vector<PanelId>> windows) {
     }
     if (!failed) {
         layoutReady = true;
-        for (Host& h : hosts) if (!h.keepWhenEmpty) showHost(h, SW_SHOWNOACTIVATE);
+        refreshMenus();
+        for (Host& h : hosts) if (!h.keepWhenEmpty && h.root.hasVisiblePanels()) showHost(h, SW_SHOWNOACTIVATE);
         STARTUPINFOW startup{};
         startup.cb = sizeof(startup);
         GetStartupInfoW(&startup);
@@ -840,6 +1014,21 @@ Workspace::Workspace(std::wstring title, std::function<ui::Theme()> theme)
 }
 Workspace::~Workspace() = default;
 
+bool Workspace::setViewMenu(std::wstring title, std::vector<PanelId> panels, std::wstring resetCaption) {
+    if (session_->running || title.empty() || resetCaption.empty() || panels.empty() || panels.size() >= 0xffff)
+        return false;
+    std::set<PanelId> seen;
+    for (PanelId id : panels) if (!session_->panels.count(id) || !seen.insert(id).second) return false;
+    session_->menuTitle = std::move(title);
+    session_->menuPanels = std::move(panels);
+    session_->resetCaption = std::move(resetCaption);
+    return true;
+}
+
+bool Workspace::isPanelVisible(PanelId panel) const { return session_->isVisible(panel); }
+bool Workspace::setPanelVisible(PanelId panel, bool visible) { return session_->setVisible(panel, visible); }
+bool Workspace::resetLayout() { return session_->resetLayout(); }
+
 bool Workspace::setLayoutFile(std::filesystem::path path) {
     if (session_->running) return false;
     if (!path.empty()) {
@@ -866,7 +1055,7 @@ int Workspace::run(std::vector<std::vector<PanelId>> windows) { return session_-
 
 bool Workspace::dockPanel(PanelId panel, PanelId target, Placement placement) {
     const auto from = session_->locate(panel), to = session_->locate(target);
-    if (!from.host || !to.host || panel == target) return false;
+    if (!from.host || !to.host || from.group->hidden.count(panel) || to.group->hidden.count(target) || panel == target) return false;
     session_->cancelDrag();
     if (!movePanel(from.host->root, *from.group, panel, *to.group, placement)) return false;
     session_->finishTransfer(*from.host, *to.host);
@@ -875,7 +1064,8 @@ bool Workspace::dockPanel(PanelId panel, PanelId target, Placement placement) {
 
 bool Workspace::floatPanel(PanelId panel) {
     const auto from = session_->locate(panel);
-    if (!from.host || (!from.host->keepWhenEmpty && !from.host->root.first && from.group->tabs.size() == 1)) return false;
+    if (!from.host || from.group->hidden.count(panel) ||
+        (!from.host->keepWhenEmpty && !from.host->root.first && from.group->tabs.size() == 1)) return false;
     session_->cancelDrag();
     RECT r{};
     GetWindowRect(from.host->hwnd, &r);
