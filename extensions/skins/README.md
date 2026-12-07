@@ -1,6 +1,14 @@
 # Authoring XnWidgets skins
 
-A skin is a UTF-8 manifest and a set of opaque PNG atlases in one directory. The Windows form and workspace renderers draw the artwork. XnWidgets keeps the real controls, captions, icons, keyboard focus, selection, caret and input behavior. The optional library target is `xn_skins`. Cobalt is the reference pack in `packs/cobalt/`. This file also ships in the LTech27 editor as `editor-skins/README.md`.
+A skin is a UTF-8 manifest and a set of opaque PNG atlases in one directory. Windows, Linux/X11 and macOS read the same files through the optional `xn_skins` target. Cobalt is the reference pack in `packs/cobalt/`.
+
+| Where the artwork appears | Windows | Linux/X11 and macOS |
+| --- | --- | --- |
+| Standalone form and toolbar buttons | Yes | Yes |
+| Dock tabs and the header strip behind them, including floating windows | Yes | Yes |
+| Tabs inside forms, toggle buttons and editable form fields | Yes | These form widgets currently require Windows. The loader validates their atlases on every platform. |
+
+Application-owned native panels keep control of their contents and text input. Artwork yields to Windows high contrast, macOS Increase Contrast, and the X11 HighContrast or HighContrastInverse theme supplied by XSETTINGS or `GTK_THEME`. The X11 artwork renderer uses a TrueColor visual.
 
 ## Workflow for agents and artists
 
@@ -70,9 +78,26 @@ The shipped Cobalt manifest is a complete example.
 
 Use a stable ID of 1–64 lowercase ASCII letters, digits, hyphens or underscores. Display names have 1–80 UTF-16 code units. Format 1 remains valid for button-only packs. In format 2 an omitted section uses the base theme for that part. A declared section with a missing or invalid PNG invalidates the whole pack. Discovery skips invalid packs, sorts by ID, and lets a valid pack in a later search root override the same ID. Within one root the last valid directory in filename order wins.
 
-## Validate a pack on Windows
+## Try the release
+
+Extract the archive for your platform and launch `XnSkinPreview` (on Windows, `XnSkinPreview.exe`). The demo finds the bundled Cobalt pack beside the executable. Use **Scale to 150%** to inspect the corners, **Use base theme** to compare, and **Open dock preview** to try the active tab and the strip behind it. Pass a pack directory as the first argument to preview your own artwork.
 
 From the extracted Windows release, run `.\xn_skin_check.exe .\extensions\skins\packs\cobalt`. A successful check prints `cobalt (Cobalt) OK`.
+
+On Linux and macOS, run `./xn_skin_check ./extensions/skins/packs/cobalt` from the extracted directory.
+
+## Build the extension
+
+Windows uses the Windows SDK. On Linux and macOS the optional loader uses libpng 1.6 and nlohmann/json 3.11 or later. On Ubuntu install `libpng-dev nlohmann-json3-dev`. With Homebrew use `brew install libpng nlohmann-json`. Form and workspace targets can still be built independently with `-DXN_BUILD_SKINS=OFF`.
+
+With a single-configuration CMake generator on Linux or macOS, run the following from the source directory.
+
+```sh
+cmake -S . -B build-skins -DXN_BUILD_SKINS=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build build-skins --target xn_skin_check XnSkinPreview
+./build-skins/extensions/skins/xn_skin_check ./extensions/skins/packs/cobalt
+./build-skins/XnSkinPreview ./extensions/skins/packs/cobalt
+```
 
 Run the following from the XnWidgets checkout using CMake, Visual Studio C++ and the Windows SDK.
 
@@ -86,7 +111,7 @@ The validator uses the application's package loader. Exit code 0 indicates a usa
 
 ## Use it in another tool
 
-Add XnWidgets with CMake and link your Windows target to `xn_workspace` and `xn_skins` (or `xn_ui` and `xn_skins` for a standalone form). Include `<xn/extensions/skins.hpp>`.
+Set `XN_BUILD_SKINS=ON` before adding XnWidgets with CMake. Link your application to `xn_workspace` and `xn_skins` (or `xn_ui` and `xn_skins` for a standalone form). Include `<xn/extensions/skins.hpp>`.
 
 ```cpp
 auto pack = xn::skins::load(packDirectory);

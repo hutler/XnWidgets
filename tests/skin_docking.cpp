@@ -31,6 +31,8 @@ bool hasInk(dock::NativeHandle h, ui::Color rgb) {
                 std::abs(c.blueComponent*255-(rgb&255)) < 2) return true;
         }
     }
+    [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:@"skin-dock.png" atomically:YES];
+    NSLog(@"Missing %06x in %@, cache %ld x %ld",rgb, view,(long)rep.pixelsWide,(long)rep.pixelsHigh);
     return false;
 }
 struct NativeInput {

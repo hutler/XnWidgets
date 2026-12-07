@@ -16,6 +16,10 @@ bool contains(NSView* view, xn::ui::Color rgb) {
         if (std::abs(c.redComponent*255-(rgb>>16&255)) < 2 && std::abs(c.greenComponent*255-(rgb>>8&255)) < 2 &&
             std::abs(c.blueComponent*255-(rgb&255)) < 2) return true;
     }
+    if (!increased) {
+        [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:@"skin-button.png" atomically:YES];
+        NSLog(@"Missing %06x in %@, cache %ld x %ld", rgb, view, (long)rep.pixelsWide,(long)rep.pixelsHigh);
+    }
     return false;
 }
 }

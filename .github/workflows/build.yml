@@ -37,6 +37,13 @@ jobs:
         if: runner.os == 'Linux'
         # Sequential GUI tests close and reopen the last X connection.
         run: xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" ctest --test-dir build -C Release --output-on-failure --no-tests=error
+      - name: Save AppKit skin snapshots on test failure
+        if: failure() && runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-skin-diagnostics
+          path: build/skin-*.png
+          if-no-files-found: ignore
       - name: Check window restoration and XnTools menus under Openbox
         if: runner.os == 'Linux'
         run: |
@@ -56,6 +63,11 @@ jobs:
           cmake -S examples/notes -B notes-build
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cmake --build notes-build --config Release --target XnNotes --parallel 4
+      - name: Build plain UI without pack dependencies
+        if: runner.os != 'Windows'
+        run: |
+          cmake -S . -B plain-build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DXN_BUILD_EXAMPLES=OFF -DXN_BUILD_SKINS=OFF -DCMAKE_DISABLE_FIND_PACKAGE_PNG=ON -DCMAKE_DISABLE_FIND_PACKAGE_nlohmann_json=ON
+          cmake --build plain-build --parallel 4 --target xn_ui xn_workspace
       - name: Build standalone engine manipulator
         shell: bash
         run: |

@@ -28,7 +28,7 @@ The binary archives include this guide and both walkthroughs. The linked C++ fil
 
 ## Author graphical skins
 
-For skin creation, conversion or visual review, follow [Authoring XnWidgets skins](extensions/skins/README.md). It covers the PNG atlas layout, manifest, validator, host integration and native visual checks. Use [Cobalt](extensions/skins/packs/cobalt/skin.json) as the working reference.
+For skin creation or review, start with the same [Cobalt pack](extensions/skins/packs/cobalt/skin.json) on all three platforms. Enable `XN_BUILD_SKINS=ON`, validate the pack with `xn_skin_check` and open it in `XnSkinPreview`. The [authoring guide](extensions/skins/README.md) covers dependencies, supported controls, PNG layout and host integration.
 
 ## Verify a change
 

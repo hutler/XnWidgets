@@ -59,6 +59,7 @@ public:
         }
         content_ = content;
         content_.layout([this](const std::string& text) { return textWidth(text); });
+        hover_ = hit(pointerX_, pointerY_);
         if (!canFocus(focus_)) focus_ = -1;
         if (!canFocus(pressed_)) pressed_ = -1;
         XSetWindowBackground(display, handle, color(content.background).pixel);
@@ -70,13 +71,14 @@ public:
         if (e.xany.window != handle) return;
         switch (e.type) {
         case Expose: if (!e.xexpose.count) paint(); break;
-        case ConfigureNotify: width_ = e.xconfigure.width; paint(); break;
+        case ConfigureNotify: width_ = e.xconfigure.width; hover_ = hit(pointerX_, pointerY_); paint(); break;
         case MotionNotify: {
-            int hovered = hit(e.xmotion.x, e.xmotion.y);
+            pointerX_ = e.xmotion.x; pointerY_ = e.xmotion.y;
+            int hovered = hit(pointerX_, pointerY_);
             if (hovered != hover_) { hover_ = hovered; paint(); }
             break;
         }
-        case LeaveNotify: hover_ = -1; paint(); break;
+        case LeaveNotify: pointerX_ = pointerY_ = hover_ = -1; paint(); break;
         case ButtonPress:
             if (e.xbutton.button == Button1) {
                 pressed_ = hit(e.xbutton.x, e.xbutton.y);
@@ -118,6 +120,7 @@ public:
 private:
     Content content_;
     int width_, focus_ = -1, pressed_ = -1, hover_ = -1;
+    int pointerX_ = -1, pointerY_ = -1;
     X11Contrast contrast_;
     GC gc_;
     XftDraw* draw_ = nullptr;

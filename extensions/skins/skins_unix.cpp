@@ -26,6 +26,7 @@ struct Png {
 
 ui::SkinAtlas readAtlas(const fs::path& directory, const char* filename, const Json& spec) {
     ui::SkinAtlas atlas;
+    require(spec.at("border").is_number(), "expected a numeric border");
     const double border = spec.at("border").get<double>();
     require(border >= 1 && border <= 63 && std::floor(border) == border, "invalid nine-slice border");
     atlas.border = static_cast<int>(border);
@@ -55,6 +56,7 @@ Pack load(const fs::path& directory) {
     const auto dir = fs::canonical(directory);
     std::ifstream input(detail::resource(dir, "skin.json", 16384), std::ios::binary);
     const auto doc = Json::parse(input);
+    require(doc.at("format").is_number(), "expected a numeric format");
     const double version = doc.at("format").get<double>();
     require(version == 1 || version == 2, "unsupported skin format");
     const auto id = doc.at("id").get<std::string>();

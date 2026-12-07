@@ -36,7 +36,8 @@ xdotool key Tab Tab Return
 if [[ ${GTK_THEME:-} != HighContrast ]]; then
     check 8C9DA7 yes
     # padding=30, label=36, gap=12, the first button begins at y=78.
-    import -window "$w" -depth 8 ppm:- | convert ppm:- -crop 1x1+150+80 txt:- | grep -iq '#86C2D0'
+    pixel=$(import -window "$w" -depth 8 ppm:- | convert ppm:- -crop 1x1+150+80 txt:-)
+    if ! grep -iq '#86C2D0' <<<"$pixel"; then echo "150% top edge: $pixel" >&2; exit 1; fi
 fi
 xdotool key Tab Return
 wait "$pid"
