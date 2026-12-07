@@ -15,6 +15,12 @@ cleanup() {
     rm -rf "$profile"
 }
 trap cleanup EXIT
+# This display belongs to the test. RandR monitor objects partition its root coordinate space.
+xrandr --setmonitor NotesLeft 640/170x1024/270+0+0 screen
+xrandr --setmonitor NotesRight 640/125x1024/200+640+0 none
+xrandr --listmonitors
+xrandr --listmonitors | grep -q 'NotesRight'
+xrandr --listmonitors | grep -q 'NotesLeft'
 until_ok() {
     for ((attempt=0;attempt<100;attempt++)); do
         if "$@"; then return 0; fi
@@ -82,6 +88,12 @@ drag() {
     shift 2
     xdotool mousemove "$@" mouseup 1
 }
+guide() { xdotool search --onlyvisible --name "^XnDock$1$" | head -n1; }
+no_guides() { ! xdotool search --onlyvisible --name '^XnDock' >/dev/null; }
+highlight() {
+    local w
+    w=$(guide "$1") && [[ $(import -window "$w" -crop 1x1+4+4 -depth 8 rgb:- | od -An -tx1 | tr -d ' \n') == 096657 ]]
+}
 # The count label is painted with Xft. Compare its pixels to the three-word
 # initial caption while editing a fresh two-word and then three-word draft.
 count_image() {
@@ -103,10 +115,42 @@ paste ' 猫'
 until_ok count_restored
 [[ $(selected_text) == $'Первая\nстрока 猫' ]]
 
-# Dock on the right, select the title suffix, then float via the tab. The
-# following key must reach the same selection without a click in the editor.
-drag "$info" 35 --window "$main" 570 200
+# Capture the real overlay over the editor and match its frame to the eventual split.
+read -r mx my mw mh < <(geometry "$main")
+read -r ix iy iw ih < <(geometry "$info")
+(( mx + mw <= 640 && ix >= 640 ))
+xdotool mousemove --window "$info" 35 37 mousedown 1 mousemove --window "$main" 330 236
+until_ok highlight Right
+xdotool key Escape mouseup 1
+until_ok no_guides
+host_count 2
+xdotool mousemove --window "$info" 35 37 mousedown 1 mousemove --window "$main" 330 236
+until_ok highlight Right
+# Resizing while the tab is held must relocate the frame and guide cross.
+xdotool windowsize --sync "$main" 600 420 mousemove --window "$main" 340 236
+until_ok highlight Right
+frame_matches_width() {
+    read -r fx fy fw fh < <(geometry "$(guide FrameTop)")
+    (( fx+fw == mx+600 ))
+}
+until_ok frame_matches_width
+read -r fx fy fw fh < <(geometry "$(guide FrameTop)")
+read -r bx by bw bh < <(geometry "$(guide FrameBottom)")
+xdotool mouseup 1
 until_ok host_count 1
+until_ok no_guides
+right_pane_matches() {
+    for w in $(xwininfo -id "$main" -children | awk '$1 ~ /^0x/ {print $1}'); do
+        read -r px py pw ph < <(geometry "$w")
+        if (( px==fx && pw==fw && py==fy+28 && py+ph==by+bh )); then return 0; fi
+    done
+    return 1
+}
+until_ok right_pane_matches
+echo "NotesRight to NotesLeft: highlighted right tile, frame and docked panel agree"
+xdotool windowsize --sync "$main" 580 420
+# Select the title suffix, then float via the tab. The
+# following key must reach the same selection without a click in the editor.
 field "$main" 400
 xdotool key ctrl+a
 paste 'Узел-abc'

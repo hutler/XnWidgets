@@ -1,6 +1,7 @@
 #include "dock.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace xn {
@@ -93,17 +94,18 @@ Rect preview(Rect r, Zone zone) {
     return zone == Zone::left || zone == Zone::top ? a : b;
 }
 
-DockGuides dockGuides(Rect body, bool allowTabs, bool allowSides) {
-    constexpr int gap = 4;
+DockGuides dockGuides(Rect body, bool allowTabs, bool allowSides, double scale) {
+    const auto px = [scale](int units) { return std::max(1, int(std::lround(units * scale))); };
+    const int gap = px(4);
     const int extent = std::min(body.w, body.h);
-    const int side = std::min(36, (extent - 2 * gap) / 3);
-    const bool cross = allowSides && side >= 16;
-    const int size = cross ? side : std::clamp(extent, 0, 36);
+    const int side = std::min(px(36), (extent - 2 * gap) / 3);
+    const bool cross = allowSides && side >= px(16);
+    const int size = cross ? side : std::clamp(extent, 0, px(36));
     const int x = body.x + (body.w - size) / 2, y = body.y + (body.h - size) / 2;
     auto tile = [&](int dx, int dy, bool visible) -> Rect {
         return visible ? Rect{x + dx * (size + gap), y + dy * (size + gap), size, size} : Rect{};
     };
-    return {{{Zone::tabs, tile(0, 0, allowTabs && size >= 16)},
+    return {{{Zone::tabs, tile(0, 0, allowTabs && size >= px(16))},
              {Zone::left, tile(-1, 0, cross)}, {Zone::right, tile(1, 0, cross)},
              {Zone::top, tile(0, -1, cross)}, {Zone::bottom, tile(0, 1, cross)}}};
 }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "dock_layout_file.hpp"
+#include "dock_overlay_desktop.hpp"
 #include "desktop_host.hpp"
 #include <optional>
 #include <map>
@@ -20,9 +21,9 @@ struct DesktopMenuItem { SurfaceAction action; bool checked = false, separator =
 using DesktopMenu = std::vector<DesktopMenuItem>;
 struct DesktopEvents {
     std::function<void(int)> close, resized;
-    std::function<void(int,Point)> press, motion;
+    std::function<bool(int,Point)> press;
     // Both positions belong to the same event, even if the WM moves the host before dispatch.
-    std::function<void(int host, Point local, Point screen)> release;
+    std::function<void(int host, Point local, Point screen)> motion, release;
     std::function<bool()> cancel;
     std::function<bool(ui::Shortcut)> command;
     std::function<void()> quit;
@@ -46,6 +47,8 @@ public:
     virtual int chromePixels(int logical) const { return logical; }
     virtual Point fromScreen(int id, Point point) const = 0;
     virtual int hostAt(Point screen) const = 0;
+    virtual void overlay(int host, const DockOverlay& parts, const ui::Palette& palette) = 0;
+    virtual void positionFloat(int host, Point screen) = 0;
     virtual void tabs(int id, const std::vector<DesktopTab>& tabs) = 0;
     virtual bool createChild(PanelId panel, int host, Surface* surface, ui::Palette palette) = 0;
     virtual void place(PanelId panel, int host, Rect bounds, bool show) = 0;

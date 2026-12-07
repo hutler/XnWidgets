@@ -17,6 +17,15 @@ int main() {
     for (const auto& g : own) if ((g.bounds.w == 0) != (g.zone == Zone::tabs)) return 1;
     auto small = dockGuides({5, 6, 30, 25}, true, true);
     for (const auto& g : small) if ((g.bounds.w > 0) != (g.zone == Zone::tabs)) return 1;
+    for (double scale : {1., 1.25, 1.5, 2.}) {
+        const Rect body{-1280, -180, 640, 380};
+        const auto guides=dockGuides(body,true,true,scale);
+        for (const auto& guide:guides) {
+            const auto r=guide.bounds;
+            if (r.w!=int(36*scale) || !body.contains({r.x,r.y}) ||
+                !r.contains({r.x+r.w-1,r.y+r.h-1}) || r.contains({r.x+r.w,r.y})) return 1;
+        }
+    }
 
     Node root;
     root.tabs = {1, 2, 3};

@@ -74,6 +74,16 @@ std::vector<X11Placement::Monitor> X11Placement::monitors() const {
     }
     return result;
 }
+void X11Placement::positionFloat(::Window w,X11FrameState& state,Point p,int dpi,bool mapped) const {
+    const auto screens=monitors();
+    for (const auto& screen:screens) if (screen.work.contains(p)) {
+        const auto work=screen.work;
+        const auto current=geometry(w);
+        if (current) position(w,state,{screen.name,dpi,work.w,work.h,
+            {p.x-work.x-24*dpi/96,p.y-work.y-12*dpi/96,current->w,current->h},false},dpi,mapped);
+        break;
+    }
+}
 std::optional<Rect> X11Placement::geometry(::Window w) const {
     XWindowAttributes a{};
     int x,y;

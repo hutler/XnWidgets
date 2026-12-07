@@ -56,7 +56,7 @@ struct DockDivider {
 std::vector<Area> layout(Node& root, Rect bounds, const Node* vacated = nullptr,
                          std::vector<DockDivider>* dividers = nullptr);
 Zone dropZone(Rect bounds, Point cursor);
-DockGuides dockGuides(Rect body, bool allowTabs, bool allowSides);
+DockGuides dockGuides(Rect body, bool allowTabs, bool allowSides, double scale = 1);
 Rect preview(Rect bounds, Zone zone);
 Rect previewDrop(const Node& destinationRoot, Rect bounds, const Node& source, PanelId panel,
                  const Node& target, Zone zone);

@@ -1,5 +1,7 @@
 #import <AppKit/AppKit.h>
+#include "skin_pixels_macos.hpp"
 #include <cmath>
+#include <functional>
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
@@ -32,10 +34,10 @@ void choose(NSWindow* w,NSString* caption,bool checked=false) {
     require(item && item.enabled && (item.state==NSControlStateValueOn)==checked,"View menu state");
     [menu performActionForItemAtIndex:[menu indexOfItem:item]];
 }
-void drag(NSWindow* w,NSPoint start,NSPoint destination) {
+using Hover = std::function<void(NSView*,const std::function<void(NSPoint)>&,NSPoint&)>;
+void drag(NSWindow* w,NSPoint start,NSPoint destination,Hover hover={}) {
     NSView* root=w.contentView;
     auto down=[root convertPoint:start toView:nil];
-    auto end=[w convertPointFromScreen:destination];
     auto* target=[root hitTest:[root.superview convertPoint:down fromView:nil]];
     require(target==root,"hit Notes dock chrome");
     auto mouse=[&](NSEventType type,NSPoint at) {
@@ -43,8 +45,12 @@ void drag(NSWindow* w,NSPoint start,NSPoint destination) {
             windowNumber:w.windowNumber context:nil eventNumber:1 clickCount:1 pressure:1];
     };
     [target mouseDown:mouse(NSEventTypeLeftMouseDown,down)];
-    [target mouseDragged:mouse(NSEventTypeLeftMouseDragged,end)];
-    [target mouseUp:mouse(NSEventTypeLeftMouseUp,end)];
+    auto move=[&](NSPoint screen) {
+        [target mouseDragged:mouse(NSEventTypeLeftMouseDragged,[w convertPointFromScreen:screen])];
+    };
+    move(destination);
+    if (hover) hover(target,move,destination);
+    [target mouseUp:mouse(NSEventTypeLeftMouseUp,[w convertPointFromScreen:destination])];
 }
 void dragTab(NSTextView* field,NSPoint destination) {
     auto* root=field.window.contentView;
@@ -56,6 +62,51 @@ NSRect pane(NSTextView* field) {
     while (v && v.superview!=field.window.contentView) v=v.superview;
     require(v && !v.hidden,"visible mounted form");
     return v.frame;
+}
+NSView* piece(NSWindow* w,NSString* name) {
+    for (NSView* view in w.contentView.subviews) if ([view.identifier isEqual:name]) return view;
+    return nil;
+}
+void checkGuides(NSWindow* main,NSTextView* title) {
+    auto* source=title.window;
+    auto* root=main.contentView;
+    auto screen=[&](NSPoint p) { return [main convertPointToScreen:[root convertPoint:p toView:nil]]; };
+    auto initial=screen(NSMakePoint(NSMidX(root.bounds),NSMidY(root.bounds)+14));
+    auto onRight=[&](const auto& move) {
+        auto* tile=piece(main,@"XnDockRight");
+        require(tile && tile.window==main,"destination owns right guide");
+        const auto at=screen(NSMakePoint(NSMidX(tile.frame),NSMidY(tile.frame)));
+        move(at);
+        [root displayIfNeeded];
+        auto backing=[tile convertRectToBacking:tile.bounds];
+        require(NSWidth(backing)==36*main.backingScaleFactor,"destination backing pixels");
+        require(appKitInk(tile,tile.bounds,0x096657,true,@"notes-right.png"),"selected right tile accent");
+        return at;
+    };
+    drag(source,NSMakePoint(20,12),initial,[&](NSView* sender,const auto& move,NSPoint& end) {
+        end=onRight(move);
+        [sender cancelOperation:nil];
+        require(!piece(main,@"XnDockRight") && !piece(main,@"XnDockFrameTop"),"cancel clears preview");
+    });
+    require(title.window==source && main.visible,"cancel preserves both windows");
+    NSRect preview;
+    drag(source,NSMakePoint(20,12),initial,[&](NSView*,const auto& move,NSPoint& end) {
+        end=onRight(move);
+        auto frame=main.frame;
+        frame.size.width+=20;
+        [main setFrame:frame display:YES];
+        end=onRight(move);
+        auto* top=piece(main,@"XnDockFrameTop");
+        auto* bottom=piece(main,@"XnDockFrameBottom");
+        require(top && bottom && NSMaxX(top.frame)==NSWidth(root.bounds),"right outline follows resize");
+        preview=NSUnionRect(top.frame,bottom.frame);
+        require(NSMinX(preview)>0,"right split preview");
+    });
+    auto actual=pane(title);
+    preview.origin.y+=28;
+    preview.size.height-=28;
+    require(title.window==main && NSEqualRects(preview,actual),"docked Details exactly fills preview");
+    require(!piece(main,@"XnDockFrameTop") && !piece(main,@"XnDockRight"),"drop clears overlay");
 }
 // Use a point outside the source window but inside the right edge of the destination panel.
 NSPoint rightEdge(NSWindow* w) {
@@ -100,13 +151,21 @@ int exercise(const std::string& phase,const char* frameFile) {
             const auto area=main.screen.visibleFrame;
             const auto width=std::floor(NSWidth(area)*.4);
             const auto left=NSMakeRect(NSMinX(area)+10,NSMinY(area)+30,width,320);
-            const auto right=NSMakeRect(NSMaxX(area)-width-10,NSMinY(area)+70,width,310);
+            NSScreen* second=main.screen;
+            for (NSScreen* candidate in NSScreen.screens) if (candidate!=main.screen) {second=candidate; break;}
+            const auto other=second.visibleFrame;
+            const auto right=NSMakeRect(NSMaxX(other)-width-10,NSMinY(other)+70,width,310);
             if (phase=="create") {
                 require(info.visible,"initial details visible");
                 [main setFrame:left display:YES]; [info setFrame:right display:YES];
                 replace(body,@"Первая\nстрока 猫 четыре");
                 require(label(info.contentView,@"Слов в заметке: 4"),"live Unicode word count");
-                dragTab(title,rightEdge(main));
+                if (std::getenv("XN_NOTES_TWO_SCREENS"))
+                    require(main.screen!=info.screen && main.backingScaleFactor!=info.backingScaleFactor,
+                            "two distinct displays with different backing scales");
+                NSLog(@"Notes Details %@ at %.1fx -> %@ at %.1fx",info.screen.localizedName,
+                      info.backingScaleFactor,main.screen.localizedName,main.backingScaleFactor);
+                checkGuides(main,title);
                 require(title.window==main && body.window==main,"docked beside draft");
                 replace(title,@"Узел-abc");
                 title.selectedRange=NSMakeRange(5,3);

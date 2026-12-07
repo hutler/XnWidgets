@@ -211,11 +211,21 @@ void appendMenuItem(NSMenu* menu, SurfaceAction action, bool checked = false) {
     [super zoom:sender];
 }
 @end
+@interface XNDockOverlayPart : NSView {
+@public OverlayPart part; ui::Palette palette;
+}
+@end
+@implementation XNDockOverlayPart
+- (BOOL)isFlipped { return YES; }
+- (NSView*)hitTest:(NSPoint)point { return nil; }
+- (void)drawRect:(NSRect)dirty { CocoaCanvas canvas; paintOverlayPart(canvas,part,palette); }
+@end
 @interface XNWorkspaceView : NSView <NSWindowDelegate> {
 @public
     DesktopEvents* events;
     int host;
     std::vector<DesktopTab> headers;
+    XNDockOverlayPart* pieces[9];
     desktop::MacAtlas tabSkin, headerSkin;
 }
 @end
@@ -255,7 +265,8 @@ void appendMenuItem(NSMenu* menu, SurfaceAction action, bool checked = false) {
 }
 - (void)mouseDragged:(NSEvent*)e {
     auto p=[self convertPoint:e.locationInWindow fromView:nil];
-    if (events && events->motion) events->motion(host,{int(p.x),int(p.y)});
+    auto screen=[self.window convertPointToScreen:e.locationInWindow];
+    if (events && events->motion) events->motion(host,{int(p.x),int(p.y)},{int(screen.x),int(screen.y)});
 }
 - (void)mouseUp:(NSEvent*)e {
     auto p=[self.window convertPointToScreen:e.locationInWindow];
@@ -268,6 +279,7 @@ void appendMenuItem(NSMenu* menu, SurfaceAction action, bool checked = false) {
     return NO;
 }
 - (void)windowDidResize:(NSNotification*)notification { if (events && events->resized) events->resized(host); }
+- (void)windowDidMove:(NSNotification*)notification { if (events && events->resized) events->resized(host); }
 @end
 
 namespace xn::dock::detail {
@@ -365,6 +377,19 @@ public:
         if (frame.maximized && !w.zoomed) [w zoom:nil];
         return true;
     }
+    void positionFloat(int id,Point p) override {
+        auto* w=hosts_.at(id);
+        for (NSScreen* screen in NSScreen.screens) if (NSPointInRect(NSMakePoint(p.x,p.y),screen.frame)) {
+            auto work=screen.visibleFrame;
+            auto r=w.frame;
+            r.size.width=std::min(NSWidth(r),NSWidth(work));
+            r.size.height=std::min(NSHeight(r),NSHeight(work));
+            r.origin.x=std::clamp(CGFloat(p.x-24),NSMinX(work),NSMaxX(work)-NSWidth(r));
+            r.origin.y=std::clamp(CGFloat(p.y+32)-NSHeight(r),NSMinY(work),NSMaxY(work)-NSHeight(r));
+            [w setFrame:r display:YES];
+            break;
+        }
+    }
     Rect bounds(int id) const override {
         auto size=root(id).bounds.size; return {0,0,int(size.width),int(size.height)};
     }
@@ -376,6 +401,26 @@ public:
         const auto number=[NSWindow windowNumberAtPoint:NSMakePoint(screen.x,screen.y) belowWindowWithWindowNumber:0];
         for (const auto& entry:hosts_) if (entry.second.windowNumber==number) return entry.first;
         return 0;
+    }
+    void overlay(int id,const DockOverlay& parts,const ui::Palette& palette) override {
+        auto* parent=root(id);
+        for (size_t i=0;i<parts.size();++i) {
+            auto* view=parent->pieces[i];
+            const auto r=parts[i].bounds;
+            if (r.w<=0 || r.h<=0) {
+                [view removeFromSuperview]; parent->pieces[i]=nil; continue;
+            }
+            if (!view) {
+                view=[XNDockOverlayPart new];
+                view.identifier=[NSString stringWithUTF8String:overlayNames[i]];
+                view.wantsLayer=YES;
+                parent->pieces[i]=view;
+            }
+            view->part=parts[i]; view->palette=palette;
+            view.frame=NSMakeRect(r.x,r.y,r.w,r.h);
+            [parent addSubview:view positioned:NSWindowAbove relativeTo:nil];
+            view.needsDisplay=YES;
+        }
     }
     void tabs(int id,const std::vector<DesktopTab>& tabs) override {
         auto* view=root(id);

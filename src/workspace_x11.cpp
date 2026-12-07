@@ -187,6 +187,7 @@ class X11Host final : public DesktopHost {
         bool shown=false;
         X11FrameState frame;
         PanelId focusedForm=0;
+        std::array<::Window,9> overlay{};
     };
     struct Child {
         ::Window window; int host; Surface* surface; ui::Palette palette; Time down=0; int downX=0,downY=0;
@@ -346,7 +347,10 @@ class X11Host final : public DesktopHost {
             return;
         }
         if (popup_.dispatch(e)) return;
-        if (e.type==KeyPress && XLookupKeysym(&e.xkey,0)==XK_Escape && events.cancel && events.cancel()) return;
+        if (e.type==KeyPress && XLookupKeysym(&e.xkey,0)==XK_Escape && events.cancel && events.cancel()) {
+            XUngrabPointer(display_,e.xkey.time);
+            return;
+        }
         if (viewMenu && e.type==KeyPress && XLookupKeysym(&e.xkey,0)==XK_F10 &&
             !(e.xkey.state & (ControlMask|ShiftMask|Mod1Mask))) {
             for (auto& entry : children_) if (entry.second.window==e.xkey.window) {
@@ -395,12 +399,16 @@ class X11Host final : public DesktopHost {
             if (events.resized) events.resized(id);
         }
         else if (e.type==Expose && !e.xexpose.count) paint(it->second);
-        else if (e.type==ButtonPress && e.xbutton.button==Button1 && events.press)
-            events.press(id,{e.xbutton.x,e.xbutton.y});
-        else if (e.type==MotionNotify && events.motion)
-            events.motion(id,{e.xmotion.x,e.xmotion.y});
-        else if (e.type==ButtonRelease && e.xbutton.button==Button1 && events.release)
+        else if (e.type==ButtonPress && e.xbutton.button==Button1 && events.press) {
+            if (events.press(id,{e.xbutton.x,e.xbutton.y}) &&
+                XGrabPointer(display_,it->second.window,False,Button1MotionMask|ButtonReleaseMask,
+                    GrabModeAsync,GrabModeAsync,None,None,e.xbutton.time)!=GrabSuccess && events.cancel) events.cancel();
+        } else if (e.type==MotionNotify && events.motion)
+            events.motion(id,{e.xmotion.x,e.xmotion.y},{e.xmotion.x_root,e.xmotion.y_root});
+        else if (e.type==ButtonRelease && e.xbutton.button==Button1 && events.release) {
+            XUngrabPointer(display_,e.xbutton.time);
             events.release(id,{e.xbutton.x,e.xbutton.y},{e.xbutton.x_root,e.xbutton.y_root});
+        }
     }
 public:
     explicit X11Host(Display* display) : display_(display),placement_(display),screen_(DefaultScreen(display)),
@@ -463,6 +471,10 @@ public:
         auto& host=hosts_.at(id);
         return placement_.position(host.window,host.frame,frame,dpi(),host.shown);
     }
+    void positionFloat(int id,Point screen) override {
+        auto& host=hosts_.at(id);
+        placement_.positionFloat(host.window,host.frame,screen,dpi(),host.shown);
+    }
     Rect bounds(int id) const override {
         XWindowAttributes a{}; XGetWindowAttributes(display_,hosts_.at(id).window,&a);
         return {0,menuHeight(),a.width,std::max(0,a.height-menuHeight())};
@@ -482,6 +494,33 @@ public:
             window=child;
         }
         return 0;
+    }
+    void overlay(int id,const DockOverlay& parts,const ui::Palette& palette) override {
+        auto& host=hosts_.at(id);
+        for (size_t i=0;i<parts.size();++i) {
+            auto& w=host.overlay[i];
+            const auto r=parts[i].bounds;
+            if (r.w<=0 || r.h<=0) {
+                if (w) { XDestroyWindow(display_,w); w=None; }
+                continue;
+            }
+            if (!w) {
+                w=XCreateSimpleWindow(display_,host.window,r.x,r.y,r.w,r.h,0,0,0);
+                XStoreName(display_,w,overlayNames[i]);
+            }
+            // The server repaints exposed guides directly from the backing pixmap.
+            const auto pixmap=XCreatePixmap(display_,w,r.w,r.h,DefaultDepth(display_,screen_));
+            {
+                XCanvas canvas(display_,pixmap,gc_,font_,1);
+                paintOverlayPart(canvas,parts[i],palette);
+            }
+            XSetWindowBackgroundPixmap(display_,w,pixmap);
+            XFreePixmap(display_,pixmap);
+            XMoveResizeWindow(display_,w,r.x,r.y,r.w,r.h);
+            XClearWindow(display_,w);
+            XMapRaised(display_,w);
+        }
+        XFlush(display_);
     }
     void tabs(int id,const std::vector<DesktopTab>& tabs) override {
         auto& host=hosts_.at(id); host.tabs=tabs;
