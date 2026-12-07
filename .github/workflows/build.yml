@@ -63,6 +63,7 @@ jobs:
       - name: Check window restoration and XnTools menus under Openbox
         if: runner.os == 'Linux'
         run: |
+          ctest --test-dir build -R '^notes_workflow_x11$' --repeat until-fail:3 -V --no-tests=error
           xvfb-run -a sh -ec '
             openbox > /dev/null 2>&1 &
             for attempt in $(seq 1 50); do

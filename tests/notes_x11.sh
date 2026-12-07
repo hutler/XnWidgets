@@ -11,12 +11,11 @@ profile=$(mktemp -d)
 export LC_ALL=C.UTF-8 XDG_STATE_HOME="$profile/состояние"
 mkdir -p "$profile/home"
 layout="$XDG_STATE_HOME/XnWidgets/Notes/layout.xndock"
-HOME="$profile/home" openbox >"$profile/openbox.log" 2>&1 &
-wm=$!
+wm=
 pid=
 cleanup() {
     if [[ -n $pid ]]; then kill "$pid" 2>/dev/null || true; fi
-    kill "$wm" 2>/dev/null || true
+    if [[ -n $wm ]]; then kill "$wm" 2>/dev/null || true; fi
     rm -rf "$profile"
 }
 trap cleanup EXIT
@@ -26,25 +25,22 @@ xrandr --setmonitor NotesRight 640/125x1024/200+640+0 none
 xrandr --listmonitors
 xrandr --listmonitors | grep -q 'NotesRight'
 xrandr --listmonitors | grep -q 'NotesLeft'
+XN_WM_READY="$profile/openbox-ready" HOME="$profile/home" \
+    openbox --startup 'sh -c "touch \"$XN_WM_READY\""' >"$profile/openbox.log" 2>&1 &
+wm=$!
 until_ok() {
     for ((attempt=0;attempt<100;attempt++)); do
         if "$@"; then return 0; fi
         sleep .05
     done
     echo "Timed out waiting for $*" >&2
+    cat "$profile/openbox.log" >&2
     xprop -root _NET_CLIENT_LIST _NET_ACTIVE_WINDOW >&2
     xwininfo -root -tree >&2
     return 1
 }
-wm_ready() { xprop -root _NET_SUPPORTING_WM_CHECK | grep -q 'window id'; }
+wm_ready() { [[ -f $profile/openbox-ready ]] && xprop -root _NET_SUPPORTING_WM_CHECK | grep -q 'window id'; }
 until_ok wm_ready
-xmessage -title NotesWmProbe -timeout 15 "Checking window manager" >/dev/null 2>&1 &
-probe=$!
-probe_window=$(timeout 10s xdotool search --onlyvisible --sync --name '^NotesWmProbe$' | head -n1)
-probe_managed() { xprop -id "$probe_window" WM_STATE | grep -q Normal; }
-until_ok probe_managed
-kill "$probe"
-wait "$probe" || true
 hosts() {
     for w in $(xprop -root _NET_CLIENT_LIST | grep -oE '0x[0-9a-fA-F]+' || true); do
         if xprop -id "$w" -f _NET_WM_NAME 8u _NET_WM_NAME 2>/dev/null | grep -Fq 'Заметки' &&
