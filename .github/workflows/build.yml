@@ -29,6 +29,7 @@ jobs:
           if [[ -n "${PNG_ARCHIVE:-}" ]]; then png+=("-DPNG_LIBRARY_RELEASE=$PNG_ARCHIVE"); fi
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DXN_BUILD_SKINS=ON -DXN_BUILD_NODE_JSON=${{ runner.os == 'Linux' && 'ON' || 'OFF' }} "${png[@]}"
       - name: Build
+        id: compile
         run: cmake --build build --config Release --parallel 4
       - name: Test
         if: runner.os != 'Linux'
@@ -45,7 +46,7 @@ jobs:
           path: build/skin-*.png
           if-no-files-found: ignore
       - name: Check Notes docking across two AppKit screens with different backing scales
-        if: runner.os == 'macOS'
+        if: "!cancelled() && runner.os == 'macOS' && steps.compile.outcome == 'success'"
         run: |
           clang++ -std=c++17 -fobjc-arc -framework AppKit -framework CoreGraphics tests/notes_virtual_display.mm -o build/notes-display
           ready="$RUNNER_TEMP/notes-display-ready"

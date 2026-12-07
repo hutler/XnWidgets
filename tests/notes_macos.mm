@@ -73,8 +73,22 @@ void checkGuides(NSWindow* main,NSTextView* title) {
     auto* root=main.contentView;
     auto screen=[&](NSPoint p) { return [main convertPointToScreen:[root convertPoint:p toView:nil]]; };
     auto initial=screen(NSMakePoint(NSMidX(root.bounds),NSMidY(root.bounds)+14));
+    // setFrame and app activation reach WindowServer asynchronously. A physical mouse
+    // drag starts after the windows appear; wait for the same precondition here.
+    [main orderFront:nil];
+    auto hit=[&]{ return [NSWindow windowNumberAtPoint:initial belowWindowWithWindowNumber:0]; };
+    for (int i=0;i<60 && hit()!=main.windowNumber;++i)
+        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.01]];
+    if (hit()!=main.windowNumber)
+        NSLog(@"Receiver %ld %@, source %ld %@, pointer %@ hit %ld",(long)main.windowNumber,
+              NSStringFromRect(main.frame),(long)source.windowNumber,NSStringFromRect(source.frame),
+              NSStringFromPoint(initial),(long)hit());
+    require(hit()==main.windowNumber,"receiving Notes window visible under the pointer");
     auto onRight=[&](const auto& move) {
         auto* tile=piece(main,@"XnDockRight");
+        if (!tile) NSLog(@"Missing guide over %@, hit %ld, receiver %ld, source %ld, children %@",
+                         NSStringFromPoint(initial),(long)hit(),(long)main.windowNumber,
+                         (long)source.windowNumber,root.subviews);
         require(tile && tile.window==main,"destination owns right guide");
         const auto at=screen(NSMakePoint(NSMidX(tile.frame),NSMidY(tile.frame)));
         move(at);
