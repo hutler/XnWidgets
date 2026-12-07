@@ -82,16 +82,15 @@ public:
         if (focus_!=i && text_) text_->cancelPaste();
         focus_ = i;
         XWindowAttributes attr{};
-        pendingFocus_ = XGetWindowAttributes(display,handle,&attr) && attr.map_state!=IsViewable;
+        pendingFocus_ = !XGetWindowAttributes(display,handle,&attr) || attr.map_state!=IsViewable;
         if (!pendingFocus_)
             XSetInputFocus(display,handle,RevertToParent,CurrentTime);
         if (text_) text_->focus(content_.items[i].editable);
         paint();
     }
     void rememberFocus() override {
-        ::Window current; int revert;
-        XGetInputFocus(display,&current,&revert);
-        pendingFocus_ = current==handle && canFocus(focus_);
+        // The workspace verified that the child or its host chrome had focus.
+        pendingFocus_ = canFocus(focus_);
     }
     void resumeFocus() override {
         if (!pendingFocus_) return;

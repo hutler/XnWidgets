@@ -26,6 +26,7 @@ class TextServices {
     Atom clipboard_, utf8_, targets_, transfer_, incr_;
     std::string copied_, incoming_;
     int recipient_ = -1;
+    Time requestTime_ = CurrentTime;
     bool incremental_ = false, latin1_ = false;
 public:
     TextServices(Display*, ::Window);

@@ -92,6 +92,11 @@ void dragTabOutside(NSWindow* window) {
     [window sendEvent:event(NSEventTypeLeftMouseDragged,outside)];
     [window sendEvent:event(NSEventTypeLeftMouseUp,outside)];
 }
+void typeCharacter(NSWindow* window,NSString* character,unsigned short code) {
+    [window sendEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0
+        timestamp:0 windowNumber:window.windowNumber context:nil characters:character charactersIgnoringModifiers:character
+        isARepeat:NO keyCode:code]];
+}
 int exercise(Fixture& f) {
     [NSApplication sharedApplication];
     __block unsigned phase = 0;
@@ -122,7 +127,7 @@ int exercise(Fixture& f) {
         case 2:
             f.expect((field.window != original) == f.docked && field.window.firstResponder == field &&
                      NSEqualRanges(field.selectedRange,NSMakeRange(2,2)),"float responder and selection");
-            [field insertText:@"X" replacementRange:field.selectedRange];
+            typeCharacter(field.window,@"X",7);
             field.selectedRange = NSMakeRange(2,0);
             if (f.docked) f.redock();
             return;
@@ -133,7 +138,7 @@ int exercise(Fixture& f) {
             f.mounted->focus(notes);
             multiline.selectedRange = NSMakeRange(multiline.string.length,0);
             [multiline insertNewline:nil];
-            [multiline insertText:@"Y" replacementRange:multiline.selectedRange];
+            typeCharacter(original,@"Y",16);
             [t invalidate];
             [findButton(original.contentView,@"Finish") performClick:nil];
             return;

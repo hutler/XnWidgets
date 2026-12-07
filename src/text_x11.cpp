@@ -107,7 +107,7 @@ void TextServices::copy(const std::string& value,Time time) {
 void TextServices::cancelPaste() { recipient_=-1; incremental_=false; incoming_.clear(); }
 void TextServices::paste(int field,Time time) {
     if (recipient_>=0) return;
-    recipient_=field; latin1_=false;
+    recipient_=field; requestTime_=time; latin1_=false;
     XConvertSelection(display_,clipboard_,utf8_,transfer_,window_,time);
 }
 int TextServices::selection(XEvent& e,std::string& result) {
@@ -143,7 +143,8 @@ int TextServices::selection(XEvent& e,std::string& result) {
         return -1;
     }
     if (recipient_<0) return -1;
-    if (e.type==SelectionNotify && e.xselection.requestor==window_ && e.xselection.selection==clipboard_) {
+    if (e.type==SelectionNotify && e.xselection.requestor==window_ && e.xselection.selection==clipboard_ &&
+        e.xselection.time==requestTime_) {
         if (e.xselection.property==None) {
             if (!latin1_) { latin1_=true; XConvertSelection(display_,clipboard_,XA_STRING,transfer_,window_,e.xselection.time); }
             else cancelPaste();
