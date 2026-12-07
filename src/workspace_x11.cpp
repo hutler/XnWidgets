@@ -181,7 +181,13 @@ public:
 };
 
 class X11Host final : public DesktopHost {
-    struct Host { ::Window window; std::vector<DesktopTab> tabs; bool shown=false; X11FrameState frame; };
+    struct Host {
+        ::Window window;
+        std::vector<DesktopTab> tabs;
+        bool shown=false;
+        X11FrameState frame;
+        PanelId focusedForm=0;
+    };
     struct Child {
         ::Window window; int host; Surface* surface; ui::Palette palette; Time down=0; int downX=0,downY=0;
         MouseButton lastButton=MouseButton::none;
@@ -348,6 +354,12 @@ class X11Host final : public DesktopHost {
             for (auto& entry : hosts_) if (entry.second.window==e.xkey.window) {openView(entry.second); return;}
         }
         if (e.type==KeyPress && shortcut(e.xkey)) return;
+        if (e.type==FocusIn && e.xfocus.detail!=NotifyPointer && e.xfocus.detail!=NotifyInferior) {
+            for (const auto& [panel,child]:children_) if (child.window==e.xfocus.window) {
+                hosts_.at(child.host).focusedForm=formWindows.count(panel) ? panel : 0;
+                break;
+            }
+        }
         for (auto& entry : formWindows) entry.second->event(e);
         for (auto& [id,child]:children_) if (child.window==e.xany.window && child.surface) {
             childEvent(child,e); return;
@@ -355,6 +367,18 @@ class X11Host final : public DesktopHost {
         auto it=std::find_if(hosts_.begin(),hosts_.end(),[&](const auto& h){return h.second.window==e.xany.window;});
         if (it==hosts_.end()) return;
         const int id=it->first;
+        // A reparenting WM may focus the new top-level *after* the child has
+        // resumed its edit. Return keyboard input to that host's active editor.
+        if (e.type==FocusIn && it->second.focusedForm) {
+            ::Window current; int revert;
+            XGetInputFocus(display_,&current,&revert);
+            const auto& child=children_.at(it->second.focusedForm);
+            XWindowAttributes attr{};
+            if (current==it->second.window && child.host==id &&
+                XGetWindowAttributes(display_,child.window,&attr) && attr.map_state==IsViewable)
+                XSetInputFocus(display_,child.window,RevertToParent,CurrentTime);
+            return;
+        }
         if (viewMenu && (e.type==ButtonPress || e.type==ButtonRelease) && e.xbutton.button==Button1) {
             const bool inside=Rect{0,0,menuWidth(),menuHeight()}.contains({e.xbutton.x,e.xbutton.y});
             if (e.type==ButtonPress && inside) {menuPress_=id; return;}
@@ -408,7 +432,7 @@ public:
         XChangeProperty(display_,w,XInternAtom(display_,"_NET_WM_NAME",False),XInternAtom(display_,"UTF8_STRING",False),
                         8,PropModeReplace,reinterpret_cast<const unsigned char*>(label.data()),label.size());
         XSetWMProtocols(display_,w,&close_,1);
-        XSelectInput(display_,w,StructureNotifyMask|ExposureMask|ButtonPressMask|ButtonReleaseMask|Button1MotionMask|KeyPressMask);
+        XSelectInput(display_,w,StructureNotifyMask|ExposureMask|ButtonPressMask|ButtonReleaseMask|Button1MotionMask|KeyPressMask|FocusChangeMask);
         auto& host=hosts_.emplace(id,Host{w,{}}).first->second;
         placement_.rememberNormal(w,host.frame);
         return true;
@@ -476,7 +500,16 @@ public:
         auto& child=children_.at(panel);
         if (!show || child.host!=host) popup_.closeFor(child.window);
         if (child.host!=host) {
-            if (show && formWindows.count(panel)) formWindows.at(panel)->rememberFocus();
+            if (auto form=formWindows.find(panel); form!=formWindows.end()) {
+                auto& source=hosts_.at(child.host);
+                ::Window current; int revert;
+                XGetInputFocus(display_,&current,&revert);
+                if (show && (current==child.window || (current==source.window && source.focusedForm==panel))) {
+                    hosts_.at(host).focusedForm=panel;
+                    form->second->rememberFocus();
+                }
+                if (source.focusedForm==panel) source.focusedForm=0;
+            }
             XReparentWindow(display_,child.window,hosts_.at(host).window,r.x,r.y);
             child.host=host;
         }

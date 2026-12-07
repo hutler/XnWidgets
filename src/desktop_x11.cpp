@@ -82,7 +82,8 @@ public:
         if (focus_!=i && text_) text_->cancelPaste();
         focus_ = i;
         XWindowAttributes attr{};
-        if (XGetWindowAttributes(display,handle,&attr) && attr.map_state==IsViewable)
+        pendingFocus_ = XGetWindowAttributes(display,handle,&attr) && attr.map_state!=IsViewable;
+        if (!pendingFocus_)
             XSetInputFocus(display,handle,RevertToParent,CurrentTime);
         if (text_) text_->focus(content_.items[i].editable);
         paint();
