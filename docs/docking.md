@@ -26,7 +26,15 @@ To remember a layout, call `workspace.setLayoutFile(path)` before `run()` and ke
 
 On AppKit the monitor key identifies a display and positions use its visible frame and backing scale. On X11 the host uses RandR 1.5 monitor names when available, the window manager’s work area, and the Xft DPI setting. A build or server without RandR uses the X screen bounds. The window manager controls final placement and maximization. Native Wayland sessions use XWayland. [Native restart test](../tests/desktop_layout_restart.cpp)
 
-The path belongs to the application. Notes uses `%LOCALAPPDATA%\XnWidgets\Notes\layout.xndock`. The workspace creates the parent directory and replaces the file atomically on save. A failed save makes `run()` return a nonzero result. A missing, invalid or entirely obsolete layout opens the initial windows passed to `run()`. Removed panels are pruned and new panels join the first tab group of the main host.
+The path belongs to the application. Notes stores `XnWidgets/Notes/layout.xndock` under the following per-user directory.
+
+| Platform | Directory |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%` |
+| Linux/X11 | An absolute `$XDG_STATE_HOME`, otherwise `~/.local/state` |
+| macOS | `~/Library/Application Support` |
+
+The workspace creates the parent directory and replaces the file atomically on save. A failed save makes `run()` return a nonzero result. A missing, invalid or entirely obsolete layout opens the initial windows passed to `run()`. Removed panels are pruned and new panels join the first tab group of the main host.
 
 In Notes, choose **Вид → Сведения** in either window to hide or show the details panel. Try hiding it after docking it on the right and moving the divider. Close the main window, launch Notes again and toggle **Сведения** to restore the previous split. Floating panels also remember their window position. **Вид → Сбросить раскладку** restores the two original windows and keeps the current session’s edits.
 
@@ -41,7 +49,9 @@ cmake -S examples/notes -B build-notes
 cmake --build build-notes --config Release
 ```
 
-The Notes example uses the Windows form catalog. All three platforms support layout files for forms, native panels and painted panels. The standalone project links only `xn_workspace`. [Notes CMake file](../examples/notes/CMakeLists.txt)
+Run `build-notes/XnNotes` on Linux or macOS, or `build-notes/Release/XnNotes.exe` with Visual Studio. The standalone project links only `xn_workspace`. Typing in **Черновик** updates the word count in **Сведения**, including when that panel floats. A restart restores panel placement and visibility. The draft and title are session data. [Notes source](../examples/notes/main.cpp)
+
+To run the Notes integration checks from a full build, use `ctest --test-dir build -C Release -R "^notes_" --output-on-failure --no-tests=error`. The Linux workflow uses a private Xvfb display with Openbox, xdotool, xclip, x11-utils and ImageMagick. The macOS workflow uses native AppKit controls. Both use a temporary profile and launch four separate processes to check floating window bounds, hidden panels and a resized split across restarts.
 
 ## Drag and drop in the Windows editor demo
 

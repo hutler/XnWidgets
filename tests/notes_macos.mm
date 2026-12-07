@@ -32,14 +32,12 @@ void choose(NSWindow* w,NSString* caption,bool checked=false) {
     require(item && item.enabled && (item.state==NSControlStateValueOn)==checked,"View menu state");
     [menu performActionForItemAtIndex:[menu indexOfItem:item]];
 }
-void dragTab(NSTextView* field,NSPoint destination) {
-    NSWindow* w=field.window;
+void drag(NSWindow* w,NSPoint start,NSPoint destination) {
     NSView* root=w.contentView;
-    const auto x=NSMinX([field convertRect:field.bounds toView:root])+15;
-    auto down=[root convertPoint:NSMakePoint(x,12) toView:nil];
+    auto down=[root convertPoint:start toView:nil];
     auto end=[w convertPointFromScreen:destination];
     auto* target=[root hitTest:[root.superview convertPoint:down fromView:nil]];
-    require(target==root,"hit Notes dock tab");
+    require(target==root,"hit Notes dock chrome");
     auto mouse=[&](NSEventType type,NSPoint at) {
         return [NSEvent mouseEventWithType:type location:at modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime
             windowNumber:w.windowNumber context:nil eventNumber:1 clickCount:1 pressure:1];
@@ -47,6 +45,17 @@ void dragTab(NSTextView* field,NSPoint destination) {
     [target mouseDown:mouse(NSEventTypeLeftMouseDown,down)];
     [target mouseDragged:mouse(NSEventTypeLeftMouseDragged,end)];
     [target mouseUp:mouse(NSEventTypeLeftMouseUp,end)];
+}
+void dragTab(NSTextView* field,NSPoint destination) {
+    auto* root=field.window.contentView;
+    const auto x=NSMinX([field convertRect:field.bounds toView:root])+15;
+    drag(field.window,NSMakePoint(x,12),destination);
+}
+NSRect pane(NSTextView* field) {
+    NSView* v=field;
+    while (v && v.superview!=field.window.contentView) v=v.superview;
+    require(v && !v.hidden,"visible mounted form");
+    return v.frame;
 }
 // Use a point outside the source window but inside the right edge of the destination panel.
 NSPoint rightEdge(NSWindow* w) {
@@ -79,9 +88,14 @@ int exercise(const std::string& phase,const char* frameFile) {
         try {
             [NSApp activateIgnoringOtherApps:YES];
             auto* info=panelWindow(@"Заголовок");
-            require(info && info!=main,"two mounted panels");
-            auto* title=editor(info.contentView);
-            auto* body=editor(main.contentView);
+            if (phase=="hidden") {
+                require(!info.visible,"hidden panel stays hidden on restart");
+                choose(main,@"Сведения");
+                info=panelWindow(@"Заголовок");
+            }
+            require(info.visible && (info==main)==(phase=="split"),"restored panel hosts");
+            auto* title=editor(label(info.contentView,@"Заголовок").superview);
+            auto* body=editor(label(main.contentView,@"Текст заметки").superview);
             require(title && body,"both editors mounted");
             const auto area=main.screen.visibleFrame;
             const auto width=std::floor(NSWidth(area)*.4);
@@ -115,14 +129,24 @@ int exercise(const std::string& phase,const char* frameFile) {
                 verifyFrame(info,frameFile);
                 choose(info,@"Сведения",true);
                 require(!info.visible,"hide floating details");
-            } else {
-                require(!info.visible,"hidden panel stays hidden on restart");
-                choose(main,@"Сведения");
-                require(info.visible,"menu restores details");
+            } else if (phase=="hidden") {
                 verifyFrame(info,frameFile);
-                replace(body,@"После сброса"); replace(title,@"Мой заголовок");
                 dragTab(title,rightEdge(main));
-                require(title.window==main,"dock before reset");
+                require(title.window==main,"dock before saving split");
+                auto a=pane(body), b=pane(title);
+                auto start=NSMakePoint((NSMaxX(a)+NSMinX(b))/2,100);
+                auto end=[main.contentView convertPoint:NSMakePoint(start.x+40,100) toView:nil];
+                drag(main,start,[main convertPointToScreen:end]);
+                require(NSWidth(pane(body))>NSWidth(a)+30,"move divider");
+                std::ofstream out(frameFile);
+                out<<NSWidth(pane(body))<<' '<<NSMinX(pane(title));
+                require(out.good(),"record divided panel frames");
+            } else {
+                CGFloat bodyWidth,titleX;
+                std::ifstream in(frameFile);
+                require(bool(in>>bodyWidth>>titleX) && std::abs(NSWidth(pane(body))-bodyWidth)<1 &&
+                        std::abs(NSMinX(pane(title))-titleX)<1,"restored split and divider");
+                replace(body,@"После сброса"); replace(title,@"Мой заголовок");
                 choose(main,@"Сбросить раскладку");
                 require(title.window.visible && title.window!=body.window && [title.string isEqual:@"Мой заголовок"] &&
                         [body.string isEqual:@"После сброса"] && label(title.window.contentView,@"Слов в заметке: 2"),

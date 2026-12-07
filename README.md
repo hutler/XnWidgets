@@ -16,7 +16,7 @@ XnWidgets is an AI-first C++17 library for building native desktop tools. A codi
 
 ## What runs where
 
-| Platform | Native UI in 0.23.0 |
+| Platform | Native UI in 0.24.0 |
 | --- | --- |
 | Windows 10/11 | Forms, themes, menus, property grids, trees and virtual tables. Dock panels between top-level windows and monitors, then save and restore the layout. |
 | Linux (X11 or XWayland) | Standalone and docked forms with labels, buttons, icon toolbars and single-line or multiline text editing. Workspaces also host X11 render targets, painted surfaces and multi-select trees, and persist dock layouts. |
@@ -45,7 +45,7 @@ The [platform readiness assessment](docs/platform-readiness.md) describes the te
 
 ## Try the demos
 
-On Windows x64, extract the release ZIP and run an executable. The Linux x86-64 and Apple Silicon archives include `XnBasic`, `XnToolbar`, `XnTextInspector`, `XnPlatformDemo`, `XnCurveStudio`, `XnGizmo` and `XnTools`. The Linux binaries are built on Ubuntu 24.04 with X11, Xft and RandR.
+On Windows x64, extract the release ZIP and run an executable. The Linux x86-64 and Apple Silicon archives include `XnBasic`, `XnToolbar`, `XnTextInspector`, `XnNotes`, `XnPlatformDemo`, `XnCurveStudio`, `XnGizmo` and `XnTools`. The Linux binaries are built on Ubuntu 24.04 with X11, Xft and RandR.
 
 | Program | Try |
 | --- | --- |
@@ -60,7 +60,7 @@ On Windows x64, extract the release ZIP and run an executable. The Linux x86-64 
 | `XnSettings` | Adjust the scale with the slider or numeric field. Select the custom theme on the appearance tab to change its accent color. Apply saves preferences for the demos. |
 | `XnSplitter` | Drag a divider independently of the docking system. |
 | `XnTools` | In **Граф**, double-click **Обработка** to edit the signal chain inside. Click **Назад** or press Backspace to return. Right-click to add a node at either level. In **Секвенсер**, drag a clip by its center to move it or by its ends to trim it. |
-| `XnNotes` | Dock **Сведения** beside **Черновик** and drag the divider, or put both panels in one tab group. Close the main window and reopen Notes to restore your layout. You can also leave a panel floating on another monitor. Note text and title live for the current session. |
+| `XnNotes` | On any platform, dock **Сведения** beside **Черновик**. Select part of the title, drag the tab out and keep typing. Move the floating window, close the main window and relaunch to restore its position. **Вид → Сведения** also remembers a hidden panel. Note text and title live for the current session. |
 | `XnWidgets` | In **Иерархия**, select **Сцена** to add a top-level object or select an object to add a child. Use **Добавить**, **Переименовать…** and **Удалить** to edit the tree. Open **Инспектор** to edit the same object's name, scale, visibility and color. Edits live for the current session. |
 
 ## Build from source

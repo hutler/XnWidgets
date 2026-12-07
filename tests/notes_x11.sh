@@ -3,10 +3,10 @@
 set -euo pipefail
 app=$1
 profile=$(mktemp -d)
-export LC_ALL=C.UTF-8 HOME="$profile/home" XDG_STATE_HOME="$profile/состояние"
-mkdir -p "$HOME"
+export LC_ALL=C.UTF-8 XDG_STATE_HOME="$profile/состояние"
+mkdir -p "$profile/home"
 layout="$XDG_STATE_HOME/XnWidgets/Notes/layout.xndock"
-openbox >"$profile/openbox.log" 2>&1 &
+HOME="$profile/home" openbox >"$profile/openbox.log" 2>&1 &
 wm=$!
 pid=
 cleanup() {
@@ -21,18 +21,28 @@ until_ok() {
         sleep .05
     done
     echo "Timed out waiting for $*" >&2
+    xprop -root _NET_CLIENT_LIST _NET_ACTIVE_WINDOW >&2
+    xwininfo -root -tree >&2
     return 1
 }
 wm_ready() { xprop -root _NET_SUPPORTING_WM_CHECK | grep -q 'window id'; }
 until_ok wm_ready
+xmessage -title NotesWmProbe -timeout 15 "Checking window manager" >/dev/null 2>&1 &
+probe=$!
+probe_window=$(timeout 10s xdotool search --onlyvisible --sync --name '^NotesWmProbe$' | head -n1)
+probe_managed() { xprop -id "$probe_window" WM_STATE | grep -q Normal; }
+until_ok probe_managed
+kill "$probe"
+wait "$probe" || true
 hosts() {
     for w in $(xprop -root _NET_CLIENT_LIST | grep -oE '0x[0-9a-fA-F]+' || true); do
-        if xprop -id "$w" -f _NET_WM_NAME 8u _NET_WM_NAME 2>/dev/null | grep -Fq '"Заметки"' &&
+        if xprop -id "$w" -f _NET_WM_NAME 8u _NET_WM_NAME 2>/dev/null | grep -Fq 'Заметки' &&
            xwininfo -id "$w" 2>/dev/null | grep -q 'Map State: IsViewable'; then echo "$((w))"; fi
     done | sort -n
 }
 host_count() { [[ $(hosts | wc -l) -eq $1 ]]; }
 start_notes() {
+    echo "Launch Notes, expecting $1 visible host(s)"
     "$app" &
     pid=$!
     until_ok host_count "$1"
@@ -123,14 +133,30 @@ menu "$main" toggle
 until_ok host_count 2
 info=$(hosts | tail -n1)
 until_ok same_frame
+drag "$info" 35 --window "$main" 570 200
+until_ok host_count 1
+panes() {
+    for w in $(xwininfo -id "$main" -children | awk '$1 ~ /^0x/ {print $1}'); do
+        if xwininfo -id "$w" | grep -q 'Map State: IsViewable'; then geometry "$w"; fi
+    done | sort -n
+}
+initial_split=$(panes)
+xdotool mousemove --window "$main" 290 200 mousedown 1 mousemove --window "$main" 365 200 mouseup 1
+resized_split() { [[ $(panes) != "$initial_split" ]]; }
+until_ok resized_split
+split=$(panes)
+[[ $(wc -l <<<"$split") == 2 ]]
+close_notes
+
+start_notes 1
+restored_split() { [[ $(panes) == "$split" ]]; }
+until_ok restored_split
 field "$main" 60
 xdotool key ctrl+a
 paste 'После сброса'
-field "$info" 60
+field "$main" 430
 xdotool key ctrl+a
 paste 'Мой заголовок'
-drag "$info" 35 --window "$main" 570 200
-until_ok host_count 1
 menu "$main" reset
 until_ok host_count 2
 info=$(hosts | tail -n1)
