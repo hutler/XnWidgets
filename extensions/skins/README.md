@@ -99,6 +99,8 @@ cmake --build build-skins --target xn_skin_check XnSkinPreview
 ./build-skins/XnSkinPreview ./extensions/skins/packs/cobalt
 ```
 
+For the Linux GUI tests, install Xvfb, xauth, xdotool and ImageMagick, build all test targets, then run `xvfb-run -a ctest --test-dir build-skins -R skin --output-on-failure`. On macOS use `ctest --test-dir build-skins -R skin --output-on-failure` in a graphical login session.
+
 Run the following from the XnWidgets checkout using CMake, Visual Studio C++ and the Windows SDK.
 
 ```powershell

@@ -55,6 +55,16 @@ void exercise(const fs::path& cobalt, const fs::path& root) {
     check(catalog.size() == 2 && catalog[0].id == L"cobalt" && catalog[1].id == L"zinc", "catalog order");
     check(catalog[0].artwork->fields.valid(), "broken override replaced bundled artwork");
     check(catalog[1].name == L"Second" && !catalog[1].artwork->tabs.valid(), "format 2 optional parts or precedence");
+
+    // All decoders must return identical, top-down 0x00RRGGBB artwork.
+    auto checksum = [](const xn::ui::SkinAtlas& atlas) {
+        std::uint32_t hash = 2166136261u;
+        for (auto color : atlas.pixels) hash = (hash ^ color) * 16777619u;
+        return hash;
+    };
+    const auto& reference = *catalog[0].artwork;
+    check(checksum(reference.buttons) == 0x32181361 && checksum(reference.tabs) == 0x8e8f45cd &&
+          checksum(reference.headers) == 0x9e6870c5 && checksum(reference.fields) == 0x22d30f41, "Cobalt decoded pixels");
 }
 }
 

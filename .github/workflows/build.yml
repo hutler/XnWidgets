@@ -108,6 +108,14 @@ jobs:
           mkdir -p dist
           platform=$(echo "$RUNNER_OS" | tr '[:upper:]' '[:lower:]')
           cmake --build build --config Release --target xn_skin_check
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            for app in build/XnSkinPreview build/extensions/skins/xn_skin_check; do
+              if otool -L "$app" | tail -n +2 | grep -Eq '/(opt/homebrew|usr/local)/'; then
+                echo "Packaged binary depends on Homebrew: $app" >&2
+                exit 1
+              fi
+            done
+          fi
           archive="dist/XnWidgets-$version-$platform-$(uname -m).tar.gz"
           tar -czf "$archive" LICENSE README.md AGENTS.md docs extensions/skins/README.md extensions/skins/packs -C build XnBasic XnToolbar XnPlatformDemo XnCurveStudio XnGizmo XnTools XnSkinPreview -C extensions/skins xn_skin_check
           mkdir build/unpacked

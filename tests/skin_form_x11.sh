@@ -41,3 +41,6 @@ if [[ ${GTK_THEME:-} != HighContrast ]]; then
 fi
 xdotool key Tab Return
 wait "$pid"
+trap - EXIT
+rm -f "$tmp/colors"
+rmdir "$tmp"
