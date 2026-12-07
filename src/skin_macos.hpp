@@ -32,6 +32,7 @@ public:
         for (auto& image : images_) image = nil;
     }
     ui::Color text(int row) const { return atlas_->text[row]; }
+    ui::Color center(int row) const { return atlas_->center(row); }
     bool draw(NSRect rect, int row, double scale = 1) {
         if (!atlas_ || !atlas_->valid() || NSIsEmptyRect(rect) ||
             NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast) return false;

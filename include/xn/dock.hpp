@@ -44,8 +44,9 @@ public:
     Workspace(const Workspace&) = delete;
     Workspace& operator=(const Workspace&) = delete;
 
-    // Register before run(). IDs must be positive and unique. Panel forms
-    // support the standard widget tree and callbacks, with no top-level menu.
+    // Register before run(). IDs must be positive and unique. On X11/AppKit
+    // panel forms accept one column of labels, buttons, toolbars and text fields.
+    // Panel forms use the host's menus.
     // FormView::close() requests closure of the containing native window.
     bool addPanel(Panel panel);
 

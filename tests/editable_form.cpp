@@ -88,9 +88,9 @@ void dragTabOutside(NSWindow* window) {
     };
     auto down = [root convertPoint:NSMakePoint(40,12) toView:nil];
     auto outside = [window convertPointFromScreen:NSMakePoint(-2000,-2000)];
-    [root mouseDown:event(NSEventTypeLeftMouseDown,down)];
-    [root mouseDragged:event(NSEventTypeLeftMouseDragged,outside)];
-    [root mouseUp:event(NSEventTypeLeftMouseUp,outside)];
+    [window sendEvent:event(NSEventTypeLeftMouseDown,down)];
+    [window sendEvent:event(NSEventTypeLeftMouseDragged,outside)];
+    [window sendEvent:event(NSEventTypeLeftMouseUp,outside)];
 }
 int exercise(Fixture& f) {
     [NSApplication sharedApplication];

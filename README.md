@@ -16,11 +16,11 @@ XnWidgets is an AI-first C++17 library for building native desktop tools. A codi
 
 ## What runs where
 
-| Platform | Native UI in 0.22.0 |
+| Platform | Native UI in 0.23.0 |
 | --- | --- |
 | Windows 10/11 | Forms, themes, menus, property grids, trees and virtual tables. Dock panels between top-level windows and monitors, then save and restore the layout. |
-| Linux (X11 or XWayland) | Native windows, a basic form with labels, buttons and icon toolbars, and a dockable workspace for native X11 render targets, painted surfaces and multi-select trees. Dock layouts survive restarts. |
-| macOS | Native windows, the same basic form, and a dockable workspace for native NSView render targets, painted surfaces and multi-select trees. Dock layouts survive restarts. |
+| Linux (X11 or XWayland) | Standalone and docked forms with labels, buttons, icon toolbars and single-line or multiline text editing. Workspaces also host X11 render targets, painted surfaces and multi-select trees, and persist dock layouts. |
+| macOS | The same standalone and docked form controls, with AppKit text editing. Workspaces also host NSView render targets, painted surfaces and multi-select trees, and persist dock layouts. |
 
 The [two-button counter](examples/basic.cpp) uses the same source on all three platforms. The node editor and sequencer have portable models and input handling. Their dockable demo, `XnTools`, runs on all three platforms. Right-click the graph to add a node, or use **Вид → Секвенсер** to toggle the timeline.
 
@@ -45,11 +45,12 @@ The [platform readiness assessment](docs/platform-readiness.md) describes the te
 
 ## Try the demos
 
-On Windows x64, extract the release ZIP and run an executable. The Linux x86-64 and Apple Silicon archives contain `XnBasic`, `XnToolbar`, `XnPlatformDemo`, `XnCurveStudio`, `XnGizmo` and `XnTools`. The Linux binaries are built on Ubuntu 24.04 with X11, Xft and RandR.
+On Windows x64, extract the release ZIP and run an executable. The Linux x86-64 and Apple Silicon archives include `XnBasic`, `XnToolbar`, `XnTextInspector`, `XnPlatformDemo`, `XnCurveStudio`, `XnGizmo` and `XnTools`. The Linux binaries are built on Ubuntu 24.04 with X11, Xft and RandR.
 
 | Program | Try |
 | --- | --- |
 | `XnBasic` | Try the same two-button counter as on Linux and macOS. |
+| `XnTextInspector` | Select part of **Name**, drag the **Inspector** tab outside the window, then type. The selection is replaced and **Object** shows the updated name. Dock the panel again to continue editing. |
 | `XnToolbar` | Click the plus to increment the counter or the curved arrow to reset it. Hover to see the command descriptions. [Toolbar API](docs/collections.md#icon-toolbars) |
 | `XnCurveStudio` | Drag a Bézier handle, double-click the gradient to add a color stop, then drag the preview range handles. |
 | `XnSkinPreview` | Switch between Cobalt and the base theme, change the form scale, then open the dock preview to drag a skinned tab between windows. |

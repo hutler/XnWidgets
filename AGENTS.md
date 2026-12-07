@@ -9,7 +9,7 @@ The binary archives include this guide and both walkthroughs. The linked C++ fil
 | A window with labels, buttons and icon toolbars on Windows, Linux/X11 and macOS | `xn_ui` | [Counter](examples/basic.cpp), [icon toolbar](examples/toolbar.cpp), [widget API](include/xn/ui.hpp) |
 | Windows forms, editable properties, trees, virtual tables and dialogs | `xn_ui` | [Build a table tool from scratch](docs/build-a-tool.md), [widget gallery](examples/gallery.cpp) |
 | Colors and per-widget styles | `xn_ui` for forms, `xn_theme` for palette logic | [Theme types](include/xn/theme.hpp), [settings](examples/settings.cpp) |
-| Dockable Windows panels, multiple native windows and saved layouts | `xn_workspace` | [Standalone Notes project](examples/notes/CMakeLists.txt), [workspace API](include/xn/dock.hpp) |
+| Dockable text forms, multiple native windows and saved layouts on all three platforms | `xn_workspace` | [Portable text inspector](examples/text_inspector.cpp), [docking guide](docs/docking.md), [workspace API](include/xn/dock.hpp) |
 | A tree driving an editable inspector across Windows panels | `xn_workspace` | [Build and test the dockable inspector](docs/build-a-dockable-inspector.md), [complete application](examples/object-inspector/main.cpp) |
 | Bound inspector fields and shared undo | `xn_properties`, `xn_history` | [Typed bindings](include/xn/properties.hpp), [document history](include/xn/history.hpp), [walkthrough](docs/build-a-dockable-inspector.md) |
 | Native viewport, document commands and quit decisions on Windows, Linux/X11 and macOS | `xn_workspace` | [Viewport lifecycle](docs/native-viewport.md), [commands and close requests](docs/workspace-commands.md) |
@@ -24,7 +24,7 @@ The binary archives include this guide and both walkthroughs. The linked C++ fil
 - Assign each interactive widget a positive ID unique within its form. Give dock panels persistent IDs when saving layouts. Give table rows and tree nodes stable object IDs that survive moves and insertions. Row indices represent current positions.
 - Construct a `ui::Form`, assign `content`, install `onAction` for commands and `onChange` for user edits, then call `ui::run`. Use the callback's `FormView&` to read or update mounted controls. Keep the data and captures used by callbacks alive for the lifetime of the form.
 - Virtual cell callbacks may be called repeatedly during painting or navigation. Supply an immutable snapshot for structural updates. For a single record backed by live UI-thread data, change its values and call `refreshTableRow` with its ID. Programmatic selection changes are silent, so refresh dependent controls in the same action.
-- For a Linux or macOS form, start with a single column of labels, buttons and icon toolbars. Docking supports native panels and painted surfaces on all three platforms. Workspace View menus and surface context menus work on all three platforms. Use `XnTools` to exercise both with the node editor and sequencer. Docked forms and the full form widget catalog currently require Windows.
+- For a Linux or macOS form, build one column of labels, buttons, icon toolbars, text fields and multiline fields. Use it with `ui::run` or pass it to `Workspace::addPanel`. A mounted `workspace.form(id)` survives float and redock. Use `setTextSilently` when loading a value into the editor. The full form catalog, including `propertyGrid`, requires Windows. Workspace View menus and surface context menus work on all three platforms. Use `XnTools` to exercise both.
 
 ## Author graphical skins
 

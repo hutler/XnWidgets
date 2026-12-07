@@ -7,11 +7,22 @@
 #include <cctype>
 #include <cmath>
 
+static NSColor* color(std::uint32_t rgb) {
+    return [NSColor colorWithSRGBRed:((rgb >> 16) & 255) / 255.0 green:((rgb >> 8) & 255) / 255.0
+                                blue:(rgb & 255) / 255.0 alpha:1];
+}
+
 @interface XNCloseDelegate : NSObject <NSWindowDelegate>
 @property(nonatomic) BOOL closed;
 @end
 @implementation XNCloseDelegate
-- (void)windowWillClose:(NSNotification*)notification { self.closed = YES; }
+- (void)windowWillClose:(NSNotification*)notification {
+    self.closed = YES;
+    // Closing from a timer or action can run inside nextEventMatchingMask:.
+    // Wake the outer event loop even if no more user input arrives.
+    [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint
+        modifierFlags:0 timestamp:0 windowNumber:0 context:nil subtype:0 data1:0 data2:0] atStart:NO];
+}
 @end
 
 @interface XNFormText : NSTextView
@@ -20,6 +31,16 @@
 @property NSInteger itemIndex;
 @end
 @implementation XNFormText
+- (BOOL)becomeFirstResponder {
+    BOOL accepted = [super becomeFirstResponder];
+    self.enclosingScrollView.superview.needsDisplay = YES;
+    return accepted;
+}
+- (BOOL)resignFirstResponder {
+    BOOL accepted = [super resignFirstResponder];
+    self.enclosingScrollView.superview.needsDisplay = YES;
+    return accepted;
+}
 - (void)insertTab:(id)sender { [self.window selectNextKeyView:self]; }
 - (void)insertBacktab:(id)sender { [self.window selectPreviousKeyView:self]; }
 - (void)insertNewline:(id)sender { if (self.multiline) [super insertNewline:sender]; }
@@ -60,11 +81,27 @@
 @property(nonatomic,strong) XNFormText* editor;
 @property(nonatomic,strong) NSScrollView* scroll;
 @property(nonatomic,strong) NSColor* border;
+@property(nonatomic,strong) NSColor* foreground;
+@property(nonatomic,strong) NSColor* background;
 @end
 @implementation XNEditorBox
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    auto* center = NSWorkspace.sharedWorkspace.notificationCenter;
+    [center removeObserver:self name:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil];
+    if (self.window) [center addObserver:self selector:@selector(contrastChanged:)
+        name:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil];
+}
+- (void)contrastChanged:(NSNotification*)note { self.needsDisplay = YES; }
 - (void)drawRect:(NSRect)dirty {
     int row = !self.editor.editable ? 3 : self.window.firstResponder == self.editor ? 2 : 0;
-    if (!skin.draw(self.bounds,row,skinScale)) { [self.border setFill]; NSRectFill(dirty); }
+    bool skinned = skin.draw(self.bounds,row,skinScale);
+    if (!skinned) { [self.border setFill]; NSRectFill(dirty); }
+    auto* ink = skinned ? color(skin.text(row)) : self.foreground;
+    auto* fill = skinned ? color(skin.center(row)) : self.background;
+    if (![self.editor.textColor isEqual:ink]) self.editor.textColor = ink;
+    if (![self.editor.backgroundColor isEqual:fill]) self.editor.backgroundColor = fill;
+    self.editor.insertionPointColor = ink;
 }
 @end
 
@@ -73,10 +110,20 @@
     xn::desktop::Window* owner;
 }
 @property(nonatomic, strong) NSColor* fill;
+@property CGFloat padding;
 - (void)pressed:(NSButton*)sender;
 @end
 @implementation XNContentView
 - (BOOL)isFlipped { return YES; }
+- (void)resizeSubviewsWithOldSize:(NSSize)oldSize {
+    [super resizeSubviewsWithOldSize:oldSize];
+    // Dock children start at zero size and can shrink below the column padding.
+    for (NSView* control in self.subviews) if (control.autoresizingMask & NSViewWidthSizable) {
+        NSRect frame = control.frame;
+        frame.size.width = std::max<CGFloat>(1,NSWidth(self.bounds)-2*self.padding);
+        control.frame = frame;
+    }
+}
 - (void)drawRect:(NSRect)rect {
     [self.fill setFill];
     NSRectFill(rect);
@@ -174,10 +221,6 @@ NSImage* buttonImage(const ui::Icon& icon, int side) {
     return image;
 }
 
-NSColor* color(std::uint32_t rgb) {
-    return [NSColor colorWithSRGBRed:((rgb >> 16) & 255) / 255.0 green:((rgb >> 8) & 255) / 255.0
-                                blue:(rgb & 255) / 255.0 alpha:1];
-}
 class AppKitWindow final : public Window {
 public:
     XNContentView* content;
@@ -229,6 +272,7 @@ public:
             return int(std::ceil([caption sizeWithAttributes:@{NSFontAttributeName:font}].width));
         });
         content.fill = color(model.background);
+        content.padding = model.padding;
         content.needsDisplay = YES;
         for (size_t i = 0; i < model.items.size(); ++i) {
             const auto& item = model.items[i];
@@ -297,12 +341,7 @@ public:
                 box.border = color(item.border); box.needsDisplay = YES;
                 editor.editable = item.enabled; editor.selectable = item.enabled;
                 editor.font = font;
-                const auto* fields = model.artwork ? &model.artwork->fields : nullptr;
-                const bool skinned = fields && fields->valid() && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
-                const int row = !item.enabled ? 3 : content.window.firstResponder == editor ? 2 : 0;
-                editor.textColor = color(skinned ? fields->text[row] : item.foreground);
-                editor.backgroundColor = color(skinned ? fields->center(row) : item.background);
-                editor.insertionPointColor = editor.textColor;
+                box.foreground = color(item.foreground); box.background = color(item.background);
                 if (![editor.string isEqualToString:caption]) editor.string = caption;
             } else {
                 NSTextField* field = (NSTextField*)ctrl;

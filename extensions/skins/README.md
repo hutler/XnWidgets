@@ -6,7 +6,8 @@ A skin is a UTF-8 manifest and a set of opaque PNG atlases in one directory. Win
 | --- | --- | --- |
 | Standalone form and toolbar buttons | Yes | Yes |
 | Dock tabs and the header strip behind them, including floating windows | Yes | Yes |
-| Tabs inside forms, toggle buttons and editable form fields | Yes | These form widgets currently require Windows. The loader validates their atlases on every platform. |
+| Single-line and multiline text fields in standalone or docked forms | Yes | Yes |
+| Tabs inside forms and toggle buttons | Yes | These form widgets currently require Windows. The loader validates their atlases on every platform. |
 
 Application-owned native panels keep control of their contents and text input. Artwork yields to Windows high contrast, macOS Increase Contrast, and the X11 HighContrast or HighContrastInverse theme supplied by XSETTINGS or `GTK_THEME`. The X11 artwork renderer uses a TrueColor visual.
 

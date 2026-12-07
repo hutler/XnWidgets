@@ -320,8 +320,8 @@ public:
     void showHost(int id,bool shown) override {
         auto* w=hosts_.at(id);
         if (shown && !w.visible && !w.miniaturized) {
-            if (!NSApp.keyWindow && viewMenu) {
-                [menus_ install];
+            if (!NSApp.keyWindow && id == 1) {
+                if (viewMenu) [menus_ install];
                 [w makeKeyAndOrderFront:nil];
             }
             else [w orderFront:nil];

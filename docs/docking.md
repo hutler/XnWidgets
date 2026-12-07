@@ -1,4 +1,4 @@
-# Docking in a Windows application
+# Docking in a native application
 
 For a complete two-panel tool with selection and editing across windows, follow [Build a dockable object inspector](build-a-dockable-inspector.md).
 
@@ -10,15 +10,17 @@ Link the CMake target `xn_workspace` and include `<xn/dock.hpp>`. Register each 
 int main() {
     xn::dock::Workspace workspace(L"My app");
     xn::ui::Form editor, properties;
-    editor.content = xn::ui::multilineField(1, L"Draft");
-    properties.content = xn::ui::textField(1, L"Untitled");
+    editor.content = xn::ui::column({xn::ui::multilineField(1, L"Draft")});
+    properties.content = xn::ui::column({xn::ui::textField(1, L"Untitled")});
     if (!workspace.addPanel({10, L"Editor", std::move(editor)}) ||
         !workspace.addPanel({20, L"Properties", std::move(properties)})) return 1;
     return workspace.run({{10}, {20}});
 }
 ```
 
-`run()` opens all panels as tabs in registration order. For an explicit layout, list each panel exactly once. During a UI callback, `workspace.dockPanel(20, 10, xn::dock::Placement::right)` splits the editor and places Properties on its right. `floatPanel(20)` detaches it. `form(20)` accesses the same live controls after either operation. By default, closing a host returns its panels to another open host. Closing the last window ends the session.
+`run()` opens all panels as tabs in registration order. For an explicit layout, list each panel exactly once. During a UI callback, `workspace.dockPanel(20, 10, xn::dock::Placement::right)` splits the editor and places Properties on its right. `floatPanel(20)` detaches it. `form(20)` accesses the same live controls after either operation. Use `WorkspaceEvents::onOpened` for the first lookup and `onClosing` to read final values.
+
+On all three platforms a panel can host a single `ui::column` containing labels, buttons, icon toolbars, `textField` and `multilineField`. The same form also works with `ui::run`. To mirror an edit into another panel, read `view.text(id)` in `onChange` and call `setTextSilently` on the destination view. A focused editor carries its selection and insertion point to its new window. In `XnTextInspector`, select part of **Name**, drag the **Inspector** tab outside the window, and type to replace the selection. Drag the tab back and continue typing. [Complete text inspector](../examples/text_inspector.cpp)
 
 To remember a layout, call `workspace.setLayoutFile(path)` before `run()` and keep panel IDs stable across releases. With persistence enabled, closing the first window saves the whole workspace and ends the session. Closing a floating window returns its panels to another host. The next launch restores tab order and selection, split directions and proportions, monitor placement, normal window sizes and maximized state. If a monitor is missing, its windows move onto the primary work area at the current DPI.
 
@@ -39,9 +41,9 @@ cmake -S examples/notes -B build-notes
 cmake --build build-notes --config Release
 ```
 
-Its [CMake file](../examples/notes/CMakeLists.txt) consumes XnWidgets with `add_subdirectory` and links only `xn_workspace`. The workspace API uses portable C++ types. The Notes example uses Windows docked forms. Linux/X11 and macOS support the same layout-file API with native and painted panels.
+The Notes example uses the Windows form catalog. All three platforms support layout files for forms, native panels and painted panels. The standalone project links only `xn_workspace`. [Notes CMake file](../examples/notes/CMakeLists.txt)
 
-## Drag and drop in the demo
+## Drag and drop in the Windows editor demo
 
 To detach **Инспектор** from a combined window, drag its tab into the center of its own pane and release. This also works when the window is maximized. You can also drop the tab outside the workspace or double-click it to detach.
 

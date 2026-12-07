@@ -336,6 +336,7 @@ class X11Host final : public DesktopHost {
         if (XFilterEvent(&e,None)) return;
         if (contrast_.changed(e)) {
             for (auto& entry : hosts_) { XClearWindow(display_, entry.second.window); paint(entry.second); }
+            for (auto& entry : formWindows) entry.second->event(e);
             return;
         }
         if (popup_.dispatch(e)) return;
