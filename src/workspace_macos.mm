@@ -397,9 +397,20 @@ public:
         auto p=[hosts_.at(id) convertPointFromScreen:NSMakePoint(screen.x,screen.y)];
         p=[root(id) convertPoint:p fromView:nil]; return {int(p.x),int(p.y)};
     }
-    int hostAt(Point screen) const override {
-        const auto number=[NSWindow windowNumberAtPoint:NSMakePoint(screen.x,screen.y) belowWindowWithWindowNumber:0];
-        for (const auto& entry:hosts_) if (entry.second.windowNumber==number) return entry.first;
+    int hostAt(Point screen,int floatingSource) const override {
+        const NSPoint point=NSMakePoint(screen.x,screen.y);
+        const auto number=[NSWindow windowNumberAtPoint:point belowWindowWithWindowNumber:0];
+        for (const auto& entry:hosts_) if (entry.second.windowNumber==number) {
+            if (entry.first==floatingSource) {
+                const auto below=[NSWindow windowNumberAtPoint:point belowWindowWithWindowNumber:number];
+                for (const auto& receiver:hosts_) if (receiver.second.windowNumber==below &&
+                    bounds(receiver.first).contains(fromScreen(receiver.first,screen))) {
+                    [receiver.second orderWindow:NSWindowAbove relativeTo:number];
+                    return receiver.first;
+                }
+            }
+            return entry.first;
+        }
         return 0;
     }
     void overlay(int id,const DockOverlay& parts,const ui::Palette& palette) override {

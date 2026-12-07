@@ -177,7 +177,9 @@ struct Session {
     }
     Drop locate(int source, Point screen) {
         Drop drop;
-        const int dest=platform->hostAt(screen);
+        const auto& sourceRoot=hosts.at(source);
+        const bool singleFloat=source!=1 && !sourceRoot.first && sourceRoot.tabs.size()==1;
+        const int dest=platform->hostAt(screen,singleFloat ? source : 0);
         if (!dest) { drop.detach=true; return drop; }
         auto& root=hosts.at(dest);
         const Rect bounds=platform->bounds(dest);

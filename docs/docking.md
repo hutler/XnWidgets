@@ -53,6 +53,14 @@ Run `build-notes/XnNotes` on Linux or macOS, or `build-notes/Release/XnNotes.exe
 
 To run the Notes integration checks from a full build, use `ctest --test-dir build -C Release -R "^notes_" --output-on-failure --no-tests=error`. The Linux workflow uses a private Xvfb display with Openbox, xdotool, xclip, x11-utils and ImageMagick. The macOS workflow uses native AppKit controls. Both use a temporary profile and launch four separate processes to check floating window bounds, hidden panels and a resized split across restarts.
 
+## Docking in Notes on Linux and macOS
+
+Open **Вид → Сбросить раскладку** to get the two Notes windows. Move **Черновик** onto one display and **Сведения** onto the other. Drag the **Сведения** tab over the draft. The receiving pane shows five targets. Hover over the right target and the outline marks the exact right-hand split, including its tab strip. Release to dock there. The other side targets split left, above or below. The center target adds a tab. Press **Esc** while holding the mouse to cancel.
+
+To float the panel again, drag its tab into the center of its own pane or out of the workspace. This also works with a maximized host. The primary window stays open when its last tab leaves. Use the tab to dock a floating panel. The system title bar moves its window under AppKit or the X11 window manager.
+
+AppKit places the guides in the receiving window’s points and draws them at that screen’s backing scale. X11 uses root coordinates and the session’s Xft DPI. Under XWayland the compositor controls the mapping from that coordinate space to physical display pixels. Use two displays in the same desktop space for a cross-monitor drag.
+
 ## Drag and drop in the Windows editor demo
 
 To detach **Инспектор** from a combined window, drag its tab into the center of its own pane and release. This also works when the window is maximized. You can also drop the tab outside the workspace or double-click it to detach.

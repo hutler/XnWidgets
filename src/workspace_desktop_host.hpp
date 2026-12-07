@@ -46,7 +46,8 @@ public:
     virtual Rect bounds(int id) const = 0;
     virtual int chromePixels(int logical) const { return logical; }
     virtual Point fromScreen(int id, Point point) const = 0;
-    virtual int hostAt(Point screen) const = 0;
+    // A single floating source can cover the receiving window. Reveal that receiver on hover.
+    virtual int hostAt(Point screen, int floatingSource) const = 0;
     virtual void overlay(int host, const DockOverlay& parts, const ui::Palette& palette) = 0;
     virtual void positionFloat(int host, Point screen) = 0;
     virtual void tabs(int id, const std::vector<DesktopTab>& tabs) = 0;

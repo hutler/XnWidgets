@@ -1,6 +1,7 @@
 #import <AppKit/AppKit.h>
 #include "skin_pixels_macos.hpp"
 #include <cmath>
+#include <cstdlib>
 #include <functional>
 #include <fstream>
 #include <iostream>
@@ -169,7 +170,11 @@ int exercise(const std::string& phase,const char* frameFile) {
                 require(title.window==main && body.window==main,"docked beside draft");
                 replace(title,@"Узел-abc");
                 title.selectedRange=NSMakeRange(5,3);
-                dragTab(title,NSMakePoint(NSMinX(area)+2,NSMinY(area)+2));
+                [main zoom:nil];
+                require(main.zoomed,"zoom Notes before detaching");
+                auto region=pane(title);
+                auto own=[main.contentView convertPoint:NSMakePoint(NSMidX(region),NSMidY(region)) toView:nil];
+                dragTab(title,[main convertPointToScreen:own]);
                 info=title.window;
                 require(info && info!=main && info.firstResponder==title &&
                         NSEqualRanges(title.selectedRange,NSMakeRange(5,3)),"floating editor selection and focus");
@@ -178,6 +183,7 @@ int exercise(const std::string& phase,const char* frameFile) {
                     isARepeat:NO keyCode:6]];
                 require([title.string isEqual:@"Узел-z"] && [body.string isEqual:@"Первая\nстрока 猫 четыре"],
                         "typing replaces selection without refocus");
+                [main zoom:nil];
                 [info setFrame:right display:YES];
                 auto r=info.frame;
                 std::ofstream out(frameFile);

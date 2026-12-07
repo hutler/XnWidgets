@@ -119,10 +119,14 @@ until_ok count_restored
 read -r mx my mw mh < <(geometry "$main")
 read -r ix iy iw ih < <(geometry "$info")
 (( mx + mw <= 640 && ix >= 640 ))
+guide_region() { import -window "$main" -crop 36x36+312+218 +repage -depth 8 rgb:- | sha256sum; }
+clean=$(guide_region)
 xdotool mousemove --window "$info" 35 37 mousedown 1 mousemove --window "$main" 330 236
 until_ok highlight Right
 xdotool key Escape mouseup 1
 until_ok no_guides
+clean_after_cancel() { [[ $(guide_region) == "$clean" ]]; }
+until_ok clean_after_cancel
 host_count 2
 xdotool mousemove --window "$info" 35 37 mousedown 1 mousemove --window "$main" 330 236
 until_ok highlight Right
@@ -155,10 +159,17 @@ field "$main" 400
 xdotool key ctrl+a
 paste 'Узел-abc'
 xdotool key End shift+Left shift+Left shift+Left
-drag "$main" 330 1250 960
+xdotool key alt+F10
+maximized() { xprop -id "$main" _NET_WM_STATE | grep -q MAXIMIZED_HORZ; }
+until_ok maximized
+read -r _ _ mw mh < <(geometry "$main")
+drag "$main" "$((mw/2+35))" --window "$main" "$((mw*3/4))" "$((mh/2))"
 until_ok host_count 2
 xdotool type Z
 [[ $(selected_text) == 'Узел-Z' ]]
+xdotool windowactivate --sync "$main" key alt+F10
+normal() { ! maximized; }
+until_ok normal
 info=$(hosts | tail -n1)
 resize_move "$info" 660 170 445 347
 saved=$(geometry "$info")

@@ -484,16 +484,44 @@ public:
         XTranslateCoordinates(display_,DefaultRootWindow(display_),hosts_.at(id).window,p.x,p.y,&p.x,&p.y,&ignored);
         return p;
     }
-    int hostAt(Point p) const override {
+    int hostAt(Point p,int floatingSource) const override {
         const auto root=DefaultRootWindow(display_);
-        auto window=root;
-        ::Window child{};
         int x,y;
-        while (XTranslateCoordinates(display_,root,window,p.x,p.y,&x,&y,&child) && child) {
-            for (const auto& entry:hosts_) if (entry.second.window==child) return entry.first;
-            window=child;
+        ::Window top=None;
+        XTranslateCoordinates(display_,root,root,p.x,p.y,&x,&y,&top);
+        auto hostUnder=[&](::Window w) {
+            while (w) {
+                for (const auto& entry:hosts_) if (entry.second.window==w) return entry.first;
+                ::Window child=None;
+                if (!XTranslateCoordinates(display_,root,w,p.x,p.y,&x,&y,&child)) break;
+                w=child;
+            }
+            return 0;
+        };
+        const int hit=hostUnder(top);
+        if (!floatingSource || hit!=floatingSource) return hit;
+        // Inspect the next viewable WM frame at this point. A foreign window occludes the workspace.
+        ::Window parent{},ancestor{},*stack=nullptr;
+        unsigned count=0;
+        if (!XQueryTree(display_,root,&ancestor,&parent,&stack,&count)) return hit;
+        bool below=false;
+        int receiver=0;
+        for (unsigned i=count;i>0;--i) {
+            const auto frame=stack[i-1];
+            if (frame==top) { below=true; continue; }
+            if (!below) continue;
+            XWindowAttributes a{};
+            if (!XGetWindowAttributes(display_,frame,&a) || a.map_state!=IsViewable || a.c_class==InputOnly ||
+                !Rect{a.x,a.y,a.width,a.height}.contains(p)) continue;
+            receiver=hostUnder(frame);
+            break;
         }
-        return 0;
+        if (stack) XFree(stack);
+        if (receiver && bounds(receiver).contains(fromScreen(receiver,p))) {
+            XRaiseWindow(display_,hosts_.at(receiver).window);
+            return receiver;
+        }
+        return hit;
     }
     void overlay(int id,const DockOverlay& parts,const ui::Palette& palette) override {
         auto& host=hosts_.at(id);

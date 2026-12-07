@@ -32,7 +32,7 @@ The [platform readiness assessment](docs/platform-readiness.md) describes the te
 | --- | --- | --- |
 | Forms and controls | `xn_ui` | [Settings](examples/settings.cpp) and [collection widgets](docs/collections.md) |
 | Graphical skins for form buttons, toolbar buttons and dock tabs on all three platforms | `xn_skins` | [Author and validate a pack](extensions/skins/README.md) using the bundled Cobalt artwork |
-| Dockable panels, floating windows and saved layouts | `xn_workspace` | [Standalone Notes application](examples/notes/CMakeLists.txt) and [docking guide](docs/docking.md) |
+| Dockable panels, cross-window drop guides and saved layouts | `xn_workspace` | [Standalone Notes application](examples/notes/CMakeLists.txt) and [docking guide](docs/docking.md) |
 | Typed, validated inspector fields | `xn_properties` | [Dockable inspector](examples/object-inspector/main.cpp) |
 | Native render targets and a UI-thread frame pump | `xn_workspace` | [Windows, X11 and AppKit viewport guide](docs/native-viewport.md) |
 | Workspace keyboard commands and unsaved-document prompts | `xn_workspace` | [Commands and close requests](docs/workspace-commands.md) |
