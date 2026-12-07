@@ -54,7 +54,7 @@ jobs:
               sleep 0.1
             done
             xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id"
-            ctest --test-dir build -R "^desktop_layout_restart$" --output-on-failure --no-tests=error
+            ctest --test-dir build -R "^(desktop_layout_restart|editable_form_docked)$" --output-on-failure --no-tests=error
             timeout 20s bash tests/tools_x11.sh ./build/XnTools
           '
       - name: Build standalone docking example
