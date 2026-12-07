@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
-# CTest launches this script on a private Xvfb display.
+# Reserve a private display even when this test is launched from an interactive shell.
 set -euo pipefail
+if [[ ${1:-} != --private-display ]]; then
+    exec xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' bash "$0" --private-display "$@"
+fi
+shift
 trap 'echo "Notes check failed at line $LINENO: $BASH_COMMAND" >&2' ERR
 app=$1
 profile=$(mktemp -d)
