@@ -1,0 +1,12 @@
+string(RANDOM LENGTH 12 suffix)
+set(profile "${CMAKE_CURRENT_BINARY_DIR}/notes-profile-${suffix}")
+file(MAKE_DIRECTORY "${profile}")
+set(layout "${profile}/Library/Application Support/XnWidgets/Notes/layout.xndock")
+foreach(phase IN ITEMS create visible hidden)
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E env "HOME=${profile}" "${APP}" ${phase} "${profile}/frame"
+                    RESULT_VARIABLE result TIMEOUT 15)
+    if(NOT result STREQUAL "0" OR NOT EXISTS "${layout}")
+        message(FATAL_ERROR "Notes ${phase} failed (${result}), profile at ${profile}")
+    endif()
+endforeach()
+file(REMOVE_RECURSE "${profile}")

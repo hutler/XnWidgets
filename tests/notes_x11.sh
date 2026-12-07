@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# CTest launches this script on a private Xvfb display.
+set -euo pipefail
+app=$1
+profile=$(mktemp -d)
+export LC_ALL=C.UTF-8 HOME="$profile/home" XDG_STATE_HOME="$profile/состояние"
+mkdir -p "$HOME"
+layout="$XDG_STATE_HOME/XnWidgets/Notes/layout.xndock"
+openbox >"$profile/openbox.log" 2>&1 &
+wm=$!
+pid=
+cleanup() {
+    if [[ -n $pid ]]; then kill "$pid" 2>/dev/null || true; fi
+    kill "$wm" 2>/dev/null || true
+    rm -rf "$profile"
+}
+trap cleanup EXIT
+until_ok() {
+    for ((attempt=0;attempt<100;attempt++)); do
+        if "$@"; then return 0; fi
+        sleep .05
+    done
+    echo "Timed out waiting for $*" >&2
+    return 1
+}
+wm_ready() { xprop -root _NET_SUPPORTING_WM_CHECK | grep -q 'window id'; }
+until_ok wm_ready
+hosts() {
+    for w in $(xprop -root _NET_CLIENT_LIST | grep -oE '0x[0-9a-fA-F]+' || true); do
+        if xprop -id "$w" -f _NET_WM_NAME 8u _NET_WM_NAME 2>/dev/null | grep -Fq '"Заметки"' &&
+           xwininfo -id "$w" 2>/dev/null | grep -q 'Map State: IsViewable'; then echo "$((w))"; fi
+    done | sort -n
+}
+host_count() { [[ $(hosts | wc -l) -eq $1 ]]; }
+start_notes() {
+    "$app" &
+    pid=$!
+    until_ok host_count "$1"
+    mapfile -t windows < <(hosts)
+    main=${windows[0]}
+}
+close_notes() {
+    xdotool windowactivate --sync "$main" key alt+F4
+    wait "$pid"
+    pid=
+    [[ -s $layout ]]
+}
+geometry() {
+    xwininfo -id "$1" | awk '/Absolute upper-left X:/ {x=$NF} /Absolute upper-left Y:/ {y=$NF}
+                            / Width:/ {w=$NF} / Height:/ {h=$NF} END {print x,y,w,h}'
+}
+resize_move() {
+    xdotool windowsize --sync "$1" "$4" "$5" windowmove --sync "$1" "$2" "$3"
+}
+field() { xdotool windowactivate --sync "$1" mousemove --window "$1" "$2" 120 click 1; }
+paste() {
+    printf '%s' "$1" | xclip -selection clipboard -i >/dev/null 2>&1
+    xdotool key ctrl+v
+}
+selected_text() {
+    xdotool key ctrl+a ctrl+c
+    timeout 2s xclip -selection clipboard -o
+}
+menu() {
+    xdotool windowactivate --sync "$1" mousemove --window "$1" 12 12 click 1
+    xdotool key Down
+    if [[ $2 == reset ]]; then xdotool key Down; fi
+    xdotool key Return
+}
+drag() {
+    xdotool mousemove --window "$1" "$2" 37 mousedown 1
+    shift 2
+    xdotool mousemove "$@" mouseup 1
+}
+# The count label is painted with Xft. Compare its pixels to the three-word
+# initial caption while editing a fresh two-word and then three-word draft.
+count_image() {
+    import -window "$info" -crop 230x24+20+144 +repage -depth 8 rgb:- | sha256sum
+}
+count_changed() { [[ $(count_image) != "$three" ]]; }
+count_restored() { [[ $(count_image) == "$three" ]]; }
+
+start_notes 2
+info=${windows[1]}
+resize_move "$main" 30 55 580 420
+resize_move "$info" 700 90 410 320
+three=$(count_image)
+field "$main" 70
+xdotool key ctrl+a
+paste $'Первая\nстрока'
+until_ok count_changed
+paste ' 猫'
+until_ok count_restored
+[[ $(selected_text) == $'Первая\nстрока 猫' ]]
+
+# Dock on the right, select the title suffix, then float via the tab. The
+# following key must reach the same selection without a click in the editor.
+drag "$info" 35 --window "$main" 570 200
+until_ok host_count 1
+field "$main" 400
+xdotool key ctrl+a
+paste 'Узел-abc'
+xdotool key End shift+Left shift+Left shift+Left
+drag "$main" 330 1250 960
+until_ok host_count 2
+xdotool type Z
+[[ $(selected_text) == 'Узел-Z' ]]
+info=$(hosts | tail -n1)
+resize_move "$info" 660 170 445 347
+saved=$(geometry "$info")
+close_notes
+
+start_notes 2
+info=${windows[1]}
+same_frame() { [[ $(geometry "$info") == "$saved" ]]; }
+until_ok same_frame
+menu "$info" toggle
+until_ok host_count 1
+close_notes
+
+start_notes 1
+menu "$main" toggle
+until_ok host_count 2
+info=$(hosts | tail -n1)
+until_ok same_frame
+field "$main" 60
+xdotool key ctrl+a
+paste 'После сброса'
+field "$info" 60
+xdotool key ctrl+a
+paste 'Мой заголовок'
+drag "$info" 35 --window "$main" 570 200
+until_ok host_count 1
+menu "$main" reset
+until_ok host_count 2
+info=$(hosts | tail -n1)
+field "$info" 60
+[[ $(selected_text) == 'Мой заголовок' ]]
+field "$main" 60
+[[ $(selected_text) == 'После сброса' ]]
+close_notes

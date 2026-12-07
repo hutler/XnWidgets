@@ -1,5 +1,5 @@
 #include "xn/dock.hpp"
-#include <cstdlib>
+#include "../example_layout.hpp"
 
 namespace {
 std::wstring wordCount(const std::wstring& text) {
@@ -19,12 +19,7 @@ int runExample() {
     constexpr dock::PanelId draft = 10, details = 20;
     constexpr ui::Id text = 1, title = 1, count = 2; // Each panel has its own widget IDs.
     dock::Workspace notes(L"Заметки");
-    wchar_t* localData = nullptr;
-    if (_wdupenv_s(&localData, nullptr, L"LOCALAPPDATA") == 0 && localData) {
-        auto file = std::filesystem::path(localData) / L"XnWidgets" / L"Notes" / L"layout.xndock";
-        std::free(localData);
-        if (!notes.setLayoutFile(std::move(file))) return 1;
-    }
+    if (!notes.setLayoutFile(examples::layoutPath("Notes"))) return 1;
     const std::wstring initial = L"Начни писать здесь.";
     ui::Form editor;
     auto body = ui::multilineField(text, initial);
