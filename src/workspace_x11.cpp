@@ -346,6 +346,7 @@ class X11Host final : public DesktopHost {
             return;
         }
         if (popup_.dispatch(e)) return;
+        if (e.type==KeyPress && XLookupKeysym(&e.xkey,0)==XK_Escape && events.cancel && events.cancel()) return;
         if (viewMenu && e.type==KeyPress && XLookupKeysym(&e.xkey,0)==XK_F10 &&
             !(e.xkey.state & (ControlMask|ShiftMask|Mod1Mask))) {
             for (auto& entry : children_) if (entry.second.window==e.xkey.window) {
@@ -400,7 +401,6 @@ class X11Host final : public DesktopHost {
             events.motion(id,{e.xmotion.x,e.xmotion.y});
         else if (e.type==ButtonRelease && e.xbutton.button==Button1 && events.release)
             events.release(id,{e.xbutton.x,e.xbutton.y},{e.xbutton.x_root,e.xbutton.y_root});
-        else if (e.type==KeyPress && XLookupKeysym(&e.xkey,0)==XK_Escape && events.cancel) events.cancel();
     }
 public:
     explicit X11Host(Display* display) : display_(display),placement_(display),screen_(DefaultScreen(display)),

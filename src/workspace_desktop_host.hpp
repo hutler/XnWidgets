@@ -23,7 +23,7 @@ struct DesktopEvents {
     std::function<void(int,Point)> press, motion;
     // Both positions belong to the same event, even if the WM moves the host before dispatch.
     std::function<void(int host, Point local, Point screen)> release;
-    std::function<void()> cancel;
+    std::function<bool()> cancel;
     std::function<bool(ui::Shortcut)> command;
     std::function<void()> quit;
 };

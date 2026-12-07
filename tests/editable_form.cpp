@@ -80,17 +80,26 @@ NSButton* findButton(NSView* view,NSString* title) {
     for (NSView* child in view.subviews) if (auto* button = findButton(child,title)) return button;
     return nil;
 }
-void dragTabOutside(NSWindow* window) {
+bool dragTabOutside(NSWindow* window) {
     NSView* root = window.contentView;
     auto event = [&](NSEventType type,NSPoint at) {
-        return [NSEvent mouseEventWithType:type location:at modifierFlags:0 timestamp:0
+        return [NSEvent mouseEventWithType:type location:at modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime
             windowNumber:window.windowNumber context:nil eventNumber:1 clickCount:1 pressure:1];
     };
     auto down = [root convertPoint:NSMakePoint(40,12) toView:nil];
-    auto outside = [window convertPointFromScreen:NSMakePoint(-2000,-2000)];
-    [window sendEvent:event(NSEventTypeLeftMouseDown,down)];
-    [window sendEvent:event(NSEventTypeLeftMouseDragged,outside)];
-    [window sendEvent:event(NSEventTypeLeftMouseUp,outside)];
+    auto corner = window.screen.visibleFrame.origin;
+    auto outside = [window convertPointFromScreen:NSMakePoint(corner.x+2,corner.y+2)];
+    NSView* target = [root hitTest:[root.superview convertPoint:down fromView:nil]];
+    if (target != root) {
+        NSLog(@"Tab hit %@ at %@; root %@",target,NSStringFromPoint(down),root);
+        return false;
+    }
+    // Use AppKit's event queue so the window associates the drag and release
+    // with the view that received the initial press.
+    [NSApp postEvent:event(NSEventTypeLeftMouseDown,down) atStart:NO];
+    [NSApp postEvent:event(NSEventTypeLeftMouseDragged,outside) atStart:NO];
+    [NSApp postEvent:event(NSEventTypeLeftMouseUp,outside) atStart:NO];
+    return true;
 }
 void typeCharacter(NSWindow* window,NSString* character,unsigned short code) {
     [window sendEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0
@@ -110,6 +119,8 @@ int exercise(Fixture& f) {
         }
         switch (++phase) {
         case 1:
+            [NSApp activateIgnoringOtherApps:YES];
+            [original makeKeyAndOrderFront:nil];
             [findButton(original.contentView,@"Start") performClick:nil];
             multiline = (NSTextView*)original.firstResponder;
             if (![multiline isKindOfClass:NSTextView.class]) { f.expect(false,"initial multiline focus"); break; }
@@ -122,7 +133,7 @@ int exercise(Fixture& f) {
             [field insertText:@"cd" replacementRange:field.markedRange];
             f.expect(f.mounted->text(name) == L"abcd","IME commit");
             field.selectedRange = NSMakeRange(2,2);
-            if (f.docked) dragTabOutside(original);
+            if (f.docked) f.expect(dragTabOutside(original),"tab hit testing");
             return;
         case 2:
             f.expect((field.window != original) == f.docked && field.window.firstResponder == field &&

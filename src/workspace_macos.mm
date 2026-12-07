@@ -229,7 +229,9 @@ void appendMenuItem(NSMenu* menu, SurfaceAction action, bool checked = false) {
 }
 - (void)contrastChanged:(NSNotification*)note { self.needsDisplay = YES; }
 - (BOOL)isFlipped { return YES; }
-- (BOOL)acceptsFirstResponder { return YES; }
+- (BOOL)acceptsFirstResponder { return NO; } // Dragging chrome keeps the active field as first responder.
+- (BOOL)acceptsFirstMouse:(NSEvent*)e { return YES; }
+- (BOOL)mouseDownCanMoveWindow { return NO; }
 - (void)drawRect:(NSRect)dirty {
     [[NSColor windowBackgroundColor] setFill]; NSRectFill(dirty);
     for (const auto& tab:headers) {
@@ -288,6 +290,7 @@ class AppKitHost final : public DesktopHost {
         if (std::none_of(hosts_.begin(),hosts_.end(),[&](const auto& entry){return entry.second==event.window;})) return false;
         NSString* chars=event.charactersIgnoringModifiers.uppercaseString;
         if (chars.length!=1) return false;
+        if ([chars characterAtIndex:0]==0x1b && events.cancel && events.cancel()) return true;
         const auto flags=event.modifierFlags;
         ui::Shortcut key{static_cast<wchar_t>([chars characterAtIndex:0]),
                          bool(flags&(NSEventModifierFlagCommand|NSEventModifierFlagControl)),

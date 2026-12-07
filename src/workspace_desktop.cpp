@@ -355,8 +355,10 @@ int Workspace::run(std::vector<std::vector<PanelId>> windows,const WorkspaceEven
         s.platform->events.motion=[&](int h,Point p){ s.moveDivider(h,p); };
         s.platform->events.release=[&](int h,Point local,Point screen){ s.release(h,local,screen); };
         s.platform->events.cancel=[&]{
+            const bool active = s.divider.has_value() || s.drag != 0;
             if (s.divider) s.moveDivider(s.divider->host,{},true);
             s.divider.reset(); s.drag=0;
+            return active;
         };
         if (!s.commands.empty()) s.platform->events.command=[&](ui::Shortcut key){ return !s.quit && s.commands.invoke(s.commands.find(key)); };
         s.platform->events.quit=[&]{ requestClose(); };
