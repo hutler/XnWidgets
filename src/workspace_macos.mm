@@ -266,12 +266,12 @@ void appendMenuItem(NSMenu* menu, SurfaceAction action, bool checked = false) {
 - (void)mouseDragged:(NSEvent*)e {
     auto p=[self convertPoint:e.locationInWindow fromView:nil];
     auto screen=[self.window convertPointToScreen:e.locationInWindow];
-    if (events && events->motion) events->motion(host,{int(p.x),int(p.y)},{int(screen.x),int(screen.y)});
+    if (events && events->motion) events->motion(host,{int(std::floor(p.x)),int(std::floor(p.y))},{screen.x,screen.y});
 }
 - (void)mouseUp:(NSEvent*)e {
     auto p=[self.window convertPointToScreen:e.locationInWindow];
     auto local=[self convertPoint:e.locationInWindow fromView:nil];
-    if (events && events->release) events->release(host,{int(local.x),int(local.y)},{int(p.x),int(p.y)});
+    if (events && events->release) events->release(host,{int(std::floor(local.x)),int(std::floor(local.y))},{p.x,p.y});
 }
 - (void)cancelOperation:(id)sender { if (events && events->cancel) events->cancel(); }
 - (BOOL)windowShouldClose:(id)sender {
@@ -377,7 +377,7 @@ public:
         if (frame.maximized && !w.zoomed) [w zoom:nil];
         return true;
     }
-    void positionFloat(int id,Point p) override {
+    void positionFloat(int id,ScreenPoint p) override {
         auto* w=hosts_.at(id);
         for (NSScreen* screen in NSScreen.screens) if (NSPointInRect(NSMakePoint(p.x,p.y),screen.frame)) {
             auto work=screen.visibleFrame;
@@ -393,11 +393,11 @@ public:
     Rect bounds(int id) const override {
         auto size=root(id).bounds.size; return {0,0,int(size.width),int(size.height)};
     }
-    Point fromScreen(int id,Point screen) const override {
+    Point fromScreen(int id,ScreenPoint screen) const override {
         auto p=[hosts_.at(id) convertPointFromScreen:NSMakePoint(screen.x,screen.y)];
-        p=[root(id) convertPoint:p fromView:nil]; return {int(p.x),int(p.y)};
+        p=[root(id) convertPoint:p fromView:nil]; return {int(std::floor(p.x)),int(std::floor(p.y))};
     }
-    int hostAt(Point screen,int floatingSource) const override {
+    int hostAt(ScreenPoint screen,int floatingSource) const override {
         const NSPoint point=NSMakePoint(screen.x,screen.y);
         const auto number=[NSWindow windowNumberAtPoint:point belowWindowWithWindowNumber:0];
         for (const auto& entry:hosts_) if (entry.second.windowNumber==number) {

@@ -404,10 +404,10 @@ class X11Host final : public DesktopHost {
                 XGrabPointer(display_,it->second.window,False,Button1MotionMask|ButtonReleaseMask,
                     GrabModeAsync,GrabModeAsync,None,None,e.xbutton.time)!=GrabSuccess && events.cancel) events.cancel();
         } else if (e.type==MotionNotify && events.motion)
-            events.motion(id,{e.xmotion.x,e.xmotion.y},{e.xmotion.x_root,e.xmotion.y_root});
+            events.motion(id,{e.xmotion.x,e.xmotion.y},{double(e.xmotion.x_root),double(e.xmotion.y_root)});
         else if (e.type==ButtonRelease && e.xbutton.button==Button1 && events.release) {
             XUngrabPointer(display_,e.xbutton.time);
-            events.release(id,{e.xbutton.x,e.xbutton.y},{e.xbutton.x_root,e.xbutton.y_root});
+            events.release(id,{e.xbutton.x,e.xbutton.y},{double(e.xbutton.x_root),double(e.xbutton.y_root)});
         }
     }
 public:
@@ -471,20 +471,22 @@ public:
         auto& host=hosts_.at(id);
         return placement_.position(host.window,host.frame,frame,dpi(),host.shown);
     }
-    void positionFloat(int id,Point screen) override {
+    void positionFloat(int id,ScreenPoint screen) override {
         auto& host=hosts_.at(id);
-        placement_.positionFloat(host.window,host.frame,screen,dpi(),host.shown);
+        placement_.positionFloat(host.window,host.frame,{int(screen.x),int(screen.y)},dpi(),host.shown);
     }
     Rect bounds(int id) const override {
         XWindowAttributes a{}; XGetWindowAttributes(display_,hosts_.at(id).window,&a);
         return {0,menuHeight(),a.width,std::max(0,a.height-menuHeight())};
     }
-    Point fromScreen(int id,Point p) const override {
+    Point fromScreen(int id,ScreenPoint screen) const override {
         ::Window ignored;
-        XTranslateCoordinates(display_,DefaultRootWindow(display_),hosts_.at(id).window,p.x,p.y,&p.x,&p.y,&ignored);
+        Point p{};
+        XTranslateCoordinates(display_,DefaultRootWindow(display_),hosts_.at(id).window,int(screen.x),int(screen.y),&p.x,&p.y,&ignored);
         return p;
     }
-    int hostAt(Point p,int floatingSource) const override {
+    int hostAt(ScreenPoint screen,int floatingSource) const override {
+        const Point p{int(screen.x),int(screen.y)};
         const auto root=DefaultRootWindow(display_);
         int x,y;
         ::Window top=None;
@@ -517,7 +519,7 @@ public:
             break;
         }
         if (stack) XFree(stack);
-        if (receiver && bounds(receiver).contains(fromScreen(receiver,p))) {
+        if (receiver && bounds(receiver).contains(fromScreen(receiver,screen))) {
             XRaiseWindow(display_,hosts_.at(receiver).window);
             return receiver;
         }

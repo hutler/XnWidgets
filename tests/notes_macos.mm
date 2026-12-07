@@ -216,6 +216,11 @@ int exercise(const std::string& phase,const char* frameFile) {
                 require(title.window.visible && title.window!=body.window && [title.string isEqual:@"Мой заголовок"] &&
                         [body.string isEqual:@"После сброса"] && label(title.window.contentView,@"Слов в заметке: 2"),
                         "reset restored both windows and kept current edits");
+                [main setFrame:left display:YES];
+                [title.window setFrame:right display:YES];
+                checkGuides(title.window,body);
+                require(main.visible && body.window!=main && body.window==title.window,
+                        "reverse drag keeps the empty primary host");
             }
             passed=true;
         } catch (const std::exception& e) { std::cerr<<phase<<": "<<e.what()<<'\n'; }

@@ -28,10 +28,17 @@ struct Session {
     std::wstring menuTitle, resetCaption;
     std::vector<PanelId> menuPanels;
     PanelId drag = 0;
-    std::optional<Point> dragScreen;
+    std::optional<ScreenPoint> dragScreen;
     int overlayHost = 0;
     DockOverlay drawn{};
     ui::Palette overlayPalette = ui::darkPalette;
+    struct Preview {
+        int host;
+        PanelId leaf;
+        Zone zone;
+        Rect bounds;
+    };
+    std::optional<Preview> preview;
     struct Drop {
         int host = 0;
         Node* target = nullptr; // Used only during this event, before changing the layout.
@@ -68,6 +75,7 @@ struct Session {
     void arrange(int host) {
         auto it = hosts.find(host);
         if (it == hosts.end()) return;
+        preview.reset();
         auto areas = layout(it->second,platform->bounds(host));
         std::vector<DesktopTab> tabs;
         std::set<PanelId> shown;
@@ -103,6 +111,10 @@ struct Session {
         }
         for (auto& [id,child] : children) if (child.callbacks) child.update(platform->state(id));
         for (auto& entry : platform->formWindows) entry.second->resumeFocus();
+        if (dragScreen) {
+            drawn={}; // A theme or panel change may require repainting identical guide geometry.
+            track(*dragScreen);
+        }
     }
     bool transfer(PanelId panel,int source,int dest,Node& target,Placement placement) {
         auto& root = hosts.at(source);
@@ -119,7 +131,7 @@ struct Session {
         auto& group=*hosts.at(dest).findPanel(target);
         return !group.hidden.count(target) && transfer(panel,source,dest,group,placement);
     }
-    bool floatPanel(PanelId panel, std::optional<Point> screen = {}) {
+    bool floatPanel(PanelId panel, std::optional<ScreenPoint> screen = {}) {
         const auto source = owner(panel);
         if (!running || !source) return false;
         auto& root = hosts.at(source);
@@ -174,8 +186,9 @@ struct Session {
         showOverlay(0,{});
         drag=0;
         dragScreen.reset();
+        preview.reset();
     }
-    Drop locate(int source, Point screen) {
+    Drop locate(int source, ScreenPoint screen) {
         Drop drop;
         const auto& sourceRoot=hosts.at(source);
         const bool singleFloat=source!=1 && !sourceRoot.first && sourceRoot.tabs.size()==1;
@@ -200,7 +213,11 @@ struct Session {
             Rect outline{};
             if (!own || (sides && drop.zone!=Zone::tabs)) {
                 drop.target=area.group;
-                outline=previewDrop(root,bounds,*from,drag,*area.group,drop.zone);
+                // Keep pointer motion inside a tile cheap for large workspaces.
+                const PanelId leaf=area.group->tabs.empty() ? 0 : area.group->tabs.front();
+                if (!preview || preview->host!=dest || preview->leaf!=leaf || preview->zone!=drop.zone)
+                    preview=Preview{dest,leaf,drop.zone,previewDrop(root,bounds,*from,drag,*area.group,drop.zone)};
+                outline=preview->bounds;
             } else {
                 drop.detach=body.contains(p);
             }
@@ -211,7 +228,7 @@ struct Session {
         }
         return drop;
     }
-    bool tracking(int source, Point screen) {
+    bool tracking(int source, ScreenPoint screen) {
         if (!dragScreen) {
             const auto p=platform->fromScreen(source,screen);
             if (std::abs(p.x-down.x)+std::abs(p.y-down.y)<platform->chromePixels(6)) return false;
@@ -219,7 +236,7 @@ struct Session {
         dragScreen=screen;
         return true;
     }
-    void track(Point screen) {
+    void track(ScreenPoint screen) {
         const int source=owner(drag);
         if (!source || !tracking(source,screen)) return;
         const auto drop=locate(source,screen);
@@ -237,7 +254,7 @@ struct Session {
             break;
         }
     }
-    void release(int eventHost, Point local, Point screen) {
+    void release(int eventHost, Point local, ScreenPoint screen) {
         if (divider) {
             const int host=divider->host;
             if (hosts.count(host)) moveDivider(host,host==eventHost ? local : platform->fromScreen(host,screen));
@@ -431,11 +448,11 @@ int Workspace::run(std::vector<std::vector<PanelId>> windows,const WorkspaceEven
             if (s.dragScreen) s.track(*s.dragScreen);
         };
         s.platform->events.press=[&](int h,Point p){ s.press(h,p); return s.drag!=0 || s.divider.has_value(); };
-        s.platform->events.motion=[&](int h,Point local,Point screen){
+        s.platform->events.motion=[&](int h,Point local,detail::ScreenPoint screen){
             if (s.divider) s.moveDivider(h,local);
             else if (s.drag) s.track(screen);
         };
-        s.platform->events.release=[&](int h,Point local,Point screen){ s.release(h,local,screen); };
+        s.platform->events.release=[&](int h,Point local,detail::ScreenPoint screen){ s.release(h,local,screen); };
         s.platform->events.cancel=[&]{
             const bool active = s.divider.has_value() || s.drag != 0;
             if (s.divider) s.moveDivider(s.divider->host,{},true);

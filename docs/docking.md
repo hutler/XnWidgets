@@ -51,7 +51,7 @@ cmake --build build-notes --config Release
 
 Run `build-notes/XnNotes` on Linux or macOS, or `build-notes/Release/XnNotes.exe` with Visual Studio. The standalone project links only `xn_workspace`. Typing in **Черновик** updates the word count in **Сведения**, including when that panel floats. A restart restores panel placement and visibility. The draft and title are session data. [Notes source](../examples/notes/main.cpp)
 
-To run the Notes integration checks from a full build, use `ctest --test-dir build -C Release -R "^notes_" --output-on-failure --no-tests=error`. The Linux workflow uses a private Xvfb display with Openbox, xdotool, xclip, x11-utils and ImageMagick. The macOS workflow uses native AppKit controls. Both use a temporary profile and launch four separate processes to check floating window bounds, hidden panels and a resized split across restarts.
+To run the Notes integration checks from a full build, use `ctest --test-dir build -C Release -R "^notes_" --output-on-failure --no-tests=error`. The Linux workflow uses a private Xvfb display with Openbox, xrandr, wmctrl, xdotool, xclip, x11-utils and ImageMagick. The macOS workflow uses native AppKit controls. Both use a temporary profile and launch four separate processes to check floating window bounds, hidden panels and a resized split across restarts.
 
 ## Docking in Notes on Linux and macOS
 

@@ -19,11 +19,12 @@ struct DesktopTab {
 };
 struct DesktopMenuItem { SurfaceAction action; bool checked = false, separator = false; };
 using DesktopMenu = std::vector<DesktopMenuItem>;
+struct ScreenPoint { double x, y; }; // AppKit global points can fall between logical pixels.
 struct DesktopEvents {
     std::function<void(int)> close, resized;
     std::function<bool(int,Point)> press;
     // Both positions belong to the same event, even if the WM moves the host before dispatch.
-    std::function<void(int host, Point local, Point screen)> motion, release;
+    std::function<void(int host, Point local, ScreenPoint screen)> motion, release;
     std::function<bool()> cancel;
     std::function<bool(ui::Shortcut)> command;
     std::function<void()> quit;
@@ -45,11 +46,11 @@ public:
     virtual bool positionHost(int id, const WindowFrame& frame) = 0;
     virtual Rect bounds(int id) const = 0;
     virtual int chromePixels(int logical) const { return logical; }
-    virtual Point fromScreen(int id, Point point) const = 0;
+    virtual Point fromScreen(int id, ScreenPoint point) const = 0;
     // A single floating source can cover the receiving window. Reveal that receiver on hover.
-    virtual int hostAt(Point screen, int floatingSource) const = 0;
+    virtual int hostAt(ScreenPoint screen, int floatingSource) const = 0;
     virtual void overlay(int host, const DockOverlay& parts, const ui::Palette& palette) = 0;
-    virtual void positionFloat(int host, Point screen) = 0;
+    virtual void positionFloat(int host, ScreenPoint screen) = 0;
     virtual void tabs(int id, const std::vector<DesktopTab>& tabs) = 0;
     virtual bool createChild(PanelId panel, int host, Surface* surface, ui::Palette palette) = 0;
     virtual void place(PanelId panel, int host, Rect bounds, bool show) = 0;

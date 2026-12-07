@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # CTest launches this script on a private Xvfb display.
 set -euo pipefail
+trap 'echo "Notes check failed at line $LINENO: $BASH_COMMAND" >&2' ERR
 app=$1
 profile=$(mktemp -d)
 export LC_ALL=C.UTF-8 XDG_STATE_HOME="$profile/состояние"
@@ -159,7 +160,7 @@ field "$main" 400
 xdotool key ctrl+a
 paste 'Узел-abc'
 xdotool key End shift+Left shift+Left shift+Left
-xdotool key alt+F10
+wmctrl -ir "$(printf '0x%x' "$main")" -b add,maximized_horz,maximized_vert
 maximized() { xprop -id "$main" _NET_WM_STATE | grep -q MAXIMIZED_HORZ; }
 until_ok maximized
 read -r _ _ mw mh < <(geometry "$main")
@@ -167,7 +168,7 @@ drag "$main" "$((mw/2+35))" --window "$main" "$((mw*3/4))" "$((mh/2))"
 until_ok host_count 2
 xdotool type Z
 [[ $(selected_text) == 'Узел-Z' ]]
-xdotool windowactivate --sync "$main" key alt+F10
+wmctrl -ir "$(printf '0x%x' "$main")" -b remove,maximized_horz,maximized_vert
 normal() { ! maximized; }
 until_ok normal
 info=$(hosts | tail -n1)
@@ -219,4 +220,12 @@ field "$info" 60
 [[ $(selected_text) == 'Мой заголовок' ]]
 field "$main" 60
 [[ $(selected_text) == 'После сброса' ]]
+resize_move "$main" 30 55 580 420
+resize_move "$info" 700 90 410 320
+xdotool mousemove --window "$main" 35 37 mousedown 1 mousemove --window "$info" 245 186
+until_ok highlight Right
+xdotool mouseup 1
+empty_primary() { [[ -z $(panes) ]] && host_count 2; }
+until_ok empty_primary
+until_ok no_guides
 close_notes
