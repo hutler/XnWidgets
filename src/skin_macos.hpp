@@ -21,7 +21,7 @@ class MacAtlas {
             *bytes++ = c >> 16; *bytes++ = c >> 8; *bytes++ = c; *bytes++ = 255;
         }
         auto* image = [[NSImage alloc] initWithSize:NSMakeSize(side, side)];
-        [image addRepresentation:rep];
+        [image addRepresentation:[rep bitmapImageRepByRetaggingWithColorSpace:NSColorSpace.sRGBColorSpace] ?: rep];
         return image;
     }
 public:

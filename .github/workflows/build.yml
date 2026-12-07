@@ -77,7 +77,7 @@ jobs:
         run: |
           $version = ((Select-String '^CMAKE_PROJECT_VERSION:STATIC=(.+)$' build/CMakeCache.txt).Matches[0]).Groups[1].Value
           New-Item -ItemType Directory -Path dist | Out-Null
-          $files = 'XnBasic','XnToolbar','XnGallery','XnSettings','XnSplitter','XnWidgets','XnNotes','XnTools','XnObjectInspector','XnCurveStudio','XnGizmo' | ForEach-Object { "build/Release/$_.exe" }
+          $files = 'XnBasic','XnToolbar','XnGallery','XnSettings','XnSplitter','XnWidgets','XnNotes','XnTools','XnObjectInspector','XnCurveStudio','XnGizmo','XnSkinPreview' | ForEach-Object { "build/Release/$_.exe" }
           cmake --build build --config Release --target xn_skin_check
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $skins = New-Item -ItemType Directory -Path build/package/extensions/skins -Force
@@ -95,7 +95,12 @@ jobs:
           test -n "$version"
           mkdir -p dist
           platform=$(echo "$RUNNER_OS" | tr '[:upper:]' '[:lower:]')
-          tar -czf "dist/XnWidgets-$version-$platform-$(uname -m).tar.gz" LICENSE README.md AGENTS.md docs extensions/skins/README.md extensions/skins/packs -C build XnBasic XnToolbar XnPlatformDemo XnCurveStudio XnGizmo XnTools
+          cmake --build build --config Release --target xn_skin_check
+          archive="dist/XnWidgets-$version-$platform-$(uname -m).tar.gz"
+          tar -czf "$archive" LICENSE README.md AGENTS.md docs extensions/skins/README.md extensions/skins/packs -C build XnBasic XnToolbar XnPlatformDemo XnCurveStudio XnGizmo XnTools XnSkinPreview -C extensions/skins xn_skin_check
+          mkdir build/unpacked
+          tar -xzf "$archive" -C build/unpacked
+          (cd build/unpacked && ./xn_skin_check ./extensions/skins/packs/cobalt)
       - uses: actions/upload-artifact@v4
         with:
           name: examples-${{ matrix.os }}
