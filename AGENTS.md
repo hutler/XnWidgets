@@ -26,6 +26,10 @@ The binary archives include this guide and both walkthroughs. The linked C++ fil
 - Virtual cell callbacks may be called repeatedly during painting or navigation. Supply an immutable snapshot for structural updates. For a single record backed by live UI-thread data, change its values and call `refreshTableRow` with its ID. Programmatic selection changes are silent, so refresh dependent controls in the same action.
 - For a Linux or macOS form, start with a single column of labels, buttons and icon toolbars. Docking supports native panels and painted surfaces on all three platforms. Workspace View menus and surface context menus work on all three platforms. Use `XnTools` to exercise both with the node editor and sequencer. Docked forms and the full form widget catalog currently require Windows.
 
+## Author graphical skins
+
+For skin creation, conversion or visual review, follow [Authoring XnWidgets skins](extensions/skins/README.md). It covers the PNG atlas layout, manifest, validator, host integration and native visual checks. Use [Cobalt](extensions/skins/packs/cobalt/skin.json) as the working reference.
+
 ## Verify a change
 
 Run these commands from the repository root with CMake 3.20+ and a C++17 compiler. On Windows use a Visual Studio installation with Desktop development with C++.

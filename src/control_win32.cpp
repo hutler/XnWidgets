@@ -1,4 +1,5 @@
 #include "control_win32.hpp"
+#include "skin_win32.hpp"
 #include "actions_win32.hpp"
 #include "number_step.hpp"
 
@@ -60,6 +61,25 @@ void drawIcon(HDC dc, const Icon& resource, RECT bounds, Color background) {
 }
 }
 
+const SkinAtlas* Control::artwork(Type type) const {
+    if (appearance->highContrast || !theme->artwork) return nullptr;
+    const auto& art=*theme->artwork;
+    const SkinAtlas* atlas=nullptr;
+    switch (type) {
+    case Type::button: case Type::toggleButton: atlas=&art.buttons; break;
+    case Type::textField: case Type::numberField: case Type::multiline: case Type::comboBox: atlas=&art.fields; break;
+    case Type::tabs: atlas=&art.tabs; break;
+    default: break;
+    }
+    return atlas && atlas->valid() ? atlas : nullptr;
+}
+int Control::artRow(bool field) const {
+    if (!IsWindowEnabled(window)) return 3;
+    if (field ? GetFocus()==window || choosing : (SendMessageW(window,BM_GETSTATE,0,0)&(BST_PUSHED|BST_CHECKED))!=0) return 2;
+    return hover ? 1 : 0;
+}
+double Control::artScale() const { return GetDpiForWindow(window) * *scale / 9600.0; }
+
 ControlPaint Control::colors() const {
     const auto type = widget->type;
     const LRESULT flags = isButton(type) ? SendMessageW(window, BM_GETSTATE, 0, 0) : 0;
@@ -71,7 +91,13 @@ ControlPaint Control::colors() const {
     state.disabled = !IsWindowEnabled(window);
     if (type == Type::comboBox) state.pressed = choosing;
     if (type == Type::slider) state.pressed = GetCapture() == window;
-    return colors(state);
+    auto paint=colors(state);
+    if (const auto* art=artwork(type); art && type!=Type::tabs) {
+        const int row=artRow(type!=Type::button && type!=Type::toggleButton);
+        paint.background=art->center(row);
+        paint.text=art->text[row];
+    }
+    return paint;
 }
 
 ControlPaint Control::colors(ControlState state) const {
@@ -158,7 +184,7 @@ void Control::paintCombo(HDC dc) const {
     RECT r{};
     GetClientRect(window, &r);
     const auto c = colors();
-    box(dc, r, c.background, c.border, 0);
+    if (!drawAtlas(dc,r,artwork(Type::comboBox),artRow(true),artScale())) box(dc,r,c.background,c.border,0);
     COMBOBOXINFO info{sizeof(info)};
     if (GetComboBoxInfo(window, &info)) {
         DRAWITEMSTRUCT field{};
@@ -208,10 +234,13 @@ void Control::paintTabs(HDC dc) const {
         const auto paint = colors(state);
         r.top = 0;
         r.bottom = client.bottom - 1;
-        fill(r, paint.background);
-        SetTextColor(dc, native(paint.text));
+        const int row=state.disabled ? 3 : state.checked ? 2 : state.hover ? 1 : 0;
+        const auto* art=artwork(Type::tabs);
+        const bool skinned=drawAtlas(dc,r,art,row,artScale());
+        if (!skinned) fill(r,paint.background);
+        SetTextColor(dc,native(skinned ? art->text[row] : paint.text));
         DrawTextW(dc, widget->options[i].c_str(), -1, &r, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
-        if (state.checked || state.hover)
+        if (!skinned && (state.checked || state.hover))
             fill({r.left, client.bottom - underline, r.right, client.bottom}, state.checked ? paint.accent : paint.border);
         if (state.focused && !(SendMessageW(window, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS)) {
             InflateRect(&r, -underline, -underline);
@@ -322,8 +351,9 @@ void Control::paintButton(HDC dc) const {
     if (push) {
         const auto buttonStyle = GetWindowLongPtrW(window, GWL_STYLE) & BS_TYPEMASK;
         const bool primary = buttonStyle == BS_DEFPUSHBUTTON && IsWindowEnabled(window);
-        box(dc, r, c.background, primary && GetFocus() != window ? c.accent : c.border,
-            std::min<int>(px(c.cornerRadius), (r.bottom - r.top) / 2));
+        if (!drawAtlas(dc,r,artwork(widget->type),artRow(false),artScale()))
+            box(dc, r, c.background, primary && GetFocus() != window ? c.accent : c.border,
+                std::min<int>(px(c.cornerRadius), (r.bottom - r.top) / 2));
         if (toggle && checked) {
             const int size = std::min<int>(px(16), r.bottom);
             const int top = (r.bottom - size) / 2;
@@ -415,6 +445,20 @@ void Control::paintEditBorder(HDC dc) const {
     RECT r;
     GetWindowRect(window, &r);
     OffsetRect(&r, -r.left, -r.top);
+    if (const auto* art=artwork(widget->type)) {
+        // Only the nonclient frame belongs to the skin. EDIT owns text, selection, caret and IME.
+        RECT client{};
+        GetClientRect(window,&client);
+        MapWindowPoints(window,nullptr,reinterpret_cast<POINT*>(&client),2);
+        RECT outer{};
+        GetWindowRect(window,&outer);
+        OffsetRect(&client,-outer.left,-outer.top);
+        const int saved=SaveDC(dc);
+        ExcludeClipRect(dc,client.left,client.top,client.right,client.bottom);
+        drawAtlas(dc,r,art,artRow(true),artScale());
+        RestoreDC(dc,saved);
+        return;
+    }
     const auto previous = SetDCBrushColor(dc, native(colors().border));
     FrameRect(dc, &r, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
     SetDCBrushColor(dc, previous);

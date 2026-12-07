@@ -75,3 +75,5 @@ With Visual Studio, launch `build/Release/XnGallery.exe`. With a single-config g
 ## License
 
 [MIT](LICENSE)
+
+Windows tools can load graphical skin packs with the optional [xn_skins extension](extensions/skins/README.md).

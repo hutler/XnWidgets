@@ -5,6 +5,7 @@
 #include <commctrl.h>
 #include <array>
 
+namespace xn::ui { struct SkinAtlas; }
 namespace xn::ui::win32 {
 inline constexpr int groupPadding = 12; // Logical pixels.
 inline constexpr bool isCheckable(Type type) {
@@ -36,6 +37,9 @@ struct Control {
     void drawComboItem(const DRAWITEMSTRUCT& item) const;
 private:
     ControlPaint colors(ControlState state) const;
+    const SkinAtlas* artwork(Type type) const;
+    int artRow(bool field) const;
+    double artScale() const;
     void paintCombo(HDC dc) const;
     void paintSlider(HDC dc) const;
     LRESULT drawTableHeader(const NMCUSTOMDRAW& draw) const;

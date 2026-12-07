@@ -4,6 +4,7 @@
 #include "embedded_win32.hpp"
 #include "xn/dock.hpp"
 #include "paint_buffer_win32.hpp"
+#include "skin_win32.hpp"
 #include "native_runtime.hpp"
 #include "workspace_commands.hpp"
 #include "theme_win32.hpp"
@@ -299,16 +300,23 @@ void Session::paint(Host& h, HDC dc) {
         const int saved = SaveDC(dc);
         IntersectClipRect(dc, r.x, r.y, r.x + r.w, r.y + r.h);
         fill(dc, r, palette.surface);
-        fill(dc, {r.x, r.y, r.w, tabHeight}, palette.raised);
+        const auto* art=h.appearance.highContrast ? nullptr : h.theme.artwork.get();
+        RECT strip{r.x,r.y,r.x+r.w,r.y+tabHeight};
+        if (!ui::win32::drawAtlas(dc,strip,art ? &art->headers : nullptr,0,1.0))
+            fill(dc,{r.x,r.y,r.w,tabHeight},palette.raised);
         int index = 0;
         for (auto panel : a.group->tabs) {
             if (a.group->hidden.count(panel)) continue;
             Rect tab = tabRect(a, index++);
-            if (panel == a.group->active) {
+            const bool active=panel==a.group->active;
+            RECT bounds{tab.x,tab.y,tab.x+tab.w,tab.y+tab.h};
+            const int row=active ? 2 : 0;
+            const bool painted=ui::win32::drawAtlas(dc,bounds,art ? &art->tabs : nullptr,row,1.0);
+            if (!painted && active) {
                 fill(dc, tab, palette.selection);
                 fill(dc, {tab.x, tab.y + tab.h - 2, tab.w, 2}, palette.accent);
             }
-            label(dc, tab, panels.at(panel).definition.title.c_str(), panel == a.group->active ? palette.onSelection : palette.text, DT_CENTER);
+            label(dc, tab, panels.at(panel).definition.title.c_str(), painted ? art->tabs.text[row] : active ? palette.onSelection : palette.text, DT_CENTER);
         }
         Rect body{r.x, r.y + tabHeight, r.w, r.h - tabHeight};
         const int contentClip = SaveDC(dc);

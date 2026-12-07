@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 
 namespace xn::ui {
@@ -30,10 +31,12 @@ struct ControlStyle {
     std::optional<int> cornerRadius; // Push buttons, in logical pixels.
 };
 
+struct SkinArtwork;
 struct Theme {
     ThemeMode mode = ThemeMode::system;
     Palette light = lightPalette, dark = darkPalette;
     std::map<Type, ControlStyle> controls;
+    std::shared_ptr<const SkinArtwork> artwork;
 };
 
 struct ControlState {

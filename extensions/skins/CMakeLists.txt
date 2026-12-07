@@ -1,0 +1,7 @@
+add_library(xn_skins STATIC EXCLUDE_FROM_ALL skins.cpp)
+target_compile_features(xn_skins PUBLIC cxx_std_17)
+target_include_directories(xn_skins PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../../include")
+target_compile_definitions(xn_skins PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_link_libraries(xn_skins PRIVATE windowsapp windowscodecs ole32)
+add_executable(xn_skin_check EXCLUDE_FROM_ALL check.cpp)
+target_link_libraries(xn_skin_check PRIVATE xn_skins)

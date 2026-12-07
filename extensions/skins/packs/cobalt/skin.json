@@ -1,0 +1,39 @@
+{
+  "format": 2,
+  "id": "cobalt",
+  "name": "Cobalt",
+  "border": 6,
+  "text": [
+    "#effbff",
+    "#ffffff",
+    "#ffffff",
+    "#d2dbe1"
+  ],
+  "tabs": {
+    "border": 5,
+    "text": [
+      "#d0e0e7",
+      "#f2fdff",
+      "#ffffff",
+      "#a0b4be"
+    ]
+  },
+  "headers": {
+    "border": 4,
+    "text": [
+      "#c5dae0",
+      "#c5dae0",
+      "#c5dae0",
+      "#c5dae0"
+    ]
+  },
+  "fields": {
+    "border": 3,
+    "text": [
+      "#162f3c",
+      "#142c39",
+      "#102d37",
+      "#4a626c"
+    ]
+  }
+}
