@@ -94,11 +94,12 @@ bool dragTabOutside(NSWindow* window) {
         NSLog(@"Tab hit %@ at %@; root %@",target,NSStringFromPoint(down),root);
         return false;
     }
-    // Use AppKit's event queue so the window associates the drag and release
-    // with the view that received the initial press.
-    [NSApp postEvent:event(NSEventTypeLeftMouseDown,down) atStart:NO];
-    [NSApp postEvent:event(NSEventTypeLeftMouseDragged,outside) atStart:NO];
-    [NSApp postEvent:event(NSEventTypeLeftMouseUp,outside) atStart:NO];
+    // AppKit sends the complete tracking sequence to the initial hit view.
+    // Drive that responder on the hosted WindowServer without moving a user's
+    // physical pointer. Keyboard events below still go through the NSWindow.
+    [target mouseDown:event(NSEventTypeLeftMouseDown,down)];
+    [target mouseDragged:event(NSEventTypeLeftMouseDragged,outside)];
+    [target mouseUp:event(NSEventTypeLeftMouseUp,outside)];
     return true;
 }
 void typeCharacter(NSWindow* window,NSString* character,unsigned short code) {
@@ -151,7 +152,8 @@ int exercise(Fixture& f) {
             [multiline insertNewline:nil];
             typeCharacter(original,@"Y",16);
             [t invalidate];
-            [findButton(original.contentView,@"Finish") performClick:nil];
+            if (auto* button = findButton(original.contentView,@"Finish")) [button performClick:nil];
+            else { f.expect(false,"finished editor in original window"); f.work.requestClose(); }
             return;
         }
         [t invalidate];

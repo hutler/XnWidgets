@@ -54,6 +54,18 @@ jobs:
               sleep 0.1
             done
             xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id"
+            # The root hint is published before Openbox has managed its first
+            # client. Wait for a real top-level to reach ICCCM NormalState.
+            xmessage -title XnWmProbe -timeout 20 "Checking window manager" >/dev/null 2>&1 &
+            probe=$!
+            probe_window=$(timeout 15s xdotool search --onlyvisible --sync --name "^XnWmProbe$" | head -n1)
+            for attempt in $(seq 1 50); do
+              xprop -id "$probe_window" WM_STATE | grep -q Normal && break
+              sleep 0.1
+            done
+            xprop -id "$probe_window" WM_STATE | grep -q Normal
+            kill "$probe"
+            wait "$probe" || true
             ctest --test-dir build -R "^desktop_layout_restart$" --output-on-failure --no-tests=error
             ctest --test-dir build -R "^editable_form_docked$" --repeat until-fail:3 --output-on-failure --no-tests=error
             timeout 20s bash tests/tools_x11.sh ./build/XnTools
