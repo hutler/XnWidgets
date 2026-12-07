@@ -1,4 +1,6 @@
 #include "desktop_host.hpp"
+#include "skin_x11.hpp"
+#include "contrast_x11.hpp"
 #include "xn/ui.hpp"
 #include "x11_connection.hpp"
 #include <X11/Xatom.h>
@@ -18,7 +20,7 @@ public:
     Display* display;
     ::Window handle;
     bool closed = false;
-    X11Window(Display* d, ::Window w, int width) : display(d), handle(w), width_(width) {
+    X11Window(Display* d, ::Window w, int width) : display(d), handle(w), width_(width), contrast_(d) {
         int s = DefaultScreen(d);
         draw_ = XftDrawCreate(d, w, DefaultVisual(d, s), DefaultColormap(d, s));
         gc_ = XCreateGC(d, w, 0, nullptr);
@@ -64,6 +66,8 @@ public:
     }
     void focus(int i) override { if (canFocus(i)) { focus_ = i; paint(); } }
     void event(XEvent& e) {
+        if (contrast_.changed(e)) { paint(); return; }
+        if (e.xany.window != handle) return;
         switch (e.type) {
         case Expose: if (!e.xexpose.count) paint(); break;
         case ConfigureNotify: width_ = e.xconfigure.width; paint(); break;
@@ -114,6 +118,7 @@ public:
 private:
     Content content_;
     int width_, focus_ = -1, pressed_ = -1, hover_ = -1;
+    X11Contrast contrast_;
     GC gc_;
     XftDraw* draw_ = nullptr;
     XftFont* font_ = nullptr;
@@ -150,7 +155,8 @@ private:
                                       static_cast<int>(text.size()), &ext);
         return ext.xOff;
     }
-    void paintIcon(const Item& item, int left, int side, std::uint32_t background) {
+    void paintIcon(const Item& item, int left, int side, std::uint32_t background,
+                   const ui::SkinAtlas* atlas, int row, int width) {
         const auto* raster = item.icon->rasterFor(side);
         if (!raster) return;
         const int screen = DefaultScreen(display);
@@ -160,10 +166,17 @@ private:
         if (!image) return;
         image->data = static_cast<char*>(std::calloc(side, image->bytes_per_line));
         if (image->data) {
+            SliceAxis columns{}, rows{};
+            if (atlas) {
+                columns = sliceAxis(width, *atlas, content_.scale);
+                rows = sliceAxis(item.height, *atlas, content_.scale);
+            }
             for (int y = 0; y < side; ++y) {
                 for (int x = 0; x < side; ++x) {
                     const auto argb = raster->pixels[size_t(y * raster->height / side) * raster->width + x * raster->width / side];
                     const auto alpha = argb >> 24;
+                    if (atlas) background = atlas->pixels[(row * atlas->tile + rows.source(y + (item.height-side)/2)) *
+                                                          atlas->tile + columns.source(x + left - item.left)];
                     auto channel = [&](int shift) {
                         return (((argb >> shift & 255) * alpha + (background >> shift & 255) * (255 - alpha)) / 255);
                     };
@@ -183,6 +196,7 @@ private:
     }
     void paint() {
         XClearWindow(display, handle);
+        const auto* art = content_.artwork && !contrast_.enabled() ? content_.artwork.get() : nullptr;
         for (size_t i = 0; i < content_.items.size(); ++i) {
             const auto& item = content_.items[i];
             const int x = item.left, available = width_ - x - content_.padding;
@@ -190,9 +204,14 @@ private:
             if (w < 1) continue;
             const bool focused = static_cast<int>(i) == focus_, pressed = static_cast<int>(i) == pressed_;
             const auto background = pressed ? content_.accent : item.background;
-            XSetForeground(display, gc_, color(background).pixel);
-            XFillRectangle(display, handle, gc_, x, item.top, w, item.height);
-            if (item.button) {
+            const int row = !item.enabled ? 3 : pressed ? 2 : static_cast<int>(i) == hover_ ? 1 : 0;
+            const bool skinned = art && item.button && drawAtlas(display, handle, gc_, x, item.top, w, item.height,
+                                                                 art->buttons, row, content_.scale);
+            if (!skinned) {
+                XSetForeground(display, gc_, color(background).pixel);
+                XFillRectangle(display, handle, gc_, x, item.top, w, item.height);
+            }
+            if (item.button && (!skinned || focused)) {
                 XSetForeground(display, gc_, color(focused ? content_.accent : item.border).pixel);
                 XDrawRectangle(display, handle, gc_, x, item.top, w-1, item.height-1);
             }
@@ -200,7 +219,7 @@ private:
             if (item.icon) {
                 const int size = std::min({item.iconSize, w, item.height});
                 const int inset = item.iconOnly ? (w - size) / 2 : std::min((w-size)/2, content_.fontSize/2);
-                paintIcon(item, x+inset, size, background);
+                paintIcon(item, x+inset, size, background, skinned ? &art->buttons : nullptr, row, w);
                 textInset = inset + size + content_.fontSize/2;
             }
             if (item.iconOnly || !font_ || !draw_) continue;
@@ -212,7 +231,7 @@ private:
                             static_cast<unsigned short>(w), static_cast<unsigned short>(item.height)};
             XftDrawSetClipRectangles(draw_, 0, 0, &clip, 1);
             int left = item.button ? textInset + std::max(2, (w - textInset - ext.xOff) / 2) : 0;
-            XftDrawStringUtf8(draw_, &color(item.foreground), font_, x + left,
+            XftDrawStringUtf8(draw_, &color(skinned ? art->buttons.text[row] : item.foreground), font_, x + left,
                 item.top + (item.height + font_->ascent - font_->descent) / 2, str, len);
         }
         if (draw_ && font_ && canFocus(hover_) && pressed_ < 0) {
@@ -250,13 +269,13 @@ int open(const std::string& title, int width, int height, const std::function<vo
     while (!window.closed) {
         XEvent event;
         XNextEvent(d, &event);
-        if (event.type == MapNotify && !shown) {
+        if (event.type == MapNotify && event.xmap.window == handle && !shown) {
             shown = true;
             if (opened) opened(window);
         }
         if (event.type == ClientMessage && event.xclient.message_type == protocols &&
             static_cast<Atom>(event.xclient.data.l[0]) == deleteWindow) window.close();
-        if (event.type == DestroyNotify) { window.handle = 0; window.close(); }
+        if (event.type == DestroyNotify && event.xdestroywindow.window == handle) { window.handle = 0; window.close(); }
         if (!window.closed) window.event(event);
     }
     return 0;

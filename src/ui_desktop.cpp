@@ -80,6 +80,8 @@ private:
         const auto& p = theme.mode == ThemeMode::dark ? theme.dark : theme.light;
         auto px = [&](int n) { return std::max(0, static_cast<int>(std::lround(n * form.scale / 100))); };
         desktop::Content content;
+        content.artwork = theme.artwork;
+        content.scale = form.scale / 100;
         content.padding = px(form.padding);
         content.fontSize = std::max(1, px(14));
         content.background = p.background;

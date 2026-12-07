@@ -1,4 +1,6 @@
 #include "workspace_desktop_host.hpp"
+#include "skin_x11.hpp"
+#include "contrast_x11.hpp"
 #include "workspace_layout_x11.hpp"
 #include "x11_connection.hpp"
 #include <X11/Xlib.h>
@@ -197,6 +199,7 @@ class X11Host final : public DesktopHost {
     std::map<int,Host> hosts_;
     std::map<PanelId,Child> children_;
     double scale_=1;
+    desktop::X11Contrast contrast_;
     ::Window contextPress_ = 0;
     int menuHeight() const { return viewMenu ? std::max(22,int(std::lround(24*scale_))) : 0; }
     int menuWidth() const { return textWidth(display_,font_,menuTitle) + menuHeight(); }
@@ -297,23 +300,19 @@ class X11Host final : public DesktopHost {
             canvas.fill(0,menuHeight()-1,a.width,1,menuPalette_.border);
             canvas.text(8,0,menuWidth()-12,menuHeight(),menuTitle,menuPalette_.text);
         }
-        XftDraw* draw=XftDrawCreate(display_,host.window,DefaultVisual(display_,screen_),DefaultColormap(display_,screen_));
-        XftColor ink{};
-        bool haveInk=draw && font_ && XftColorAllocName(display_,DefaultVisual(display_,screen_),DefaultColormap(display_,screen_),"white",&ink);
+        const auto* art = artwork && !contrast_.enabled() ? artwork.get() : nullptr;
+        XCanvas canvas(display_, host.window, gc_, font_, 1);
         for (const auto& tab:host.tabs) {
             const auto r=tab.bounds;
-            XSetForeground(display_,gc_,tab.active ? 0x356a70 : 0x36393e);
-            XFillRectangle(display_,host.window,gc_,r.x,r.y,r.w,r.h);
-            if (haveInk && r.w>4) {
-                XRectangle clip{static_cast<short>(r.x),static_cast<short>(r.y),
-                                static_cast<unsigned short>(r.w),static_cast<unsigned short>(r.h)};
-                XftDrawSetClipRectangles(draw,0,0,&clip,1);
-                auto label=utf8(tab.title);
-                XftDrawStringUtf8(draw,&ink,font_,r.x+5,r.y+19,reinterpret_cast<const FcChar8*>(label.data()),label.size());
-            }
+            const auto strip = tab.strip;
+            if (art && strip.w > 0) desktop::drawAtlas(display_, host.window, gc_, strip.x, strip.y,
+                strip.w, strip.h, art->headers, 0, scale_);
+            const int row = tab.active ? 2 : 0;
+            const bool skinned = art && desktop::drawAtlas(display_, host.window, gc_, r.x, r.y, r.w, r.h, art->tabs, row, scale_);
+            if (!skinned) canvas.fill(r.x, r.y, r.w, r.h, tab.active ? 0x356a70 : 0x36393e);
+            const int inset = chromePixels(5);
+            canvas.text(r.x + inset, r.y, r.w - inset, r.h, tab.title, skinned ? art->tabs.text[row] : 0xffffff);
         }
-        if (haveInk) XftColorFree(display_,DefaultVisual(display_,screen_),DefaultColormap(display_,screen_),&ink);
-        if (draw) XftDrawDestroy(draw);
     }
     bool shortcut(XKeyEvent& event) {
         if (!events.command) return false;
@@ -334,6 +333,10 @@ class X11Host final : public DesktopHost {
         return false;
     }
     void dispatch(XEvent& e) {
+        if (contrast_.changed(e)) {
+            for (auto& entry : hosts_) { XClearWindow(display_, entry.second.window); paint(entry.second); }
+            return;
+        }
         if (popup_.dispatch(e)) return;
         if (viewMenu && e.type==KeyPress && XLookupKeysym(&e.xkey,0)==XK_F10 &&
             !(e.xkey.state & (ControlMask|ShiftMask|Mod1Mask))) {
@@ -376,10 +379,10 @@ public:
     explicit X11Host(Display* display) : display_(display),placement_(display),screen_(DefaultScreen(display)),
         close_(XInternAtom(display,"WM_DELETE_WINDOW",False)),protocol_(XInternAtom(display,"WM_PROTOCOLS",False)),
         gc_(XCreateGC(display,DefaultRootWindow(display),0,nullptr)),font_(XftFontOpenName(display,screen_,"sans:pixelsize=14")),
-        popup_(display,gc_,font_) {
+        popup_(display,gc_,font_), contrast_(display) {
         if (const char* value=XGetDefault(display_,"Xft","dpi")) {
             double dpi=std::strtod(value,nullptr);
-            if (dpi>0 && std::isfinite(dpi)) scale_=dpi/96.;
+            if (dpi>0 && std::isfinite(dpi)) scale_=std::clamp(dpi/96.,0.5,10.);
         }
     }
     ~X11Host() override {
@@ -392,6 +395,7 @@ public:
             popup_.syncChecks(viewMenu()); break;
         }
     }
+    int chromePixels(int logical) const override { return std::max(1,int(std::lround(logical*scale_))); }
     bool createHost(int id,const std::wstring& title) override {
         ::Window w=XCreateSimpleWindow(display_,DefaultRootWindow(display_),50+(id%6)*35,60+(id%6)*32,
                                         760,520,0,0,0x292c30);

@@ -1,6 +1,11 @@
 #include "xn/extensions/skins.hpp"
 
+#include <chrono>
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <unistd.h>
+#endif
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
@@ -53,10 +58,16 @@ void exercise(const fs::path& cobalt, const fs::path& root) {
 }
 }
 
+#ifdef _WIN32
 int wmain(int argc, wchar_t** argv) {
+    const auto pid = GetCurrentProcessId();
+#else
+int main(int argc, char** argv) {
+    const auto pid = getpid();
+#endif
     if (argc != 2) return 2;
-    const auto directory = fs::current_path() / (L"skin-packs-" + std::to_wstring(GetCurrentProcessId())
-                                                + L"-" + std::to_wstring(GetTickCount64()));
+    const auto directory = fs::current_path() / ("skin-packs-" + std::to_string(pid) + "-" +
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     try {
         check(fs::create_directory(directory), "could not create fixture directory");
         exercise(argv[1], directory);

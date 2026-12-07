@@ -10,7 +10,10 @@
 #include <string>
 
 namespace xn::dock::detail {
-struct DesktopTab { Rect bounds; PanelId panel; std::wstring title; bool active; };
+struct DesktopTab {
+    Rect bounds; PanelId panel; std::wstring title; bool active;
+    Rect strip{}; // The first visible tab carries the full header bounds for its group.
+};
 struct DesktopMenuItem { SurfaceAction action; bool checked = false, separator = false; };
 using DesktopMenu = std::vector<DesktopMenuItem>;
 struct DesktopEvents {
@@ -26,6 +29,7 @@ struct DesktopEvents {
 class DesktopHost {
 public:
     DesktopEvents events;
+    std::shared_ptr<const ui::SkinArtwork> artwork;
     std::wstring menuTitle;
     std::function<DesktopMenu()> viewMenu;
     virtual void syncViewMenu() = 0;
@@ -36,6 +40,7 @@ public:
     virtual std::optional<WindowFrame> captureFrame(int id) const = 0;
     virtual bool positionHost(int id, const WindowFrame& frame) = 0;
     virtual Rect bounds(int id) const = 0;
+    virtual int chromePixels(int logical) const { return logical; }
     virtual Point fromScreen(int id, Point point) const = 0;
     virtual int hostAt(Point screen) const = 0;
     virtual void tabs(int id, const std::vector<DesktopTab>& tabs) = 0;

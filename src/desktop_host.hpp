@@ -7,7 +7,7 @@
 #include <memory>
 #include <algorithm>
 
-namespace xn::ui { struct Icon; }
+namespace xn::ui { struct Icon; struct SkinArtwork; }
 
 namespace xn::desktop {
 struct Item {
@@ -27,6 +27,8 @@ struct Content {
     std::vector<Item> items;
     int padding = 0, fontSize = 14;
     std::uint32_t background = 0xffffff, accent = 0;
+    std::shared_ptr<const ui::SkinArtwork> artwork;
+    double scale = 1;
     template<class MeasureText>
     void layout(MeasureText measure) {
         int x = padding, top = -1;

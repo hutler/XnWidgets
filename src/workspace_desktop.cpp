@@ -61,23 +61,27 @@ struct Session {
         for (const auto& a : areas) {
             const auto count = static_cast<int>(a.group->visibleTabs());
             if (!count) continue;
-            const int w = std::min(140,a.bounds.w/count);
+            const int w = std::min(platform->chromePixels(140),a.bounds.w/count);
+            const int height = std::min(a.bounds.h, platform->chromePixels(28));
             int x = a.bounds.x;
+            const auto first = tabs.size();
             for (auto panel : a.group->tabs) {
                 if (a.group->hidden.count(panel)) continue;
-                tabs.push_back({{x,a.bounds.y,w,28},panel,panels.at(panel).title,panel == a.group->active});
+                tabs.push_back({{x,a.bounds.y,w,height},panel,panels.at(panel).title,panel == a.group->active});
                 x += w;
             }
+            tabs[first].strip = {a.bounds.x, a.bounds.y, a.bounds.w, height};
             auto panel = a.group->active;
             if (!panel || !children.count(panel)) continue;
             shown.insert(panel);
-            platform->place(panel,host,{a.bounds.x,a.bounds.y+28,a.bounds.w,std::max(0,a.bounds.h-28)},true);
+            platform->place(panel,host,{a.bounds.x,a.bounds.y+height,a.bounds.w,a.bounds.h-height},true);
         }
         for (auto& [id,child] : children)
             if (!shown.count(id) && it->second.findPanel(id)) platform->place(id,host,{},false);
         platform->tabs(host,tabs);
     }
     void refresh() {
+        platform->artwork = theme ? theme().artwork : nullptr;
         for (auto& [id,root] : hosts) {
             arrange(id);
             platform->showHost(id,id == 1 || root.hasVisiblePanels());
@@ -128,8 +132,8 @@ struct Session {
             return;
         }
         for (const auto& a : areas) {
-            if (!a.bounds.contains(local) || local.y >= a.bounds.y+28 || !a.group->visibleTabs()) continue;
-            const int w = std::min(140,a.bounds.w/static_cast<int>(a.group->visibleTabs()));
+            if (!a.bounds.contains(local) || local.y >= a.bounds.y+platform->chromePixels(28) || !a.group->visibleTabs()) continue;
+            const int w = std::min(platform->chromePixels(140),a.bounds.w/static_cast<int>(a.group->visibleTabs()));
             int x = a.bounds.x;
             for (auto id : a.group->tabs) {
                 if (a.group->hidden.count(id)) continue;

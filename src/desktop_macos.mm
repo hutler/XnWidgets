@@ -1,5 +1,6 @@
 #import <AppKit/AppKit.h>
 #include "desktop_host.hpp"
+#include "skin_macos.hpp"
 #include "xn/ui.hpp"
 #include <algorithm>
 #include <cctype>
@@ -27,6 +28,63 @@
 }
 - (void)pressed:(NSButton*)sender {
     if (owner && owner->activate) owner->activate(static_cast<int>(sender.tag));
+}
+@end
+
+@interface XNSkinButton : NSButton {
+@public
+    xn::desktop::MacAtlas skin;
+    double skinScale;
+@private
+    NSTrackingArea* hoverArea;
+    BOOL hovering;
+}
+@end
+@implementation XNSkinButton
+- (BOOL)wantsUpdateLayer { return NO; }
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    if (hoverArea) [self removeTrackingArea:hoverArea];
+    hoverArea = [[NSTrackingArea alloc] initWithRect:NSZeroRect options:NSTrackingInVisibleRect |
+        NSTrackingActiveInKeyWindow | NSTrackingMouseEnteredAndExited owner:self userInfo:nil];
+    [self addTrackingArea:hoverArea];
+}
+- (void)mouseEntered:(NSEvent*)e { hovering = YES; self.needsDisplay = YES; [super mouseEntered:e]; }
+- (void)mouseExited:(NSEvent*)e { hovering = NO; self.needsDisplay = YES; [super mouseExited:e]; }
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    auto* center = NSWorkspace.sharedWorkspace.notificationCenter;
+    [center removeObserver:self name:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil];
+    if (self.window) [center addObserver:self selector:@selector(contrastChanged:)
+        name:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil];
+}
+- (void)contrastChanged:(NSNotification*)note { self.needsDisplay = YES; }
+- (void)drawRect:(NSRect)dirty {
+    int row = !self.enabled ? 3 : [self.cell isHighlighted] ? 2 : hovering ? 1 : 0;
+    if (!skin.draw(self.bounds, row, skinScale)) { [super drawRect:dirty]; return; }
+    NSRect body = NSInsetRect(self.bounds, 4*skinScale, 0);
+    if (self.image) {
+        auto size = self.image.size;
+        const auto x = self.imagePosition == NSImageOnly ? NSMidX(body)-size.width/2 : NSMinX(body);
+        [self.image drawInRect:NSMakeRect(x, NSMidY(body)-size.height/2, size.width, size.height) fromRect:NSZeroRect
+            operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:nil];
+        const CGFloat inset = size.width + 4*skinScale;
+        body.origin.x += inset; body.size.width = std::max<CGFloat>(0, body.size.width-inset);
+    }
+    if (self.imagePosition != NSImageOnly && body.size.width > 0) {
+        const auto c = skin.text(row);
+        auto* color = [NSColor colorWithSRGBRed:(c>>16&255)/255. green:(c>>8&255)/255. blue:(c&255)/255. alpha:1];
+        auto* style = [[NSMutableParagraphStyle alloc] init];
+        style.alignment = NSTextAlignmentCenter; style.lineBreakMode = NSLineBreakByTruncatingTail;
+        NSDictionary* attrs = @{NSFontAttributeName:self.font, NSForegroundColorAttributeName:color,
+                                NSParagraphStyleAttributeName:style};
+        const auto h = [self.title sizeWithAttributes:attrs].height;
+        [self.title drawInRect:NSMakeRect(body.origin.x, NSMidY(body)-h/2, body.size.width, h) withAttributes:attrs];
+    }
+    if (self.window.firstResponder == self) {
+        [NSColor.keyboardFocusIndicatorColor setStroke];
+        [NSBezierPath strokeRect:NSInsetRect(self.bounds, 2, 2)];
+    }
 }
 @end
 
@@ -94,8 +152,13 @@ public:
             if (i < content.subviews.count) {
                 ctrl = (NSControl*)content.subviews[i];
             } else {
-                ctrl = item.button ? (NSControl*)[NSButton buttonWithTitle:@"" target:content action:@selector(pressed:)]
-                                   : (NSControl*)[NSTextField labelWithString:@""];
+                if (item.button) {
+                    XNSkinButton* button = [[XNSkinButton alloc] initWithFrame:NSZeroRect];
+                    [button setButtonType:NSButtonTypeMomentaryPushIn];
+                    button.bezelStyle = NSBezelStyleRounded;
+                    button.target = content; button.action = @selector(pressed:);
+                    ctrl = button;
+                } else ctrl = [NSTextField labelWithString:@""];
                 ctrl.tag = static_cast<NSInteger>(i);
                 [content addSubview:ctrl];
             }
@@ -106,7 +169,10 @@ public:
             ctrl.frame = NSMakeRect(item.left, item.top, item.tool ? item.width :
                 std::max<CGFloat>(1, content.bounds.size.width - 2 * model.padding), item.height);
             if (item.button) {
-                NSButton* button = (NSButton*)ctrl;
+                XNSkinButton* button = (XNSkinButton*)ctrl;
+                button->skin.set(model.artwork, &ui::SkinArtwork::buttons);
+                button->skinScale = model.scale;
+                button.needsDisplay = YES;
                 button.bezelColor = color(item.background);
                 button.attributedTitle = [[NSAttributedString alloc] initWithString:caption
                     attributes:@{NSForegroundColorAttributeName: color(item.foreground),

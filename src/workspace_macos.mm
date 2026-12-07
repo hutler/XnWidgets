@@ -1,5 +1,6 @@
 #import <AppKit/AppKit.h>
 #include "workspace_desktop_host.hpp"
+#include "skin_macos.hpp"
 #include <algorithm>
 #include <map>
 #include <cmath>
@@ -215,9 +216,18 @@ void appendMenuItem(NSMenu* menu, SurfaceAction action, bool checked = false) {
     DesktopEvents* events;
     int host;
     std::vector<DesktopTab> headers;
+    desktop::MacAtlas tabSkin, headerSkin;
 }
 @end
 @implementation XNWorkspaceView
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    auto* center = NSWorkspace.sharedWorkspace.notificationCenter;
+    [center removeObserver:self name:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil];
+    if (self.window) [center addObserver:self selector:@selector(contrastChanged:)
+        name:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil];
+}
+- (void)contrastChanged:(NSNotification*)note { self.needsDisplay = YES; }
 - (BOOL)isFlipped { return YES; }
 - (BOOL)acceptsFirstResponder { return YES; }
 - (void)drawRect:(NSRect)dirty {
@@ -225,9 +235,16 @@ void appendMenuItem(NSMenu* menu, SurfaceAction action, bool checked = false) {
     for (const auto& tab:headers) {
         const auto r=tab.bounds;
         NSRect rect=NSMakeRect(r.x,r.y,r.w,r.h);
-        [(tab.active ? NSColor.selectedControlColor : NSColor.controlBackgroundColor) setFill];
-        NSRectFill(rect);
-        [nsText(tab.title) drawInRect:NSInsetRect(rect,5,4) withAttributes:@{NSForegroundColorAttributeName:NSColor.labelColor}];
+        const auto strip = tab.strip;
+        if (strip.w > 0) headerSkin.draw(NSMakeRect(strip.x,strip.y,strip.w,strip.h),0);
+        const int row = tab.active ? 2 : 0;
+        const bool skinned = tabSkin.draw(rect, row);
+        if (!skinned) {
+            [(tab.active ? NSColor.selectedControlColor : NSColor.controlBackgroundColor) setFill];
+            NSRectFill(rect);
+        }
+        NSColor* text = skinned ? surfaceColor(tabSkin.text(row)) : NSColor.labelColor;
+        [nsText(tab.title) drawInRect:NSInsetRect(rect,5,4) withAttributes:@{NSForegroundColorAttributeName:text}];
     }
 }
 - (void)mouseDown:(NSEvent*)e {
@@ -359,7 +376,10 @@ public:
         return 0;
     }
     void tabs(int id,const std::vector<DesktopTab>& tabs) override {
-        auto* view=root(id); view->headers=tabs; view.needsDisplay=YES;
+        auto* view=root(id);
+        view->tabSkin.set(artwork, &ui::SkinArtwork::tabs);
+        view->headerSkin.set(artwork, &ui::SkinArtwork::headers);
+        view->headers=tabs; view.needsDisplay=YES;
     }
     bool createChild(PanelId panel,int host,Surface* surface,ui::Palette palette) override {
         NSView* view;
