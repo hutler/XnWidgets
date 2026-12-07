@@ -2,6 +2,7 @@
 #include "desktop_host.hpp"
 #include "skin_macos.hpp"
 #include "xn/ui.hpp"
+#include "xn/native_panel.hpp"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -13,7 +14,61 @@
 - (void)windowWillClose:(NSNotification*)notification { self.closed = YES; }
 @end
 
-@interface XNContentView : NSView {
+@interface XNFormText : NSTextView
+@property BOOL multiline;
+@property NSInteger limit;
+@property NSInteger itemIndex;
+@end
+@implementation XNFormText
+- (void)insertTab:(id)sender { [self.window selectNextKeyView:self]; }
+- (void)insertBacktab:(id)sender { [self.window selectPreviousKeyView:self]; }
+- (void)insertNewline:(id)sender { if (self.multiline) [super insertNewline:sender]; }
+- (void)paste:(id)sender {
+    NSString* text = [NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString];
+    if (text) [self insertText:text replacementRange:self.selectedRange];
+}
+- (void)insertText:(id)value replacementRange:(NSRange)range {
+    NSString* text = [value isKindOfClass:NSAttributedString.class] ? [value string] : value;
+    if (!self.multiline) text = [[text componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet]
+                                 componentsJoinedByString:@" "];
+    [super insertText:text replacementRange:range];
+}
+- (BOOL)shouldChangeTextInRange:(NSRange)range replacementString:(NSString*)text {
+    if (text.length && self.limit > 0 && range.length <= self.string.length &&
+        self.string.length - range.length + text.length > (NSUInteger)self.limit) return NO;
+    return [super shouldChangeTextInRange:range replacementString:text];
+}
+- (BOOL)performKeyEquivalent:(NSEvent*)e {
+    const auto flags = e.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask;
+    if ((flags & (NSEventModifierFlagCommand|NSEventModifierFlagShift|NSEventModifierFlagOption|NSEventModifierFlagControl))
+        == NSEventModifierFlagCommand && self.window.firstResponder == self) {
+        NSString* key = e.charactersIgnoringModifiers.lowercaseString;
+        if ([key isEqualToString:@"c"]) { [self copy:nil]; return YES; }
+        if ([key isEqualToString:@"x"]) { [self cut:nil]; return YES; }
+        if ([key isEqualToString:@"v"]) { [self paste:nil]; return YES; }
+        if ([key isEqualToString:@"a"]) { [self selectAll:nil]; return YES; }
+    }
+    return [super performKeyEquivalent:e];
+}
+@end
+
+@interface XNEditorBox : NSView {
+@public
+    xn::desktop::MacAtlas skin;
+    double skinScale;
+}
+@property(nonatomic,strong) XNFormText* editor;
+@property(nonatomic,strong) NSScrollView* scroll;
+@property(nonatomic,strong) NSColor* border;
+@end
+@implementation XNEditorBox
+- (void)drawRect:(NSRect)dirty {
+    int row = !self.editor.editable ? 3 : self.window.firstResponder == self.editor ? 2 : 0;
+    if (!skin.draw(self.bounds,row,skinScale)) { [self.border setFill]; NSRectFill(dirty); }
+}
+@end
+
+@interface XNContentView : NSView <NSTextViewDelegate> {
 @public
     xn::desktop::Window* owner;
 }
@@ -29,6 +84,12 @@
 - (void)pressed:(NSButton*)sender {
     if (owner && owner->activate) owner->activate(static_cast<int>(sender.tag));
 }
+- (void)textDidChange:(NSNotification*)note {
+    XNFormText* text = note.object;
+    if (owner && owner->edited) owner->edited(int(text.itemIndex), text.string.UTF8String ?: "");
+}
+- (void)textDidBeginEditing:(NSNotification*)note { ((NSView*)note.object).enclosingScrollView.superview.needsDisplay=YES; }
+- (void)textDidEndEditing:(NSNotification*)note { ((NSView*)note.object).enclosingScrollView.superview.needsDisplay=YES; }
 @end
 
 @interface XNSkinButton : NSButton {
@@ -119,23 +180,46 @@ NSColor* color(std::uint32_t rgb) {
 }
 class AppKitWindow final : public Window {
 public:
-    NSWindow* handle;
     XNContentView* content;
-    explicit AppKitWindow(NSWindow* window) : handle(window) {
-        content = [[XNContentView alloc] initWithFrame:window.contentView.bounds];
+    NSView* pendingFocus = nil;
+    NSRange selection{};
+    explicit AppKitWindow(NSWindow* window, NSView* parent = nil) {
+        content = [[XNContentView alloc] initWithFrame:parent ? parent.bounds : window.contentView.bounds];
+        content.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
         content.fill = NSColor.windowBackgroundColor;
         content->owner = this;
-        window.contentView = content;
+        if (parent) [parent addSubview:content]; else window.contentView = content;
+    }
+    ~AppKitWindow() override { content->owner = nullptr; [content removeFromSuperview]; }
+    void rememberFocus() override {
+        auto* current = content.window.firstResponder;
+        if (![current isKindOfClass:NSView.class] || ![(NSView*)current isDescendantOf:content]) return;
+        pendingFocus = (NSView*)current;
+        if ([current isKindOfClass:NSTextView.class]) selection = ((NSTextView*)current).selectedRange;
+    }
+    void resumeFocus() override {
+        if (!pendingFocus) return;
+        auto* target = pendingFocus; pendingFocus = nil;
+        if (content.hiddenOrHasHiddenAncestor || !content.window.visible) return;
+        [content.window makeKeyAndOrderFront:nil];
+        [content.window makeFirstResponder:target];
+        if ([target isKindOfClass:NSTextView.class]) {
+            NSTextView* text = (NSTextView*)target;
+            if (NSMaxRange(selection) <= text.string.length) text.selectedRange = selection;
+            [text scrollRangeToVisible:text.selectedRange];
+        }
     }
     void setTitle(const std::string& title) override {
-        handle.title = [NSString stringWithUTF8String:title.c_str()] ?: @"";
+        if (!closePanel) content.window.title = [NSString stringWithUTF8String:title.c_str()] ?: @"";
     }
-    void close() override { [handle close]; }
-    void topmost(bool enabled) override { handle.level = enabled ? NSFloatingWindowLevel : NSNormalWindowLevel; }
+    void close() override { [content.window close]; }
+    void topmost(bool enabled) override { if (!closePanel) content.window.level = enabled ? NSFloatingWindowLevel : NSNormalWindowLevel; }
     void focus(int i) override {
         if (i < 0 || static_cast<size_t>(i) >= content.subviews.count) return;
         NSView* v = content.subviews[i];
-        if ([v isKindOfClass:NSButton.class] && ((NSButton*)v).enabled) [handle makeFirstResponder:v];
+        if ([v isKindOfClass:XNEditorBox.class]) v = ((XNEditorBox*)v).editor;
+        if (([v isKindOfClass:NSButton.class] && ((NSButton*)v).enabled) ||
+            ([v isKindOfClass:NSTextView.class] && ((NSTextView*)v).editable)) [content.window makeFirstResponder:v];
     }
     void present(const Content& source) override {
         auto model = source;
@@ -148,9 +232,9 @@ public:
         content.needsDisplay = YES;
         for (size_t i = 0; i < model.items.size(); ++i) {
             const auto& item = model.items[i];
-            NSControl* ctrl;
+            NSView* ctrl;
             if (i < content.subviews.count) {
-                ctrl = (NSControl*)content.subviews[i];
+                ctrl = content.subviews[i];
             } else {
                 if (item.button) {
                     XNSkinButton* button = [[XNSkinButton alloc] initWithFrame:NSZeroRect];
@@ -158,13 +242,32 @@ public:
                     button.bezelStyle = NSBezelStyleRounded;
                     button.target = content; button.action = @selector(pressed:);
                     ctrl = button;
+                } else if (item.editable) {
+                    XNEditorBox* box = [[XNEditorBox alloc] initWithFrame:NSMakeRect(0,0,100,item.height)];
+                    box.scroll = [[NSScrollView alloc] initWithFrame:NSInsetRect(box.bounds,2,2)];
+                    box.scroll.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+                    box.scroll.hasVerticalScroller = item.multiline;
+                    box.scroll.autohidesScrollers = YES;
+                    XNFormText* editor = [[XNFormText alloc] initWithFrame:box.scroll.contentView.bounds];
+                    editor.itemIndex = i; editor.multiline = item.multiline; editor.limit = item.maxLength;
+                    editor.richText = NO; editor.importsGraphics = NO; editor.allowsUndo = YES;
+                    editor.automaticQuoteSubstitutionEnabled = NO; editor.automaticDashSubstitutionEnabled = NO;
+                    editor.verticallyResizable = item.multiline; editor.horizontallyResizable = !item.multiline;
+                    editor.textContainer.containerSize = NSMakeSize(item.multiline ? NSWidth(editor.bounds) : CGFLOAT_MAX, CGFLOAT_MAX);
+                    editor.textContainer.widthTracksTextView = item.multiline;
+                    editor.autoresizingMask = item.multiline ? NSViewWidthSizable : NSViewHeightSizable;
+                    editor.delegate = content;
+                    box.editor = editor; box.scroll.documentView = editor;
+                    [box addSubview:box.scroll]; ctrl = box;
                 } else ctrl = [NSTextField labelWithString:@""];
-                ctrl.tag = static_cast<NSInteger>(i);
+                if ([ctrl isKindOfClass:NSControl.class]) ((NSControl*)ctrl).tag = static_cast<NSInteger>(i);
                 [content addSubview:ctrl];
             }
             NSString* caption = [NSString stringWithUTF8String:item.text.c_str()] ?: @"";
-            ctrl.enabled = item.enabled;
-            ctrl.font = font;
+            if ([ctrl isKindOfClass:NSControl.class]) {
+                ((NSControl*)ctrl).enabled = item.enabled;
+                ((NSControl*)ctrl).font = font;
+            }
             ctrl.autoresizingMask = item.tool ? NSViewMaxXMargin : NSViewWidthSizable;
             ctrl.frame = NSMakeRect(item.left, item.top, item.tool ? item.width :
                 std::max<CGFloat>(1, content.bounds.size.width - 2 * model.padding), item.height);
@@ -176,7 +279,7 @@ public:
                 button.bezelColor = color(item.background);
                 button.attributedTitle = [[NSAttributedString alloc] initWithString:caption
                     attributes:@{NSForegroundColorAttributeName: color(item.foreground),
-                                 NSFontAttributeName: ctrl.font}];
+                                 NSFontAttributeName: font}];
                 button.image = item.icon ? buttonImage(*item.icon, item.iconSize) : nil;
                 button.imagePosition = item.iconOnly ? NSImageOnly : item.icon ? NSImageLeading : NSNoImage;
                 button.toolTip = item.tooltip.empty() ? nil : [NSString stringWithUTF8String:item.tooltip.c_str()];
@@ -187,6 +290,20 @@ public:
                     button.keyEquivalentModifierMask = (item.ctrl ? NSEventModifierFlagCommand : 0) |
                         (item.shift ? NSEventModifierFlagShift : 0) | (item.alt ? NSEventModifierFlagOption : 0);
                 }
+            } else if (item.editable) {
+                XNEditorBox* box = (XNEditorBox*)ctrl;
+                auto* editor = box.editor;
+                box->skin.set(model.artwork, &ui::SkinArtwork::fields); box->skinScale = model.scale;
+                box.border = color(item.border); box.needsDisplay = YES;
+                editor.editable = item.enabled; editor.selectable = item.enabled;
+                editor.font = font;
+                const auto* fields = model.artwork ? &model.artwork->fields : nullptr;
+                const bool skinned = fields && fields->valid() && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
+                const int row = !item.enabled ? 3 : content.window.firstResponder == editor ? 2 : 0;
+                editor.textColor = color(skinned ? fields->text[row] : item.foreground);
+                editor.backgroundColor = color(skinned ? fields->center(row) : item.background);
+                editor.insertionPointColor = editor.textColor;
+                if (![editor.string isEqualToString:caption]) editor.string = caption;
             } else {
                 NSTextField* field = (NSTextField*)ctrl;
                 field.stringValue = caption;
@@ -197,6 +314,10 @@ public:
         }
     }
 };
+}
+
+std::unique_ptr<Window> embed(dock::NativeHandle parent) {
+    return std::make_unique<AppKitWindow>(nil, (__bridge NSView*)parent.view);
 }
 
 int open(const std::string& title, int width, int height, const std::function<void(Window&)>& opened) {

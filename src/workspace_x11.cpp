@@ -333,6 +333,7 @@ class X11Host final : public DesktopHost {
         return false;
     }
     void dispatch(XEvent& e) {
+        if (XFilterEvent(&e,None)) return;
         if (contrast_.changed(e)) {
             for (auto& entry : hosts_) { XClearWindow(display_, entry.second.window); paint(entry.second); }
             return;
@@ -346,6 +347,7 @@ class X11Host final : public DesktopHost {
             for (auto& entry : hosts_) if (entry.second.window==e.xkey.window) {openView(entry.second); return;}
         }
         if (e.type==KeyPress && shortcut(e.xkey)) return;
+        for (auto& entry : formWindows) entry.second->event(e);
         for (auto& [id,child]:children_) if (child.window==e.xany.window && child.surface) {
             childEvent(child,e); return;
         }
@@ -473,6 +475,7 @@ public:
         auto& child=children_.at(panel);
         if (!show || child.host!=host) popup_.closeFor(child.window);
         if (child.host!=host) {
+            if (show && formWindows.count(panel)) formWindows.at(panel)->rememberFocus();
             XReparentWindow(display_,child.window,hosts_.at(host).window,r.x,r.y);
             child.host=host;
         }

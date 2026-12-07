@@ -6,6 +6,11 @@
 #include <cstdint>
 #include <memory>
 #include <algorithm>
+namespace xn::dock { struct NativeHandle; }
+
+#ifdef __linux__
+union _XEvent;
+#endif
 
 namespace xn::ui { struct Icon; struct SkinArtwork; }
 
@@ -22,6 +27,8 @@ struct Item {
     char shortcut = 0;
     bool ctrl = false, alt = false, shift = false;
     int left = 0, width = 0; // Zero width stretches a standalone item to the window.
+    bool editable = false, multiline = false;
+    int maxLength = 0;
 };
 struct Content {
     std::vector<Item> items;
@@ -53,7 +60,15 @@ public:
     virtual void focus(int index) = 0;
     virtual void topmost(bool) = 0;
     std::function<void(int index)> activate;
+    std::function<void(int index, const std::string& value)> edited;
+    std::function<void()> closePanel;
+    virtual void rememberFocus() {}
+    virtual void resumeFocus() {}
+#ifdef __linux__
+    virtual void event(_XEvent&) {}
+#endif
 };
+std::unique_ptr<Window> embed(dock::NativeHandle parent);
 
 int open(const std::string& title, int width, int height,
          const std::function<void(Window&)>& opened = {});

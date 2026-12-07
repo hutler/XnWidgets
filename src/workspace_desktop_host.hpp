@@ -1,7 +1,9 @@
 #pragma once
 
 #include "dock_layout_file.hpp"
+#include "desktop_host.hpp"
 #include <optional>
+#include <map>
 #include "xn/native_panel.hpp"
 #include "xn/surface.hpp"
 #include "xn/ui.hpp"
@@ -29,6 +31,7 @@ struct DesktopEvents {
 class DesktopHost {
 public:
     DesktopEvents events;
+    std::map<PanelId,std::unique_ptr<desktop::Window>> formWindows;
     std::shared_ptr<const ui::SkinArtwork> artwork;
     std::wstring menuTitle;
     std::function<DesktopMenu()> viewMenu;

@@ -1,6 +1,7 @@
 #include "xn/dock.hpp"
 #include "native_runtime.hpp"
 #include "workspace_desktop_host.hpp"
+#include "form_desktop.hpp"
 #include "workspace_commands.hpp"
 #include <algorithm>
 #include <map>
@@ -14,6 +15,7 @@ struct Session {
     std::map<PanelId,Panel> panels;
     std::vector<PanelId> order;
     std::map<PanelId,NativeRuntime> children;
+    std::map<PanelId,std::unique_ptr<ui::FormView>> forms;
     std::map<int,Node> hosts;
     std::vector<std::vector<PanelId>> initial;
     std::filesystem::path layoutFile;
@@ -87,6 +89,7 @@ struct Session {
             platform->showHost(id,id == 1 || root.hasVisiblePanels());
         }
         for (auto& [id,child] : children) if (child.callbacks) child.update(platform->state(id));
+        for (auto& entry : platform->formWindows) entry.second->resumeFocus();
     }
     bool transfer(PanelId panel,int source,int dest,Node& target,Placement placement) {
         auto& root = hosts.at(source);
@@ -210,7 +213,8 @@ Workspace::Workspace(std::wstring title,std::function<ui::Theme()> theme) : sess
 Workspace::~Workspace() = default;
 bool Workspace::addPanel(Panel panel) {
     auto& s=*session_;
-    if (s.running || panel.id<=0 || panel.title.empty() || std::holds_alternative<ui::Form>(panel.content)) return false;
+    if (s.running || panel.id<=0 || panel.title.empty()) return false;
+    if (auto* form=std::get_if<ui::Form>(&panel.content); form && !ui::supportsDesktopForm(*form)) return false;
     if (auto* surface=std::get_if<Surface>(&panel.content);surface && !surface->paint) return false;
     const auto id=panel.id;
     if (!s.panels.emplace(id,std::move(panel)).second) return false;
@@ -228,7 +232,10 @@ bool Workspace::setViewMenu(std::wstring title, std::vector<PanelId> panels, std
     s.resetCaption = std::move(resetCaption);
     return true;
 }
-ui::FormView* Workspace::form(PanelId) const { return nullptr; }
+ui::FormView* Workspace::form(PanelId id) const {
+    auto it = session_->forms.find(id);
+    return it == session_->forms.end() ? nullptr : it->second.get();
+}
 bool Workspace::floatPanel(PanelId id) { return session_->floatPanel(id); }
 bool Workspace::dockPanel(PanelId id,PanelId target,Placement placement) { return session_->dock(id,target,placement); }
 bool Workspace::isPanelVisible(PanelId id) const {
@@ -330,6 +337,15 @@ int Workspace::run(std::vector<std::vector<PanelId>> windows,const WorkspaceEven
         if (!s.platform->createChild(id,s.owner(id),std::get_if<Surface>(&content),
                 theme.mode==ui::ThemeMode::dark ? theme.dark : theme.light)) {ok=false;break;}
         auto& child=s.children[id];
+        if (auto* definition=std::get_if<ui::Form>(&content)) {
+            auto window = desktop::embed(s.platform->state(id).handle);
+            if (!window) { ok=false; break; }
+            window->closePanel = [&,id]{ if (auto h=s.owner(id)) s.close(h); };
+            auto form = *definition;
+            if (s.theme) form.theme = theme;
+            s.forms[id] = ui::mountDesktopForm(std::move(form),*window);
+            s.platform->formWindows[id] = std::move(window);
+        }
         if (auto* native=std::get_if<NativePanel>(&content)) child.create(*native,s.platform->state(id));
     }
     if (ok) {
@@ -360,6 +376,8 @@ int Workspace::run(std::vector<std::vector<PanelId>> windows,const WorkspaceEven
         if (!s.layoutFile.empty()) ok = s.saveLayout();
     }
     s.platform->events={};
+    s.platform->formWindows.clear();
+    s.forms.clear();
     for (auto& [id,child]:s.children) {child.destroy(); s.platform->destroyChild(id);}
     s.children.clear();
     for (auto& entry:s.hosts) s.platform->destroyHost(entry.first);

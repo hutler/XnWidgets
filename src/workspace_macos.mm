@@ -248,7 +248,6 @@ void appendMenuItem(NSMenu* menu, SurfaceAction action, bool checked = false) {
     }
 }
 - (void)mouseDown:(NSEvent*)e {
-    [self.window makeFirstResponder:self];
     auto p=[self convertPoint:e.locationInWindow fromView:nil];
     if (events && events->press) events->press(host,{int(p.x),int(p.y)});
 }
@@ -393,7 +392,10 @@ public:
     }
     void place(PanelId panel,int host,Rect r,bool show) override {
         auto* view=children_.at(panel); auto* parent=root(host);
-        if (view.superview!=parent) { [view removeFromSuperview]; [parent addSubview:view]; }
+        if (view.superview!=parent) {
+            if (show && formWindows.count(panel)) formWindows.at(panel)->rememberFocus();
+            [view removeFromSuperview]; [parent addSubview:view];
+        }
         if (show) view.frame=NSMakeRect(r.x,r.y,r.w,r.h);
         view.hidden=!show || r.w<=0 || r.h<=0;
         if ([view isKindOfClass:XNWorkspaceSurface.class]) view.needsDisplay=YES;

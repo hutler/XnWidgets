@@ -2,6 +2,8 @@
 #include "skin_x11.hpp"
 #include "contrast_x11.hpp"
 #include "xn/ui.hpp"
+#include "xn/native_panel.hpp"
+#include "text_x11.hpp"
 #include "x11_connection.hpp"
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
@@ -20,16 +22,19 @@ public:
     Display* display;
     ::Window handle;
     bool closed = false;
-    X11Window(Display* d, ::Window w, int width) : display(d), handle(w), width_(width), contrast_(d) {
+    X11Window(Display* d, ::Window w, int width, bool embedded=false) : display(d), handle(w), width_(width), embedded_(embedded), contrast_(d) {
         int s = DefaultScreen(d);
         draw_ = XftDrawCreate(d, w, DefaultVisual(d, s), DefaultColormap(d, s));
         gc_ = XCreateGC(d, w, 0, nullptr);
+        XSelectInput(d,w,StructureNotifyMask|ExposureMask|KeyPressMask|ButtonPressMask|ButtonReleaseMask|
+                        PointerMotionMask|LeaveWindowMask|FocusChangeMask|PropertyChangeMask);
     }
     ~X11Window() {
         if (font_) XftFontClose(display, font_);
         if (draw_) XftDrawDestroy(draw_);
         XFreeGC(display, gc_);
-        if (handle) XDestroyWindow(display, handle);
+        text_.reset();
+        if (handle && !embedded_) XDestroyWindow(display, handle);
     }
     void setTitle(const std::string& title) override {
         XStoreName(display, handle, title.c_str());
@@ -39,6 +44,7 @@ public:
     }
     void close() override { closed = true; }
     void topmost(bool enabled) override {
+        if (embedded_) return;
         Atom state = XInternAtom(display, "_NET_WM_STATE", False);
         XEvent e{};
         e.xclient.type = ClientMessage;
@@ -57,6 +63,12 @@ public:
             std::string name = "sans:pixelsize=" + std::to_string(content.fontSize);
             font_ = XftFontOpenName(display, DefaultScreen(display), name.c_str());
         }
+        cursors_.resize(content.items.size());
+        for (size_t i=0;i<content.items.size();++i) if (content.items[i].editable) {
+            if (!text_) text_=std::make_unique<TextServices>(display,handle);
+            if (i>=content_.items.size() || content_.items[i].text!=content.items[i].text)
+                cursors_[i]={};
+        }
         content_ = content;
         content_.layout([this](const std::string& text) { return textWidth(text); });
         hover_ = hit(pointerX_, pointerY_);
@@ -65,16 +77,51 @@ public:
         XSetWindowBackground(display, handle, color(content.background).pixel);
         paint();
     }
-    void focus(int i) override { if (canFocus(i)) { focus_ = i; paint(); } }
-    void event(XEvent& e) {
+    void focus(int i) override {
+        if (!canFocus(i)) return;
+        if (focus_!=i && text_) text_->cancelPaste();
+        focus_ = i;
+        XWindowAttributes attr{};
+        if (XGetWindowAttributes(display,handle,&attr) && attr.map_state==IsViewable)
+            XSetInputFocus(display,handle,RevertToParent,CurrentTime);
+        if (text_) text_->focus(content_.items[i].editable);
+        paint();
+    }
+    void rememberFocus() override {
+        ::Window current; int revert;
+        XGetInputFocus(display,&current,&revert);
+        pendingFocus_ = current==handle && canFocus(focus_);
+    }
+    void resumeFocus() override {
+        if (!pendingFocus_) return;
+        XWindowAttributes attr{};
+        if (!XGetWindowAttributes(display,handle,&attr) || attr.map_state!=IsViewable) return;
+        pendingFocus_=false; focus(focus_);
+    }
+    void event(XEvent& e) override {
         if (contrast_.changed(e)) { paint(); return; }
         if (e.xany.window != handle) return;
+        if (text_ && (e.type==SelectionNotify || e.type==SelectionRequest || e.type==PropertyNotify)) {
+            std::string pasted;
+            const int i=text_->selection(e,pasted);
+            if (i>=0 && i==focus_ && canFocus(i) && content_.items[i].editable) replace(std::move(pasted));
+            return;
+        }
         switch (e.type) {
-        case Expose: if (!e.xexpose.count) paint(); break;
+        case MapNotify: resumeFocus(); break;
+        case Expose: if (!e.xexpose.count) { resumeFocus(); paint(); } break;
+        case FocusIn: case FocusOut:
+            hasFocus_ = e.type==FocusIn;
+            if (text_) text_->focus(hasFocus_ && canFocus(focus_) && content_.items[focus_].editable);
+            paint(); break;
         case ConfigureNotify: width_ = e.xconfigure.width; hover_ = hit(pointerX_, pointerY_); paint(); break;
         case MotionNotify: {
             pointerX_ = e.xmotion.x; pointerY_ = e.xmotion.y;
             int hovered = hit(pointerX_, pointerY_);
+            if (dragging_ && canFocus(focus_)) {
+                cursors_[focus_].move(position(pointerX_,pointerY_),true);
+                paint(); break;
+            }
             if (hovered != hover_) { hover_ = hovered; paint(); }
             break;
         }
@@ -83,14 +130,20 @@ public:
             if (e.xbutton.button == Button1) {
                 pressed_ = hit(e.xbutton.x, e.xbutton.y);
                 focus(pressed_);
+                dragging_ = pressed_>=0 && content_.items[pressed_].editable;
+                if (dragging_) {
+                    cursors_[pressed_].move(position(e.xbutton.x,e.xbutton.y),e.xbutton.state&ShiftMask);
+                    paint();
+                }
             }
             break;
         case ButtonRelease:
             if (e.xbutton.button == Button1) {
                 int clicked = pressed_;
+                dragging_=false;
                 pressed_ = -1;
                 paint();
-                if (clicked >= 0 && hit(e.xbutton.x, e.xbutton.y) == clicked && activate) activate(clicked);
+                if (clicked >= 0 && hit(e.xbutton.x, e.xbutton.y) == clicked && content_.items[clicked].button && activate) activate(clicked);
             }
             break;
         case KeyPress: {
@@ -103,7 +156,9 @@ public:
                     i = (i + count + (back ? -1 : 1)) % count;
                     if (canFocus(i)) { focus(i); break; }
                 }
-            } else if ((key == XK_space || key == XK_Return || key == XK_KP_Enter) && canFocus(focus_) && activate) {
+            } else if (canFocus(focus_) && content_.items[focus_].editable && editKey(e.xkey,key)) {
+                break;
+            } else if ((key == XK_space || key == XK_Return || key == XK_KP_Enter) && canFocus(focus_) && content_.items[focus_].button && activate) {
                 activate(focus_);
             } else if (key < 128 && activate) {
                 for (size_t i = 0; i < content_.items.size(); ++i) {
@@ -121,6 +176,9 @@ private:
     Content content_;
     int width_, focus_ = -1, pressed_ = -1, hover_ = -1;
     int pointerX_ = -1, pointerY_ = -1;
+    bool embedded_, pendingFocus_ = false, hasFocus_ = false, dragging_ = false;
+    std::vector<TextCursor> cursors_;
+    std::unique_ptr<TextServices> text_;
     X11Contrast contrast_;
     GC gc_;
     XftDraw* draw_ = nullptr;
@@ -128,7 +186,7 @@ private:
     std::map<std::uint32_t, XftColor> colors_;
     bool canFocus(int i) const {
         return i >= 0 && static_cast<size_t>(i) < content_.items.size() &&
-               content_.items[i].button && content_.items[i].enabled;
+               (content_.items[i].button || content_.items[i].editable) && content_.items[i].enabled;
     }
     int hit(int x, int y) const {
         if (x < content_.padding || x >= width_ - content_.padding) return -1;
@@ -152,11 +210,122 @@ private:
         }
         return it->second;
     }
-    int textWidth(const std::string& text) const {
+    int textWidth(std::string_view text) const {
         XGlyphInfo ext{};
         if (font_) XftTextExtentsUtf8(display, font_, reinterpret_cast<const FcChar8*>(text.data()),
                                       static_cast<int>(text.size()), &ext);
         return ext.xOff;
+    }
+    int pad() const { return std::max(3,content_.fontSize/3); }
+    int lineHeight() const { return font_ ? font_->height+2 : content_.fontSize+2; }
+    size_t nearest(const std::string& s,size_t start,int pixel) const {
+        const auto end=lineEnd(s,start);
+        // Binary search byte offsets, snapping candidate breaks onto UTF-8 boundaries.
+        size_t low=start, high=end;
+        while (low<high) {
+            auto mid=low+(high-low)/2;
+            while (mid>low && (static_cast<unsigned char>(s[mid])&0xc0)==0x80) --mid;
+            auto next=nextCharacter(s,mid);
+            int left=textWidth(std::string_view(s).substr(start,mid-start));
+            int right=textWidth(std::string_view(s).substr(start,next-start));
+            if (pixel < left+(right-left+1)/2) high=mid; else low=next;
+        }
+        return low;
+    }
+    size_t position(int x,int y) const {
+        const auto& item=content_.items[focus_];
+        const auto& cur=cursors_[focus_];
+        size_t start=cur.firstLine;
+        for (int line=std::max(0,y-item.top-pad())/lineHeight(); line>0 && item.multiline; --line) {
+            auto end=lineEnd(item.text,start);
+            if (end==item.text.size()) break;
+            start=end+1;
+        }
+        return nearest(item.text,start,x-item.left-pad()+cur.scrollX);
+    }
+    void replace(std::string input) {
+        auto& item=content_.items[focus_];
+        auto& cur=cursors_[focus_];
+        bool changed=cur.replace(item.text,std::move(input),item.multiline,item.maxLength);
+        cur.firstLine=lineStart(item.text,std::min(cur.firstLine,item.text.size()));
+        paint();
+        if (changed && edited) {
+            const auto value=item.text;
+            edited(focus_,value);
+        }
+    }
+    bool editKey(XKeyEvent& e,KeySym key) {
+        auto& cur=cursors_[focus_];
+        const auto& item=content_.items[focus_];
+        const auto& s=item.text;
+        const bool ctrl=e.state&ControlMask, shift=e.state&ShiftMask;
+        if (ctrl && (key==XK_c || key==XK_x)) {
+            if (cur.end()!=cur.begin()) {
+                text_->copy(s.substr(cur.begin(),cur.end()-cur.begin()),e.time);
+                if (key==XK_x) replace({});
+            }
+        } else if (ctrl && key==XK_v) text_->paste(focus_,e.time);
+        else if (ctrl && key==XK_a) { cur.anchor=0; cur.caret=s.size(); }
+        else if (key==XK_Home) cur.move(ctrl ? 0 : lineStart(s,cur.caret),shift);
+        else if (key==XK_End) cur.move(ctrl ? s.size() : lineEnd(s,cur.caret),shift);
+        else if (key==XK_Left) cur.move(!shift && cur.begin()!=cur.end() ? cur.begin() : previousCharacter(s,cur.caret),shift);
+        else if (key==XK_Right) cur.move(!shift && cur.begin()!=cur.end() ? cur.end() : nextCharacter(s,cur.caret),shift);
+        else if (key==XK_Up || key==XK_Down) {
+            auto start=lineStart(s,cur.caret), end=lineEnd(s,cur.caret);
+            int x=textWidth(std::string_view(s).substr(start,cur.caret-start));
+            if (key==XK_Up && start) cur.move(nearest(s,lineStart(s,start-1),x),shift);
+            if (key==XK_Down && end<s.size()) cur.move(nearest(s,end+1,x),shift);
+        } else if (key==XK_BackSpace || key==XK_Delete) {
+            if (cur.begin()==cur.end()) cur.anchor=key==XK_BackSpace ? previousCharacter(s,cur.caret) : nextCharacter(s,cur.caret);
+            replace({}); return true;
+        } else if (key==XK_Return || key==XK_KP_Enter) {
+            if (item.multiline) replace("\n");
+            return true;
+        } else {
+            if (ctrl || (e.state&Mod1Mask)) return false;
+            auto bytes=text_->lookup(e,key);
+            if (!bytes.empty() && static_cast<unsigned char>(bytes.front())>=32) replace(std::move(bytes));
+            return true;
+        }
+        paint(); return true;
+    }
+    void paintText(size_t index,int width,ui::Color ink,ui::Color selection) {
+        if (!draw_ || !font_) return;
+        const auto& item=content_.items[index];
+        auto& cur=cursors_[index];
+        const auto& s=item.text;
+        auto start=lineStart(s,cur.caret);
+        const int inner=std::max(1,width-2*pad()), height=std::max(1,item.height-2*pad());
+        const int rows=std::max(1,height/lineHeight());
+        const int cx=textWidth(std::string_view(s).substr(start,cur.caret-start));
+        cur.scrollX=std::clamp(cur.scrollX,std::max(0,cx-inner+1),cx);
+        cur.firstLine=std::min(start,cur.firstLine);
+        size_t earliest=start;
+        for (int i=1;i<rows && earliest;++i) earliest=lineStart(s,earliest-1);
+        cur.firstLine=std::max(cur.firstLine,earliest);
+        const int x=item.left+pad(), top=item.top+(item.multiline ? pad() : (item.height-lineHeight())/2);
+        XRectangle clip{short(x),short(top),static_cast<unsigned short>(inner),static_cast<unsigned short>(height)};
+        XftDrawSetClipRectangles(draw_,0,0,&clip,1);
+        XSetClipRectangles(display,gc_,0,0,&clip,1,Unsorted);
+        for (size_t pos=cur.firstLine, line=0; line<static_cast<size_t>(rows); ++line) {
+            const auto end=lineEnd(s,pos);
+            const int y=top+int(line)*lineHeight(), left=x-cur.scrollX;
+            auto pixel=[&](size_t at){return left+textWidth(std::string_view(s).substr(pos,at-pos));};
+            const size_t a=std::clamp(cur.begin(),pos,end), b=std::clamp(cur.end(),pos,end);
+            if (a<b || (cur.begin()<=end && cur.end()>end)) {
+                const int l=pixel(a), r=pixel(b)+(cur.end()>end ? pad() : 0);
+                XSetForeground(display,gc_,color(selection).pixel); XFillRectangle(display,handle,gc_,l,y,std::max(1,r-l),lineHeight());
+            }
+            XftDrawStringUtf8(draw_,&color(ink),font_,left,y+font_->ascent,
+                              reinterpret_cast<const FcChar8*>(s.data()+pos),int(end-pos));
+            if (int(index)==focus_ && hasFocus_ && cur.caret>=pos && cur.caret<=end) {
+                XSetForeground(display,gc_,color(ink).pixel);
+                XDrawLine(display,handle,gc_,pixel(cur.caret),y,pixel(cur.caret),y+lineHeight()-1);
+            }
+            if (end==s.size()) break;
+            pos=end+1;
+        }
+        XSetClipMask(display,gc_,None);
     }
     void paintIcon(const Item& item, int left, int side, std::uint32_t background,
                    const ui::SkinAtlas* atlas, int row, int width) {
@@ -206,18 +375,19 @@ private:
             const int w = item.tool ? std::min(item.width, available) : available;
             if (w < 1) continue;
             const bool focused = static_cast<int>(i) == focus_, pressed = static_cast<int>(i) == pressed_;
-            const auto background = pressed ? content_.accent : item.background;
-            const int row = !item.enabled ? 3 : pressed ? 2 : static_cast<int>(i) == hover_ ? 1 : 0;
-            const bool skinned = art && item.button && drawAtlas(display, handle, gc_, x, item.top, w, item.height,
-                                                                 art->buttons, row, content_.scale);
+            const auto background = pressed && item.button ? content_.accent : item.background;
+            const int row = !item.enabled ? 3 : (item.editable ? focused && hasFocus_ : pressed) ? 2 : static_cast<int>(i) == hover_ ? 1 : 0;
+            const auto* atlas = art && (item.button || item.editable) ? (item.editable ? &art->fields : &art->buttons) : nullptr;
+            const bool skinned = atlas && drawAtlas(display, handle, gc_, x, item.top, w, item.height,*atlas,row,content_.scale);
             if (!skinned) {
                 XSetForeground(display, gc_, color(background).pixel);
                 XFillRectangle(display, handle, gc_, x, item.top, w, item.height);
             }
-            if (item.button && (!skinned || focused)) {
+            if ((item.button || item.editable) && (!skinned || focused)) {
                 XSetForeground(display, gc_, color(focused ? content_.accent : item.border).pixel);
                 XDrawRectangle(display, handle, gc_, x, item.top, w-1, item.height-1);
             }
+            if (item.editable) { paintText(i,w,skinned ? atlas->text[row] : item.foreground,content_.accent); continue; }
             int textInset = 0;
             if (item.icon) {
                 const int size = std::min({item.iconSize, w, item.height});
@@ -253,6 +423,9 @@ private:
 };
 }
 
+std::unique_ptr<Window> embed(dock::NativeHandle parent) {
+    return std::make_unique<X11Window>(static_cast<Display*>(parent.display),parent.xid,1,true);
+}
 int open(const std::string& title, int width, int height, const std::function<void(Window&)>& opened) {
     std::unique_ptr<Display, decltype(&XCloseDisplay)> connection(openX11Connection(), XCloseDisplay);
     Display* d = connection.get();
@@ -265,13 +438,12 @@ int open(const std::string& title, int width, int height, const std::function<vo
     Atom protocols = XInternAtom(d, "WM_PROTOCOLS", False);
     Atom deleteWindow = XInternAtom(d, "WM_DELETE_WINDOW", False);
     XSetWMProtocols(d, handle, &deleteWindow, 1);
-    XSelectInput(d, handle, StructureNotifyMask | ExposureMask | KeyPressMask | ButtonPressMask |
-                 ButtonReleaseMask | PointerMotionMask | LeaveWindowMask);
     XMapWindow(d, handle);
     bool shown = false;
     while (!window.closed) {
         XEvent event;
         XNextEvent(d, &event);
+        if (XFilterEvent(&event,None)) continue;
         if (event.type == MapNotify && event.xmap.window == handle && !shown) {
             shown = true;
             if (opened) opened(window);
