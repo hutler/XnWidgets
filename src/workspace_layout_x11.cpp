@@ -79,8 +79,12 @@ void X11Placement::positionFloat(::Window w,X11FrameState& state,Point p,int dpi
     for (const auto& screen:screens) if (screen.work.contains(p)) {
         const auto work=screen.work;
         const auto current=geometry(w);
-        if (current) position(w,state,{screen.name,dpi,work.w,work.h,
-            {p.x-work.x-24*dpi/96,p.y-work.y-12*dpi/96,current->w,current->h},false},dpi,mapped);
+        if (current) {
+            Rect r{0,0,std::min(current->w,work.w),std::min(current->h,work.h)};
+            r.x=std::clamp(p.x-work.x-24*dpi/96,0,work.w-r.w);
+            r.y=std::clamp(p.y-work.y-12*dpi/96,0,work.h-r.h);
+            position(w,state,{screen.name,dpi,work.w,work.h,r,false},dpi,mapped);
+        }
         break;
     }
 }

@@ -93,10 +93,13 @@ void checkGuides(NSWindow* main,NSTextView* title) {
     NSRect preview;
     drag(source,NSMakePoint(20,12),initial,[&](NSView*,const auto& move,NSPoint& end) {
         end=onRight(move);
+        const auto old=piece(main,@"XnDockRight").frame;
         auto frame=main.frame;
         frame.size.width+=20;
         [main setFrame:frame display:YES];
         end=onRight(move);
+        auto exposed=NSMakeRect(NSMinX(old)+1,NSMinY(old)+2,7,NSHeight(old)-4);
+        require(!appKitInk(root,exposed,0x096657,false,@"notes-exposed.png"),"old guide pixels cleared after resize");
         auto* top=piece(main,@"XnDockFrameTop");
         auto* bottom=piece(main,@"XnDockFrameBottom");
         require(top && bottom && NSMaxX(top.frame)==NSWidth(root.bounds),"right outline follows resize");

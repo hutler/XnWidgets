@@ -122,6 +122,8 @@ read -r ix iy iw ih < <(geometry "$info")
 (( mx + mw <= 640 && ix >= 640 ))
 guide_region() { import -window "$main" -crop 36x36+312+218 +repage -depth 8 rgb:- | sha256sum; }
 clean=$(guide_region)
+old_edge() { import -window "$main" -crop 2x24+319+224 +repage -depth 8 rgb:- | sha256sum; }
+background=$(old_edge)
 xdotool mousemove --window "$info" 35 37 mousedown 1 mousemove --window "$main" 330 236
 until_ok highlight Right
 xdotool key Escape mouseup 1
@@ -139,6 +141,8 @@ frame_matches_width() {
     (( fx+fw == mx+600 ))
 }
 until_ok frame_matches_width
+old_edge_repainted() { [[ $(old_edge) == "$background" ]]; }
+until_ok old_edge_repainted
 read -r fx fy fw fh < <(geometry "$(guide FrameTop)")
 read -r bx by bw bh < <(geometry "$(guide FrameBottom)")
 xdotool mouseup 1
