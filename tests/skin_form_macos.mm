@@ -2,6 +2,7 @@
 #import <objc/runtime.h>
 #include "xn/ui.hpp"
 #include "xn/extensions/skins.hpp"
+#include "skin_pixels_macos.hpp"
 #include <cmath>
 #include <iostream>
 
@@ -9,18 +10,7 @@ namespace {
 bool increased = false;
 BOOL contrast(id, SEL) { return increased; }
 bool contains(NSView* view, xn::ui::Color rgb) {
-    auto* rep = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
-    [view cacheDisplayInRect:view.bounds toBitmapImageRep:rep];
-    for (NSInteger y=0; y<rep.pixelsHigh; ++y) {
-        auto* c = [[rep colorAtX:rep.pixelsWide/3 y:y] colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
-        if (std::abs(c.redComponent*255-(rgb>>16&255)) < 2 && std::abs(c.greenComponent*255-(rgb>>8&255)) < 2 &&
-            std::abs(c.blueComponent*255-(rgb&255)) < 2) return true;
-    }
-    if (!increased) {
-        [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:@"skin-button.png" atomically:YES];
-        NSLog(@"Missing %06x in %@, cache %ld x %ld", rgb, view, (long)rep.pixelsWide,(long)rep.pixelsHigh);
-    }
-    return false;
+    return appKitInk(view,view.bounds,rgb,!increased,@"skin-button.png");
 }
 }
 int main(int argc, char** argv) {

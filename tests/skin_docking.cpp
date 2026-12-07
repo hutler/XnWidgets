@@ -4,6 +4,7 @@
 #include <stdexcept>
 #ifdef __APPLE__
 #import <AppKit/AppKit.h>
+#include "skin_pixels_macos.hpp"
 #else
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
@@ -18,22 +19,10 @@ void check(bool value, const char* message) {
 
 #ifdef __APPLE__
 NSView* child(dock::NativeHandle h) { return (__bridge NSView*)h.view; }
-bool hasInk(dock::NativeHandle h, ui::Color rgb) {
+bool hasInk(dock::NativeHandle h, ui::Color rgb, bool expected = true) {
     auto* view = child(h).window.contentView;
     NSRect rect = NSMakeRect(0,0,NSWidth(view.bounds),28);
-    auto* rep = [view bitmapImageRepForCachingDisplayInRect:rect];
-    [view cacheDisplayInRect:rect toBitmapImageRep:rep];
-    for (NSInteger y=0; y<rep.pixelsHigh; ++y) {
-        for (NSInteger x=4; x<rep.pixelsWide; x+=8) {
-            auto* c = [[rep colorAtX:x y:y] colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
-            if (std::abs(c.redComponent*255-(rgb>>16&255)) < 2 &&
-                std::abs(c.greenComponent*255-(rgb>>8&255)) < 2 &&
-                std::abs(c.blueComponent*255-(rgb&255)) < 2) return true;
-        }
-    }
-    [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:@"skin-dock.png" atomically:YES];
-    NSLog(@"Missing %06x in %@, cache %ld x %ld",rgb, view,(long)rep.pixelsWide,(long)rep.pixelsHigh);
-    return false;
+    return appKitInk(view,rect,rgb,expected,@"skin-dock.png");
 }
 struct NativeInput {
     NSTextField* field = nil;
@@ -52,7 +41,7 @@ struct NativeInput {
     }
 };
 #else
-bool hasInk(dock::NativeHandle h, ui::Color rgb) {
+bool hasInk(dock::NativeHandle h, ui::Color rgb, bool = true) {
     auto* d = static_cast<Display*>(h.display);
     Window root, parent, *children=nullptr;
     unsigned n;
@@ -126,7 +115,7 @@ int run(const char* directory) {
                 theme.artwork.reset(); workspace.repaint();
                 break;
             case 6:
-                check(!hasInk(handle,0x87ebe7) && !hasInk(handle,0x2a4554),"remove skin");
+                check(!hasInk(handle,0x87ebe7,false) && !hasInk(handle,0x2a4554,false),"remove skin");
                 theme.artwork=pack.artwork;
                 check(workspace.dockPanel(1,2,dock::Placement::tabs),"redock");
                 break;
