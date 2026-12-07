@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(XnWidgets VERSION 0.20.0 LANGUAGES CXX)
+project(XnWidgets VERSION 0.21.0 LANGUAGES CXX)
 
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR AND NOT DEFINED CMAKE_MSVC_RUNTIME_LIBRARY)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -191,6 +191,9 @@ if(WIN32)
 endif()
 
 if(BUILD_TESTING AND WIN32)
+    add_executable(xn_skin_packs_test tests/skin_packs.cpp)
+    target_link_libraries(xn_skin_packs_test PRIVATE xn_skins)
+    add_test(NAME skin_packs_windows COMMAND xn_skin_packs_test "${CMAKE_CURRENT_SOURCE_DIR}/extensions/skins/packs/cobalt")
     add_executable(xn_skin_workspace_test tests/skin_workspace.cpp)
     target_link_libraries(xn_skin_workspace_test PRIVATE xn_workspace xn_skins)
     target_compile_definitions(xn_skin_workspace_test PRIVATE NOMINMAX UNICODE _UNICODE)

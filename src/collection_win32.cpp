@@ -1,4 +1,5 @@
 #include "collection_win32.hpp"
+#include "icon_win32.hpp"
 #include <algorithm>
 #include <cmath>
 #include <climits>
@@ -31,27 +32,10 @@ int survivingRow(const std::vector<Id>& old, int row, const std::unordered_map<I
 
 // A 32-bit image list uses premultiplied BGRA. Preserve aspect ratio and leave padding transparent.
 HBITMAP treeBitmap(const IconRaster& image, int side) {
-    BITMAPINFO info{};
-    info.bmiHeader = {sizeof(BITMAPINFOHEADER), side, -side, 1, 32, BI_RGB};
-    void* bits = nullptr;
-    HBITMAP bitmap = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
-    if (!bitmap) return nullptr;
-    auto* out = static_cast<Color*>(bits);
-    std::fill_n(out, size_t(side) * side, 0u);
     const int longest = std::max(image.width, image.height);
     const int width = std::max(1, MulDiv(side, image.width, longest));
     const int height = std::max(1, MulDiv(side, image.height, longest));
-    for (int y = 0; y < height; ++y) {
-        for (int x = 0; x < width; ++x) {
-            const auto sx = size_t(x) * image.width / width, sy = size_t(y) * image.height / height;
-            const Color p = image.pixels[sy * image.width + sx];
-            const auto alpha = p >> 24;
-            auto channel = [&](unsigned shift) { return (((p >> shift & 255) * alpha + 127) / 255) << shift; };
-            out[size_t(y + (side - height) / 2) * side + x + (side - width) / 2] =
-                (alpha << 24) | channel(16) | channel(8) | channel(0);
-        }
-    }
-    return bitmap;
+    return iconBitmap(image, side, width, height);
 }
 }
 

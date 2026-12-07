@@ -1,4 +1,5 @@
 #include "control_win32.hpp"
+#include "icon_win32.hpp"
 #include "skin_win32.hpp"
 #include "actions_win32.hpp"
 #include "number_step.hpp"
@@ -41,23 +42,18 @@ void drawCheck(HDC dc, const RECT& icon, int stroke, Color color) {
     DeleteObject(pen);
 }
 
-void drawIcon(HDC dc, const Icon& resource, RECT bounds, Color background) {
-    const auto* raster = resource.rasterFor(bounds.right - bounds.left);
-    if (!raster) return;
-    const auto& icon = *raster;
-    std::vector<Color> pixels;
-    pixels.reserve(icon.pixels.size());
-    for (Color pixel : icon.pixels) {
-        const unsigned alpha = pixel >> 24;
-        auto channel = [&](unsigned shift) {
-            return ((((pixel >> shift) & 255) * alpha + ((background >> shift) & 255) * (255 - alpha)) / 255) << shift;
-        };
-        pixels.push_back(channel(16) | channel(8) | channel(0));
+void drawIcon(HDC dc, const Icon& resource, int left, int top, int side) {
+    const auto* raster = resource.rasterFor(side);
+    if (!raster || side < 1) return;
+    HBITMAP bitmap = iconBitmap(*raster, side, side, side);
+    if (!bitmap) return;
+    if (HDC source = CreateCompatibleDC(dc)) {
+        auto previous = SelectObject(source, bitmap);
+        GdiAlphaBlend(dc, left, top, side, side, source, 0, 0, side, side, {AC_SRC_OVER, 0, 255, AC_SRC_ALPHA});
+        SelectObject(source, previous);
+        DeleteDC(source);
     }
-    BITMAPINFO info{};
-    info.bmiHeader = {sizeof(BITMAPINFOHEADER), icon.width, -icon.height, 1, 32, BI_RGB};
-    StretchDIBits(dc, bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top,
-        0, 0, icon.width, icon.height, pixels.data(), &info, DIB_RGB_COLORS, SRCCOPY);
+    DeleteObject(bitmap);
 }
 }
 
@@ -197,6 +193,8 @@ void Control::paintCombo(HDC dc) const {
         const int y = (r.bottom + r.top) / 2;
         const int half = std::max(2L, std::lround(4 * GetDpiForWindow(window) * *scale / 9600.0));
         POINT arrow[] = {{x - half, y - half / 2}, {x + half, y - half / 2}, {x, y + half / 2}};
+        SelectObject(dc, GetStockObject(DC_BRUSH));
+        SelectObject(dc, GetStockObject(DC_PEN));
         SetDCBrushColor(dc, native(c.text));
         SetDCPenColor(dc, native(c.text));
         Polygon(dc, arrow, 3);
@@ -394,7 +392,7 @@ void Control::paintButton(HDC dc) const {
     if (hasIcon) {
         const int size = std::min<int>({r.right, r.bottom, px(18)}), top = (r.bottom - size) / 2;
         const int left = iconOnly ? (r.right - size) / 2 : px(8);
-        drawIcon(dc, *widget->icon, {left, top, left + size, top + size}, c.background);
+        drawIcon(dc, *widget->icon, left, top, size);
     }
     if (toggle || picker || section || hasIcon) {
         textBounds.left += px(picker || hasIcon ? 32 : 24);

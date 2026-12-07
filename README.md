@@ -16,7 +16,7 @@ XnWidgets is an AI-first C++17 library for building native desktop tools. A codi
 
 ## What runs where
 
-| Platform | Native UI in 0.20.0 |
+| Platform | Native UI in 0.21.0 |
 | --- | --- |
 | Windows 10/11 | Forms, themes, menus, property grids, trees and virtual tables. Dock panels between top-level windows and monitors, then save and restore the layout. |
 | Linux (X11 or XWayland) | Native windows, a basic form with labels, buttons and icon toolbars, and a dockable workspace for native X11 render targets, painted surfaces and multi-select trees. Dock layouts survive restarts. |
@@ -31,6 +31,7 @@ The [platform readiness assessment](docs/platform-readiness.md) describes the te
 | For your application | Link | Example |
 | --- | --- | --- |
 | Forms and controls | `xn_ui` | [Settings](examples/settings.cpp) and [collection widgets](docs/collections.md) |
+| Graphical skins for Windows forms and dock tabs | `xn_skins` | [Author and validate a pack](extensions/skins/README.md) using the bundled Cobalt artwork |
 | Dockable panels, floating windows and saved layouts | `xn_workspace` | [Standalone Notes application](examples/notes/CMakeLists.txt) and [docking guide](docs/docking.md) |
 | Typed, validated inspector fields | `xn_properties` | [Dockable inspector](examples/object-inspector/main.cpp) |
 | Native render targets and a UI-thread frame pump | `xn_workspace` | [Windows, X11 and AppKit viewport guide](docs/native-viewport.md) |
@@ -75,5 +76,3 @@ With Visual Studio, launch `build/Release/XnGallery.exe`. With a single-config g
 ## License
 
 [MIT](LICENSE)
-
-Windows tools can load graphical skin packs with the optional [xn_skins extension](extensions/skins/README.md).

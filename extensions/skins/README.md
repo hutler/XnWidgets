@@ -72,6 +72,8 @@ Use a stable ID of 1–64 lowercase ASCII letters, digits, hyphens or underscore
 
 ## Validate a pack on Windows
 
+From the extracted Windows release, run `.\xn_skin_check.exe .\extensions\skins\packs\cobalt`. A successful check prints `cobalt (Cobalt) OK`.
+
 Run the following from the XnWidgets checkout using CMake, Visual Studio C++ and the Windows SDK.
 
 ```powershell
