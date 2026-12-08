@@ -222,7 +222,7 @@ struct NotesProfile {
     ~NotesProfile() {
         std::error_code ec;
         // Only remove the file and directories owned by this test process.
-        for (auto path : {file, file.parent_path(), root / L"XnWidgets", root}) std::filesystem::remove(path, ec);
+        for (auto path : {file, file.parent_path()/L"language.txt", file.parent_path(), root / L"XnWidgets", root}) std::filesystem::remove(path, ec);
     }
 };
 
@@ -541,8 +541,19 @@ void checkNotesView(const wchar_t* exe, std::wstring& desktop, const NotesProfil
         require(IsWindowVisible(edit) && GetParent(info)==tool && std::wstring(value)==L"План-Zd" &&
                 SendMessageW(edit,EM_GETSEL,0,0)==MAKELONG(6,6),"View Details restores live field and caret");
         viewMenu(tool,true,true);
+        closeNotes(demo, main);
+    }
+    {
+        DemoProcess demo;
+        demo.start(exe, desktop);
+        auto main=demo.window(hostClass,L"Draft — Notes");
+        auto tool=demo.window(hostClass,L"Details — Notes");
+        viewMenu(tool,true,true);
+        auto draft=FindWindowExW(main,nullptr,L"#32770",L"Draft");
+        auto language=FindWindowExW(draft,nullptr,L"Button",nullptr);
+        require(language,"language button available after restart");
         SendMessageW(language,BM_CLICK,0,0);
-        viewMenu(main, true);
+        viewMenu(main,true);
         closeNotes(demo, main);
     }
 }

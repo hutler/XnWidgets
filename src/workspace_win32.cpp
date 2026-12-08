@@ -1353,7 +1353,8 @@ bool Workspace::setCaptions(const WorkspaceCaptions& captions) {
     for (const auto& [id,title] : captions.panels) {
         auto& panel=s.panels.at(id);
         panel.definition.title=title;
-        if (panel.view) SetWindowTextW(panel.child(),title.c_str());
+        if (panel.view && std::get<ui::Form>(panel.definition.content).title.empty())
+            SetWindowTextW(panel.child(),title.c_str());
     }
     for (auto& host : s.hosts) if (host.hwnd) {
         s.updateCaption(host);
