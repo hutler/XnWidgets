@@ -131,6 +131,10 @@ public:
         if (text_) text_->focus(content_.items[i].editable);
         paint();
     }
+    void focusTextEnd(int index) override {
+        cursors_.at(index).move(content_.items.at(index).text.size(),false);
+        focus(index);
+    }
     void rememberFocus() override {
         // The workspace verified that the child or its host chrome had focus.
         pendingFocus_ = canFocus(focus_);

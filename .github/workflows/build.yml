@@ -8,7 +8,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: e9168630082ae7cb35d81562d1432d75eff52f59
+          ref: 86fb84e562b06559cf92be3d16629fd025a639bf
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DXN_BUILD_SKINS=OFF
       - run: cmake --build build --parallel 4 --target xn_settings_pages_test xn_nested_form_test xn_form_pages_test
       - run: ctest --test-dir build -R '^(nested_form|form_pages|settings_pages)$' --repeat until-fail:3 --no-tests=error --output-on-failure

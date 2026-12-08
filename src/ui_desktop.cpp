@@ -48,7 +48,7 @@ public:
             auto& w = *controls[i];
             if (w.type==Type::numberField && w.numberRange) {
                 int part=partIndex(i);
-                if (part) stepNumber(w,part==2);
+                if (part) stepNumber(i-part,part==2);
             }
             else if (w.type==Type::tabs) selectPage(w,partIndex(i),true);
             else if (w.enabled && w.type==Type::toggleButton) {
@@ -71,7 +71,7 @@ public:
             refresh();
             if (form.onChange) form.onChange(*this,w.id);
         };
-        host.stepNumber=[this](int i,int direction) {stepNumber(*controls.at(i),direction>0);};
+        host.stepNumber=[this](int i,int direction) {stepNumber(i,direction>0);};
         host.edited = [this](int i, const std::string& value) {
             auto& w = *controls.at(i);
             auto text = std::wstring_convert<std::codecvt_utf8<wchar_t>>{}.from_bytes(value);
@@ -165,12 +165,13 @@ private:
     desktop::Window& host;
     std::vector<Widget*> controls;
     std::map<Id,std::shared_ptr<detail::TileGrid>> grids;
-    void stepNumber(Widget& w,bool increase) {
+    void stepNumber(int editor,bool increase) {
+        auto& w=*controls.at(editor);
         if (!w.enabled || !w.numberRange) return;
         if (auto text=steppedNumberText(w.text,*w.numberRange,increase)) {
             w.text=std::move(*text);
             refresh();
-            focusWidget(&w);
+            host.focusTextEnd(editor);
             if (form.onChange) form.onChange(*this,w.id);
         }
     }

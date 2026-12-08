@@ -549,6 +549,11 @@ public:
             ([v isKindOfClass:NSControl.class] && ((NSControl*)v).enabled) ||
             ([v isKindOfClass:NSTextView.class] && ((NSTextView*)v).editable)) [content.window makeFirstResponder:v];
     }
+    void focusTextEnd(int index) override {
+        focus(index);
+        auto* editor=((XNEditorBox*)controls[index]).editor;
+        editor.selectedRange=NSMakeRange(editor.string.length,0);
+    }
     void resized() override {
         model.arrange(int(NSWidth(content.bounds)),int(NSHeight(content.bounds)));
         layoutViews();
