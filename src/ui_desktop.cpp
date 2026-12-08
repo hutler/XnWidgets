@@ -290,7 +290,8 @@ bool supported(const Widget& w) {
 }
 
 bool supportsDesktopForm(const Form& form) {
-    return (form.content.type==Type::column || form.content.type==Type::row) && form.menus.empty() &&
+    const auto root=form.content.type;
+    return (root==Type::column || root==Type::row || root==Type::tabs || root==Type::groupBox || root==Type::scrollArea) && form.menus.empty() &&
            std::isfinite(form.scale) && form.scale>0 && supported(form.content);
 }
 

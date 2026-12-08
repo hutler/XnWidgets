@@ -8,10 +8,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 241c5c67f27ef53ebbe9a02febda0f31e103e031
+          ref: 0c4645088a9dd41a7de17f3c88460eb17e1444bf
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DXN_BUILD_SKINS=OFF
-      - run: cmake --build build --parallel 4 --target xn_settings_pages_test xn_nested_form_test
-      - run: ctest --test-dir build -R '^(nested_form|settings_pages)$' --repeat until-fail:3 --no-tests=error --output-on-failure
+      - run: cmake --build build --parallel 4 --target xn_settings_pages_test xn_nested_form_test xn_form_pages_test
+      - run: ctest --test-dir build -R '^(nested_form|settings_pages|form_pages)$' --repeat until-fail:3 --no-tests=error --output-on-failure
 
       - name: Configure Apple Silicon libraries with the macOS 15 SDK target
         env:

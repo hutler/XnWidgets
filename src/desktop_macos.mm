@@ -515,6 +515,9 @@ public:
             NSString* caption = [NSString stringWithUTF8String:text.c_str()];
             return int(std::ceil([caption sizeWithAttributes:@{NSFontAttributeName:font}].width));
         });
+        if (content==content.window.contentView && !model.ports.empty())
+            content.window.contentMinSize=NSMakeSize(model.root.naturalWidth+2*model.padding,
+                model.root.naturalHeight-model.root.compressHeight+2*model.padding);
         content.fill = color(model.background);
         model.arrange(int(NSWidth(content.bounds)),int(NSHeight(content.bounds)));
         content.needsDisplay = YES;
