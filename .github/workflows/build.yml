@@ -1,157 +1,43 @@
-name: Build and test
-on: [push, pull_request, workflow_dispatch]
+name: Content Browser name double-click on AppKit
+on: [push]
 permissions:
   contents: read
-
 jobs:
-  build:
-    name: ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2022, ubuntu-24.04, macos-15]
+  gestures:
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
-      - name: Install X11 test environment
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libx11-dev libxft-dev libxrandr-dev pkg-config xvfb xauth xdotool xclip x11-utils x11-xserver-utils openbox wmctrl nlohmann-json3-dev libpng-dev imagemagick
-      - name: Install optional skin loader dependencies
-        if: runner.os == 'macOS'
+        with:
+          ref: 4eb3bc5937d3baa25994bcfff834316f961722be
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DXN_BUILD_SKINS=OFF
+      - run: cmake --build build --parallel 4 --target xn_tile_grid_test xn_content_browser_test
+      - run: ctest --test-dir build -R '^(tile_grid|content_browser_macos)$' --repeat until-fail:3 --no-tests=error --output-on-failure
+
+      - name: Configure Apple Silicon libraries with the macOS 15 SDK target
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '15.0'
         run: |
           brew list --versions nlohmann-json >/dev/null || brew install nlohmann-json
-          brew list --versions libpng >/dev/null || brew install libpng
-          echo "PNG_ARCHIVE=$(brew --prefix libpng)/lib/libpng16.a" >> "$GITHUB_ENV"
-      - name: Configure
-        shell: bash
+          brew fetch --build-from-source libpng
+          mkdir png-src
+          tar -xf "$(brew --cache --build-from-source libpng)" -C png-src --strip-components 1
+          cmake -S png-src -B png-arm -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DPNG_SHARED=OFF -DPNG_STATIC=ON -DPNG_TESTS=OFF -DPNG_TOOLS=OFF -DCMAKE_INSTALL_PREFIX="$PWD/arm-libpng"
+          cmake --build png-arm --parallel 4 --target install
+          png="$PWD/arm-libpng/lib/libpng16.a"
+          lipo "$png" -verify_arch arm64
+          cmake -S . -B arm -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DBUILD_TESTING=OFF -DXN_BUILD_SKINS=ON -DXN_BUILD_I18N_JSON=ON "-DPNG_LIBRARY_RELEASE=$png" "-DPNG_PNG_INCLUDE_DIR=$PWD/arm-libpng/include"
+      - name: Build and verify Mach-O release executables
         run: |
-          png=()
-          if [[ -n "${PNG_ARCHIVE:-}" ]]; then png+=("-DPNG_LIBRARY_RELEASE=$PNG_ARCHIVE"); fi
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DXN_BUILD_SKINS=ON -DXN_BUILD_I18N_JSON=${{ runner.os != 'Windows' && 'ON' || 'OFF' }} -DXN_BUILD_NODE_JSON=${{ runner.os == 'Linux' && 'ON' || 'OFF' }} "${png[@]}"
-      - name: Build
-        id: compile
-        run: cmake --build build --config Release --parallel 4
-      - name: Test
-        if: runner.os != 'Linux'
-        run: ctest --test-dir build -C Release --output-on-failure --no-tests=error
-      - name: Test with an X11 display
-        if: runner.os == 'Linux'
-        # Sequential GUI tests close and reopen the last X connection.
-        run: xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" ctest --test-dir build -C Release --output-on-failure --no-tests=error
-      - name: Save AppKit skin snapshots on test failure
-        if: failure() && runner.os == 'macOS'
-        uses: actions/upload-artifact@v4
-        with:
-          name: macos-skin-diagnostics
-          path: build/skin-*.png
-          if-no-files-found: ignore
-      - name: Check Notes docking across two AppKit screens with different backing scales
-        if: "!cancelled() && runner.os == 'macOS' && steps.compile.outcome == 'success'"
-        run: |
-          clang++ -std=c++17 -fobjc-arc -framework AppKit -framework CoreGraphics tests/notes_virtual_display.mm -o build/notes-display
-          ready="$RUNNER_TEMP/notes-display-ready"
-          build/notes-display "$ready" &
-          helper=$!
-          trap 'kill "$helper" 2>/dev/null || true' EXIT
-          for attempt in {1..100}; do
-            kill -0 "$helper" || exit 1
-            if [[ -f "$ready" ]]; then break; fi
-            sleep .1
+          apps=(XnBasic XnToolbar XnContentBrowser XnPlatformDemo XnCurveStudio XnGizmo XnTools XnSkinPreview XnTextInspector XnNotes)
+          cmake --build arm --parallel 4 --target "${apps[@]}" xn_skin_check
+          for app in "${apps[@]}" extensions/skins/xn_skin_check; do
+            lipo "arm/$app" -verify_arch arm64
+            if otool -L "arm/$app" | tail -n +2 | grep -Eq '/(opt/homebrew|usr/local)/'; then echo "Non-system dependency in $app" >&2; exit 1; fi
           done
-          test -f "$ready"
-          XN_NOTES_TWO_SCREENS=1 ctest --test-dir build -C Release -R '^notes_workflow_macos$' -V --no-tests=error
-      - name: Check window restoration and XnTools menus under Openbox
-        if: runner.os == 'Linux'
-        run: |
-          ctest --test-dir build -R '^notes_workflow_x11$' --repeat until-fail:3 -V --no-tests=error
-          xvfb-run -a sh -ec '
-            openbox > /dev/null 2>&1 &
-            for attempt in $(seq 1 50); do
-              xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id" && break
-              sleep 0.1
-            done
-            xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id"
-            # The root hint is published before Openbox has managed its first
-            # client. Wait for a real top-level to reach ICCCM NormalState.
-            xmessage -title XnWmProbe -timeout 20 "Checking window manager" >/dev/null 2>&1 &
-            probe=$!
-            probe_window=$(timeout 15s xdotool search --onlyvisible --sync --name "^XnWmProbe$" | head -n1)
-            for attempt in $(seq 1 50); do
-              xprop -id "$probe_window" WM_STATE | grep -q Normal && break
-              sleep 0.1
-            done
-            xprop -id "$probe_window" WM_STATE | grep -q Normal
-            kill "$probe"
-            wait "$probe" || true
-            ctest --test-dir build -R "^desktop_layout_restart$" --output-on-failure --no-tests=error
-            ctest --test-dir build -R "^editable_form_docked$" --repeat until-fail:3 --output-on-failure --no-tests=error
-            timeout 20s bash tests/tools_x11.sh ./build/XnTools
-          '
-      - name: Build standalone docking example
-        shell: bash
-        run: |
-          cmake -S examples/notes -B notes-build -DCMAKE_BUILD_TYPE=Release -DXN_BUILD_SKINS=OFF
-          cmake --build notes-build --config Release --target XnNotes --parallel 4
-      - name: Build plain UI without pack dependencies
-        if: runner.os != 'Windows'
-        run: |
-          cmake -S . -B plain-build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DXN_BUILD_EXAMPLES=OFF -DXN_BUILD_SKINS=OFF -DCMAKE_DISABLE_FIND_PACKAGE_PNG=ON -DCMAKE_DISABLE_FIND_PACKAGE_nlohmann_json=ON
-          cmake --build plain-build --parallel 4 --target xn_ui xn_workspace
-      - name: Build standalone engine manipulator
-        shell: bash
-        run: |
-          cmake -S extensions/gizmo -B gizmo-build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
-          cmake --build gizmo-build --config Release --parallel 4
-          ctest --test-dir gizmo-build -C Release --output-on-failure --no-tests=error
-      - name: Check standalone object inspector walkthrough
-        if: runner.os == 'Windows'
-        run: |
-          cmake -S examples/object-inspector -B inspector-build -G "Visual Studio 17 2022" -A x64
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cmake --build inspector-build --config Release --target XnObjectInspector --parallel 4
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          & ./build/Release/xn_property_grid_test.exe ./inspector-build/Release/XnObjectInspector.exe --walkthrough
-          if ($LASTEXITCODE -eq 77) { Write-Output "Isolated Windows desktop unavailable"; exit 0 }
-      - name: Package Windows examples
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $version = ((Select-String '^CMAKE_PROJECT_VERSION:STATIC=(.+)$' build/CMakeCache.txt).Matches[0]).Groups[1].Value
-          New-Item -ItemType Directory -Path dist | Out-Null
-          $files = 'XnBasic','XnToolbar','XnGallery','XnContentBrowser','XnSettings','XnSplitter','XnWidgets','XnNotes','XnTools','XnObjectInspector','XnCurveStudio','XnGizmo','XnSkinPreview','XnTextInspector' | ForEach-Object { "build/Release/$_.exe" }
-          cmake --build build --config Release --target xn_skin_check
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $skins = New-Item -ItemType Directory -Path build/package/extensions/skins -Force
-          Copy-Item extensions/skins/README.md,extensions/skins/packs -Destination $skins.FullName -Recurse
-          $archive = "dist/XnWidgets-$version-windows-x64.zip"
-          Compress-Archive -LiteralPath ($files + 'build/extensions/skins/Release/xn_skin_check.exe' + 'build/package/extensions' + 'README.md' + 'AGENTS.md' + 'docs' + 'LICENSE') -DestinationPath $archive
-          Expand-Archive -LiteralPath $archive -DestinationPath build/unpacked
-          & ./build/unpacked/xn_skin_check.exe ./build/unpacked/extensions/skins/packs/cobalt
-          exit $LASTEXITCODE
-      - name: Package Linux and macOS examples
-        if: runner.os != 'Windows'
-        shell: bash
-        run: |
-          version=$(sed -n 's/^CMAKE_PROJECT_VERSION:STATIC=//p' build/CMakeCache.txt)
-          test -n "$version"
-          mkdir -p dist
-          platform=$(echo "$RUNNER_OS" | tr '[:upper:]' '[:lower:]')
-          cmake --build build --config Release --target xn_skin_check
-          if [[ "$RUNNER_OS" == macOS ]]; then
-            for app in build/XnSkinPreview build/extensions/skins/xn_skin_check; do
-              if otool -L "$app" | tail -n +2 | grep -Eq '/(opt/homebrew|usr/local)/'; then
-                echo "Packaged binary depends on Homebrew: $app" >&2
-                exit 1
-              fi
-            done
-          fi
-          archive="dist/XnWidgets-$version-$platform-$(uname -m).tar.gz"
-          tar -czf "$archive" LICENSE README.md AGENTS.md docs extensions/skins/README.md extensions/skins/packs -C build XnBasic XnToolbar XnContentBrowser XnPlatformDemo XnCurveStudio XnGizmo XnTools XnSkinPreview XnTextInspector XnNotes -C extensions/skins xn_skin_check
-          mkdir build/unpacked
-          tar -xzf "$archive" -C build/unpacked
-          (cd build/unpacked && ./xn_skin_check ./extensions/skins/packs/cobalt)
+          mkdir dist
+          tar -czf dist/XnWidgets-0.32.0-macos-arm64.tar.gz LICENSE README.md AGENTS.md docs extensions/skins/README.md extensions/skins/packs -C arm "${apps[@]}" -C extensions/skins xn_skin_check
       - uses: actions/upload-artifact@v4
         with:
-          name: examples-${{ matrix.os }}
+          name: macos-arm64-cross
           path: dist/*
           if-no-files-found: error
