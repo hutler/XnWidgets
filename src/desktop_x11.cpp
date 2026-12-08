@@ -101,6 +101,7 @@ public:
         auto r=item.rect().inside(clipFor(item));
         if (item.visible && r.w>0 && r.h>0) XClearArea(display,handle,r.x,r.y,r.w,r.h,True);
     }
+    int focusedItem() const override { return hasFocus_ || editingTile_>=0 ? focus_ : -1; }
     void focus(int i) override {
         if (!canFocus(i)) return;
         if (focus_!=i && text_) text_->cancelPaste();
@@ -344,10 +345,13 @@ private:
     std::unique_ptr<X11Window> nameEditor_;
     int editingTile_=-1;
     ui::detail::TileRect editorRect_{};
+    FormRect nameBounds(const Item& item,ui::detail::TileRect r) const {
+        return FormRect{item.left+r.x,item.top+r.y,r.w,r.h}.inside(clipFor(item));
+    }
     void positionNameEditor(ui::detail::TileRect r) {
         editorRect_=r;
         const auto& item=content_.items[editingTile_];
-        auto box=FormRect{item.left+r.x,item.top+r.y,r.w,r.h}.inside(clipFor(item));
+        auto box=nameBounds(item,r);
         if (!item.visible || !box.w || !box.h) {item.tiles->cancelRename(); return;}
         XMoveResizeWindow(display,nameEditor_->handle,box.x,box.y,box.w,box.h);
         if (!nameEditor_->content_.items.empty()) nameEditor_->content_.items.front().height=r.h;
@@ -368,6 +372,8 @@ private:
         if (!canFocus(static_cast<int>(i)) || !XGetWindowAttributes(display,handle,&attr) || attr.map_state!=IsViewable) return false;
         if (editingTile_>=0) content_.items[editingTile_].tiles->cancelRename();
         if (editingTile_>=0) return false;
+        auto box=nameBounds(content_.items[i],r);
+        if (!box.w || !box.h) return false;
         if (!nameEditor_) {
             auto child=XCreateSimpleWindow(display,handle,0,0,r.w,r.h,0,0,0);
             nameEditor_=std::make_unique<X11Window>(display,child,r.w,r.h);
@@ -690,7 +696,7 @@ private:
             if (item.tiles) { paintTiles(item,w,hasFocus_ && int(i)==focus_); continue; }
             const bool focused = static_cast<int>(i) == focus_, pressed = static_cast<int>(i) == pressed_;
             const auto background = pressed && item.button ? content_.accent : item.background;
-            const int row = !item.enabled ? 3 : (item.editable ? focused && hasFocus_ : pressed) ? 2 : static_cast<int>(i) == hover_ ? 1 : 0;
+            const int row = !item.enabled ? 3 : (item.selected || (item.editable ? focused && hasFocus_ : pressed)) ? 2 : static_cast<int>(i) == hover_ ? 1 : 0;
             if (item.group) {
                 XSetForeground(display,gc_,color(item.border).pixel);
                 XDrawRectangle(display,handle,gc_,x,item.top,w-1,item.height-1);
@@ -698,7 +704,7 @@ private:
                     reinterpret_cast<const FcChar8*>(item.text.data()),int(item.text.size()));
                 continue;
             }
-            const auto* atlas = art && (item.button || item.editable) ? (item.editable ? &art->fields : &art->buttons) : nullptr;
+            const auto* atlas = art && (item.button || item.editable) ? (item.editable ? &art->fields : item.tab ? &art->tabs : &art->buttons) : nullptr;
             const bool skinned = atlas && drawAtlas(display, handle, gc_, x, item.top, w, item.height,*atlas,row,content_.scale);
             if (!skinned) {
                 XSetForeground(display, gc_, color(background).pixel);
@@ -723,7 +729,7 @@ private:
             XftTextExtentsUtf8(display, font_, str, len, &ext);
             setClip(visible);
             int left = item.button ? textInset + std::max(2, (w - textInset - ext.xOff) / 2) : 0;
-            XftDrawStringUtf8(draw_, &color(skinned ? art->buttons.text[row] : item.foreground), font_, x + left,
+            XftDrawStringUtf8(draw_, &color(skinned ? atlas->text[row] : item.foreground), font_, x + left,
                 item.top + (item.height + font_->ascent - font_->descent) / 2, str, len);
         }
         for (const auto& p:content_.ports) if (p.visible && p.limit() && p.clip.w && p.clip.h) {

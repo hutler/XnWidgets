@@ -173,13 +173,18 @@ private:
             (target->type!=Type::tabs || tabPage(i)==target->selectedIndex)) {host.focus(int(i)); return;}
     }
     void selectPage(Widget& w,int index,bool user) {
-        if (index<0 || size_t(index)>=w.children.size() || index==w.selectedIndex) return;
+        if (index<0 || size_t(index)>=w.children.size()) return;
+        if (index==w.selectedIndex) {if (user) refresh(); return;}
+        const int focus=host.focusedItem();
+        bool restore=false;
+        if (focus>=0 && w.selectedIndex>=0) {
+            auto* old=controls.at(focus);
+            restore=old==&w || (old->id && locate(w.children[w.selectedIndex],old->id)==old);
+        }
         w.selectedIndex=index;
         refresh();
-        if (user) {
-            focusWidget(&w);
-            if (w.id && form.onChange) form.onChange(*this,w.id);
-        }
+        if (user || restore) focusWidget(&w);
+        if (user && w.id && form.onChange) form.onChange(*this,w.id);
     }
     void refresh() {
         const auto& theme = form.theme;
