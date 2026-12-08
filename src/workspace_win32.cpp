@@ -1357,7 +1357,7 @@ bool Workspace::setCaptions(const WorkspaceCaptions& captions) {
     }
     for (auto& host : s.hosts) if (host.hwnd) {
         s.updateCaption(host);
-        if (HMENU bar=GetMenu(host.hwnd)) {
+        if (HMENU bar=GetMenu(host.hwnd); bar && !s.menuTitle.empty()) {
             auto rename=[](HMENU menu, UINT position, const std::wstring& text) {
                 MENUITEMINFOW info{sizeof(info)};
                 info.fMask=MIIM_STRING;

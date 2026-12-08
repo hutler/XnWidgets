@@ -96,11 +96,12 @@ void appendMenuItem(NSMenu* menu, SurfaceAction action, bool checked = false) {
     if (!host) return;
     auto items = host->viewMenu();
     if (menu.numberOfItems == NSInteger(items.size())) {
-        entry.title=nsText(host->menuTitle);
-        menu.title=entry.title;
         for (size_t i=0; i<items.size(); ++i) {
             NSMenuItem* item=[menu itemAtIndex:NSInteger(i)];
-            if (!items[i].separator) item.title=nsText(items[i].action.title);
+            if (!items[i].separator) {
+                NSString* title=nsText(items[i].action.title);
+                if (![item.title isEqual:title]) item.title=title;
+            }
             item.state=items[i].checked ? NSControlStateValueOn : NSControlStateValueOff;
         }
         return;
@@ -111,7 +112,15 @@ void appendMenuItem(NSMenu* menu, SurfaceAction action, bool checked = false) {
         else appendMenuItem(menu, std::move(item.action), item.checked);
     }
 }
-- (void)syncChecks { if (entry.submenu) [self menuNeedsUpdate:entry.submenu]; }
+- (void)syncChecks {
+    if (!entry.submenu) return;
+    NSString* title=nsText(host->menuTitle);
+    if (![entry.title isEqual:title]) {
+        entry.title=title;
+        entry.submenu.title=title;
+    }
+    [self menuNeedsUpdate:entry.submenu];
+}
 - (void)remove {
     entry.submenu.delegate = nil;
     if (entry.menu) [entry.menu removeItem:entry];

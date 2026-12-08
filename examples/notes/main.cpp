@@ -1,7 +1,7 @@
 #include "xn/dock.hpp"
 #include "notes_catalogs.hpp"
-#include <fstream>
 #include "../example_layout.hpp"
+#include <fstream>
 
 namespace {
 int wordCount(const std::wstring& text) {
@@ -54,7 +54,8 @@ int runExample() {
                                ui::button(language,tr.text("notes.language"))});
     editor.onAction=[&](ui::FormView&,ui::Id id) { if (id==language) switchLanguage(); };
     editor.onChange=[&](ui::FormView& view,ui::Id id) {
-        if (id==text) if (auto* info=notes.form(details)) info->setText(count,countLabel(view.text(text)));
+        if (id!=text) return;
+        if (auto* info=notes.form(details)) info->setText(count,countLabel(view.text(text)));
     };
     ui::Form info;
     info.content=ui::column({ui::label(tr.text("notes.title"),caption),ui::textField(title,tr.text("notes.initialTitle")),

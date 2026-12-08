@@ -123,7 +123,20 @@ read -r ix iy iw ih < <(geometry "$info")
 guide_region() { import -window "$main" -crop 36x36+312+218 +repage -depth 8 rgb:- | sha256sum; }
 clean=$(guide_region)
 old_edge() { import -window "$main" -crop 2x24+319+224 +repage -depth 8 rgb:- | sha256sum; }
+# The language button centers its caption as the editor resizes. Sample the
+# uncovered pixels at the same width used for the post-resize comparison.
+xdotool windowsize --sync "$main" 600 420
+draft_width() {
+    local w
+    for w in $(xwininfo -id "$main" -children | awk '$1 ~ /^0x/ {print $1}'); do
+        [[ $(geometry "$w" | awk '{print $3}') == "$1" ]] && return 0
+    done
+    return 1
+}
+until_ok draft_width 600
 background=$(old_edge)
+xdotool windowsize --sync "$main" 580 420
+until_ok draft_width 580
 xdotool mousemove --window "$info" 35 37 mousedown 1 mousemove --window "$main" 330 236
 until_ok highlight Right
 xdotool key Escape mouseup 1

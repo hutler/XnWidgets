@@ -66,7 +66,8 @@ bool Catalog::add(std::string language, Messages messages, std::string& error) {
         }
     }
     parameters_.merge(verified);
-    for (auto& [key,value] : messages) packs_[tag][key]=std::move(value);
+    auto& pack=packs_[tag];
+    for (auto& [key,value] : messages) pack[key]=std::move(value);
     return true;
 }
 std::wstring Catalog::text(const std::string& key, const Arguments& args) const {

@@ -522,14 +522,14 @@ void checkNotesView(const wchar_t* exe, std::wstring& desktop, const NotesProfil
         auto edit=FindWindowExW(info,nullptr,L"Edit",nullptr);
         auto language=FindWindowExW(draft,nullptr,L"Button",nullptr);
         require(edit && language,"mounted title field and language button");
-        SendMessageW(edit,WM_SETTEXT,0,reinterpret_cast<LPARAM>(L"План-abc"));
+        SendMessageW(edit,WM_SETTEXT,0,reinterpret_cast<LPARAM>(L"План-abcd"));
         SendMessageW(edit,EM_SETSEL,5,8);
         SendMessageW(language,BM_CLICK,0,0);
         require(demo.window(hostClass,L"Details — Notes")==tool &&
                 demo.window(hostClass,L"Draft — Notes")==main,"same localized hosts");
         wchar_t value[32]{};
         SendMessageW(edit,WM_GETTEXT,32,reinterpret_cast<LPARAM>(value));
-        require(std::wstring(value)==L"План-abc" && SendMessageW(edit,EM_GETSEL,0,0)==MAKELONG(5,8),
+        require(std::wstring(value)==L"План-abcd" && SendMessageW(edit,EM_GETSEL,0,0)==MAKELONG(5,8),
                 "language switch retains text and selection");
         SendMessageW(edit,EM_REPLACESEL,TRUE,reinterpret_cast<LPARAM>(L"Z"));
         auto cross=toScreen(tool,MulDiv(95,GetDpiForWindow(tool),96),MulDiv(17,GetDpiForWindow(tool),96));
@@ -538,7 +538,7 @@ void checkNotesView(const wchar_t* exe, std::wstring& desktop, const NotesProfil
         require(!IsWindowVisible(tool),"localized tab closes");
         SendMessageW(main,WM_COMMAND,GetMenuItemID(viewMenu(main,false,true),0),0);
         SendMessageW(edit,WM_GETTEXT,32,reinterpret_cast<LPARAM>(value));
-        require(IsWindowVisible(edit) && GetParent(info)==tool && std::wstring(value)==L"План-Z" &&
+        require(IsWindowVisible(edit) && GetParent(info)==tool && std::wstring(value)==L"План-Zd" &&
                 SendMessageW(edit,EM_GETSEL,0,0)==MAKELONG(6,6),"View Details restores live field and caret");
         viewMenu(tool,true,true);
         SendMessageW(language,BM_CLICK,0,0);
