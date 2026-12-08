@@ -51,9 +51,24 @@ void appendMenuItem(NSMenu* menu, SurfaceAction action, bool checked = false) {
 }
 }
 
+namespace {
+void populateMenu(NSMenu* menu,DesktopMenu items) {
+    menu.autoenablesItems=NO;
+    [menu removeAllItems];
+    for (auto& row : items) {
+        if (row.separator) [menu addItem:NSMenuItem.separatorItem];
+        else if (!row.children.empty()) {
+            auto* entry=[menu addItemWithTitle:nsText(row.action.title) action:NULL keyEquivalent:@""];
+            entry.submenu=[[NSMenu alloc] initWithTitle:entry.title];
+            populateMenu(entry.submenu,std::move(row.children));
+        } else appendMenuItem(menu,std::move(row.action),row.checked);
+    }
+}
+}
 @interface XNViewMenuController : NSObject <NSMenuDelegate> {
 @public DesktopHost* host;
 @private NSMenuItem* entry;
+    NSMutableArray<NSMenuItem*>* headings;
     NSMenu* ownedBar;
     NSMenu* previousBar;
     NSHashTable<NSWindow*>* windows;
@@ -76,7 +91,7 @@ void appendMenuItem(NSMenu* menu, SurfaceAction action, bool checked = false) {
     if ([windows containsObject:notification.object]) [self install]; else [self remove];
 }
 - (void)install {
-    if (!host || !host->viewMenu || entry.menu) return;
+    if (!host || !host->hasMenus() || headings) return;
     NSMenu* bar = NSApp.mainMenu;
     if (!bar.numberOfItems) {
         previousBar = bar;
@@ -86,6 +101,16 @@ void appendMenuItem(NSMenu* menu, SurfaceAction action, bool checked = false) {
         [app.submenu addItemWithTitle:@"Quit" action:@selector(requestWorkspaceQuit:) keyEquivalent:@"q"];
         NSApp.mainMenu = bar;
     }
+    headings=[NSMutableArray new];
+    for (const auto& model : host->appMenus) {
+        auto* heading=[bar addItemWithTitle:nsText(model.caption) action:NULL keyEquivalent:@""];
+        heading.submenu=[[NSMenu alloc] initWithTitle:heading.title];
+        heading.submenu.autoenablesItems=NO;
+        heading.submenu.delegate=self;
+        [headings addObject:heading];
+        [self menuNeedsUpdate:heading.submenu];
+    }
+    if (!host->viewMenu) return;
     entry = [bar addItemWithTitle:nsText(host->menuTitle) action:NULL keyEquivalent:@""];
     entry.submenu = [[NSMenu alloc] initWithTitle:entry.title];
     entry.submenu.autoenablesItems = NO;
@@ -94,6 +119,10 @@ void appendMenuItem(NSMenu* menu, SurfaceAction action, bool checked = false) {
 }
 - (void)menuNeedsUpdate:(NSMenu*)menu {
     if (!host) return;
+    for (NSUInteger i=0;i<headings.count;++i) if (headings[i].submenu==menu) {
+        populateMenu(menu,resolveMenu(host->appMenus[i].children,host->menuActions)); return;
+    }
+    if (!host->viewMenu || menu!=entry.submenu) return;
     auto items = host->viewMenu();
     if (menu.numberOfItems == NSInteger(items.size())) {
         for (size_t i=0; i<items.size(); ++i) {
@@ -122,6 +151,11 @@ void appendMenuItem(NSMenu* menu, SurfaceAction action, bool checked = false) {
     [self menuNeedsUpdate:entry.submenu];
 }
 - (void)remove {
+    for (NSMenuItem* item in headings) {
+        item.submenu.delegate=nil;
+        if (item.menu) [item.menu removeItem:item];
+    }
+    headings=nil;
     entry.submenu.delegate = nil;
     if (entry.menu) [entry.menu removeItem:entry];
     entry = nil;
@@ -343,10 +377,12 @@ public:
         auto* window=[[XNWorkspaceWindow alloc] initWithContentRect:NSMakeRect(70+(id%6)*35,80+(id%6)*32,760,520)
             styleMask:style backing:NSBackingStoreBuffered defer:NO];
         if (!window) return false;
+        if (menuMode!=ui::ThemeMode::system)
+            window.appearance=[NSAppearance appearanceNamed:menuMode==ui::ThemeMode::dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
         window.releasedWhenClosed=NO; window.title=nsText(title); window->workspaceEvents=&events;
         auto* view=[[XNWorkspaceView alloc] initWithFrame:window.contentView.bounds];
         view->host=id; view->events=&events; window.contentView=view; window.delegate=view;
-        if (viewMenu) [menus_ track:window];
+        if (hasMenus()) [menus_ track:window];
         hosts_[id]=window; return true;
     }
     void destroyHost(int id) override {
@@ -357,7 +393,7 @@ public:
         auto* w=hosts_.at(id);
         if (shown && !w.visible && !w.miniaturized) {
             if (!NSApp.keyWindow && id == 1) {
-                if (viewMenu) [menus_ install];
+                if (hasMenus()) [menus_ install];
                 [w makeKeyAndOrderFront:nil];
             }
             else [w orderFront:nil];
@@ -482,6 +518,16 @@ public:
         if (show) view.frame=NSMakeRect(r.x,r.y,r.w,r.h);
         view.hidden=!show || r.w<=0 || r.h<=0;
         if ([view isKindOfClass:XNWorkspaceSurface.class]) view.needsDisplay=YES;
+    }
+    bool popup(PanelId panel,ui::MenuPoint screen,DesktopMenu items) override {
+        auto* view=children_.at(panel);
+        NSMenu* menu=[NSMenu new];
+        populateMenu(menu,std::move(items));
+        auto location=[view.window convertPointFromScreen:NSMakePoint(screen.x,screen.y)];
+        [view.effectiveAppearance performAsCurrentDrawingAppearance:^{
+            [menu popUpMenuPositioningItem:nil atLocation:[view convertPoint:location fromView:nil] inView:view];
+        }];
+        return true;
     }
     NativeViewport state(PanelId panel) const override {
         auto* view=children_.at(panel);

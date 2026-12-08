@@ -4,6 +4,7 @@
 #include "divider_win32.hpp"
 #include "embedded_win32.hpp"
 #include "xn/dock.hpp"
+#include "command_menu_win32.hpp"
 #include "paint_buffer_win32.hpp"
 #include "skin_win32.hpp"
 #include "native_runtime.hpp"
@@ -36,6 +37,8 @@ struct Host {
     bool keepWhenEmpty = false;
     bool startMaximized = false;
     std::optional<WindowFrame> hiddenFrame;
+    WinCommandMenu appBar;
+    WinCommandMenu* trackingMenu=nullptr;
     DockOverlay overlay;
     std::optional<POINT> captionGrab;
     RECT moveStart{};
@@ -98,6 +101,8 @@ struct Session {
     std::filesystem::path layoutFile;
     std::vector<std::vector<PanelId>> initialWindows;
     std::wstring menuTitle, resetCaption;
+    ui::MenuItems appMenus;
+    ui::MenuActions menuActions;
     std::vector<PanelId> menuPanels;
     TabClosePolicy tabClose;
 
@@ -855,6 +860,19 @@ LRESULT Session::message(Host* h, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case workspaceCommandMessage:
         if (layoutReady && !quitRequested) commands.invoke(static_cast<int>(wp));
         return 0;
+    case WM_INITMENUPOPUP:
+        if (!HIWORD(lp)) h->appBar.refresh(reinterpret_cast<HMENU>(wp),menuActions);
+        break;
+    case WM_MENUCOMMAND:
+        if (auto* e=h->appBar.item(reinterpret_cast<HMENU>(lp),int(wp)); e && e->id) {
+            invokeMenu(menuActions,e->id); return 0;
+        }
+        break;
+    case WM_MEASUREITEM: {
+        auto& m=*reinterpret_cast<MEASUREITEMSTRUCT*>(lp);
+        if ((h->trackingMenu && h->trackingMenu->measure(hwnd,m)) || h->appBar.measure(hwnd,m)) return TRUE;
+        break;
+    }
     case WM_COMMAND:
         if (!lp && !menuTitle.empty()) {
             const auto command = LOWORD(wp);
@@ -902,6 +920,8 @@ LRESULT Session::message(Host* h, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_DRAWITEM: {
         const auto& item = *reinterpret_cast<DRAWITEMSTRUCT*>(lp);
+        if ((h->trackingMenu && h->trackingMenu->draw(item,h->appearance.colors)) ||
+            h->appBar.draw(item,h->appearance.colors)) return TRUE;
         if (h->overlay.draw(item, h->appearance.colors)) return TRUE;
         break;
     }
@@ -1079,7 +1099,7 @@ Host* Session::createHost(RECT bounds) {
         hosts.pop_back();
         return nullptr;
     }
-    if (!menuTitle.empty() && !attachMenu(hwnd)) {
+    if ((!appMenus.empty() || !menuTitle.empty()) && !attachMenu(hwnd)) {
         DestroyWindow(hwnd);
         hosts.pop_back();
         return nullptr;
@@ -1088,7 +1108,15 @@ Host* Session::createHost(RECT bounds) {
 }
 
 bool Session::attachMenu(HWND window) {
-    HMENU bar = CreateMenu(), popup = CreatePopupMenu();
+    auto& h=hosts.back();
+    HMENU bar=CreateMenu();
+    if (!bar) return false;
+    if (!h.appBar.append(bar,appMenus,menuActions,true)) { DestroyMenu(bar); return false; }
+    if (menuTitle.empty()) {
+        if (SetMenu(window,bar)) return true;
+        DestroyMenu(bar); return false;
+    }
+    HMENU popup = CreatePopupMenu();
     if (!bar || !popup || !AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(popup), menuTitle.c_str())) {
         if (popup) DestroyMenu(popup);
         if (bar) DestroyMenu(bar);
@@ -1113,7 +1141,7 @@ void Session::refreshMenus() {
     for (size_t i = 0; i < menuPanels.size(); ++i) {
         const UINT flag = isVisible(menuPanels[i]) ? MF_CHECKED : MF_UNCHECKED;
         for (auto& h : hosts) if (h.hwnd)
-            CheckMenuItem(GetSubMenu(GetMenu(h.hwnd), 0), static_cast<UINT>(i + 1), MF_BYCOMMAND | flag);
+            CheckMenuItem(GetSubMenu(GetMenu(h.hwnd), int(appMenus.size())), static_cast<UINT>(i + 1), MF_BYCOMMAND | flag);
     }
 }
 
@@ -1365,8 +1393,9 @@ bool Workspace::setCaptions(const WorkspaceCaptions& captions) {
                 info.dwTypeData=const_cast<wchar_t*>(text.c_str());
                 SetMenuItemInfoW(menu,position,TRUE,&info);
             };
-            auto menu=GetSubMenu(bar,0);
-            rename(bar,0,s.menuTitle);
+            const auto viewPosition=static_cast<UINT>(s.appMenus.size());
+            auto menu=GetSubMenu(bar,viewPosition);
+            rename(bar,viewPosition,s.menuTitle);
             for (UINT i=0;i<s.menuPanels.size();++i)
                 rename(menu,i,s.panels.at(s.menuPanels[i]).definition.title);
             rename(menu,static_cast<UINT>(s.menuPanels.size()+1),s.resetCaption);
@@ -1377,6 +1406,32 @@ bool Workspace::setCaptions(const WorkspaceCaptions& captions) {
     return true;
 }
 
+bool Workspace::setMenuBar(ui::MenuItems menus,ui::MenuActions actions) {
+    auto& s=*session_;
+    if (s.running || (!menus.empty() && !actions.invoke) || !detail::validMenu(menus,true)) return false;
+    s.appMenus=std::move(menus);
+    s.menuActions=std::move(actions);
+    return true;
+}
+bool Workspace::showMenu(PanelId panel,ui::MenuPoint screen,ui::MenuItems items,ui::MenuActions actions) {
+    auto& s=*session_;
+    auto place=s.locate(panel);
+    if (!s.layoutReady || !place.host || place.group->active!=panel || !IsWindowVisible(place.host->hwnd) ||
+        IsIconic(place.host->hwnd) || place.host->trackingMenu || !actions.invoke || items.empty() ||
+        !detail::validMenu(items)) return false;
+    HMENU menu=CreatePopupMenu();
+    if (!menu) return false;
+    detail::WinCommandMenu tracking;
+    if (!tracking.append(menu,items,actions)) { DestroyMenu(menu); return false; }
+    const HWND owner=place.host->hwnd;
+    place.host->trackingMenu=&tracking;
+    const UINT choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,
+                                     screen.x,screen.y,0,owner,nullptr);
+    for (auto& host:s.hosts) if (host.hwnd==owner) host.trackingMenu=nullptr;
+    DestroyMenu(menu);
+    if (choice) detail::invokeMenu(actions,static_cast<int>(choice));
+    return true;
+}
 bool Workspace::setViewMenu(std::wstring title, std::vector<PanelId> panels, std::wstring resetCaption) {
     if (session_->running || !detail::validViewMenu(title, panels, resetCaption, session_->panels))
         return false;

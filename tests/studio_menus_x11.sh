@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ ${1:-} != --private ]]; then exec xvfb-run -a bash "$0" --private "$@"; fi
+shift
+"$1" &
+pid=$!
+trap 'kill "$pid" 2>/dev/null || true' EXIT
+wait_for() {
+    for ((attempt=0;attempt<80;attempt++)); do
+        if "$@"; then return 0; fi
+        sleep .04
+    done
+    echo "Timed out: $*" >&2
+    xwininfo -root -tree >&2
+    return 1
+}
+host() { w=$(xdotool search --onlyvisible --name '^Studio Menus$' | head -1) && [[ -n $w ]]; }
+title() { [[ $(xdotool getwindowname "$w") == *"$1"* ]]; }
+popup() {
+    for id in $(xwininfo -root -children | awk '$1 ~ /^0x/ {print $1}'); do
+        if xprop -id "$id" _NET_WM_WINDOW_TYPE 2>/dev/null | grep -q '_NET_WM_WINDOW_TYPE_POPUP_MENU'; then return 0; fi
+    done
+    return 1
+}
+closed() { ! popup; }
+wait_for host
+xdotool windowfocus "$w"
+# Each heading opens a popup at its own position; Escape closes it.
+for x in 14 64 115 174; do
+    xdotool mousemove --window "$w" "$x" 10 click 1
+    wait_for popup
+    xdotool key Escape
+    wait_for closed
+done
+# Cancel inside the child menu, then commit its second command.
+for key in Escape Return; do
+    xdotool mousemove --window "$w" 70 150 click 3
+    wait_for popup
+    xdotool key Down Right Down "$key"
+    wait_for closed
+    if [[ $key == Escape ]]; then [[ $(xdotool getwindowname "$w") == 'Studio Menus' ]]; fi
+done
+wait_for title 'Texture 301'
+# Tools button opens the same popup on the current panel.
+xdotool mousemove --window "$w" 75 84 click 1
+wait_for popup
+xdotool key Down Down Return
+wait_for closed
+# The floated browser has its own working button anchor and tile context menu.
+floating() { [[ $(xdotool search --onlyvisible --name 'Studio Menus' | wc -l) -ge 2 ]]; }
+wait_for floating

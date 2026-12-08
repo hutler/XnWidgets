@@ -1,6 +1,7 @@
 #pragma once
 
 #include "dock_layout_file.hpp"
+#include "command_menu.hpp"
 #include "dock_overlay_desktop.hpp"
 #include "dock_tab.hpp"
 #include "desktop_host.hpp"
@@ -19,8 +20,7 @@ struct DesktopTab {
     Rect strip{}; // The first visible tab carries the full header bounds for its group.
     Rect close{};
 };
-struct DesktopMenuItem { SurfaceAction action; bool checked = false, separator = false; };
-using DesktopMenu = std::vector<DesktopMenuItem>;
+
 struct ScreenPoint { double x, y; }; // AppKit global points can fall between logical pixels.
 struct DesktopEvents {
     std::function<void(int)> close, resized;
@@ -41,6 +41,11 @@ public:
     std::shared_ptr<const ui::SkinArtwork> artwork;
     std::wstring menuTitle;
     std::function<DesktopMenu()> viewMenu;
+    ui::MenuItems appMenus;
+    ui::MenuActions menuActions;
+    ui::ThemeMode menuMode=ui::ThemeMode::system;
+    bool hasMenus() const { return viewMenu || !appMenus.empty(); }
+    virtual bool popup(PanelId, ui::MenuPoint, DesktopMenu)=0;
     virtual void syncViewMenu() = 0;
     virtual void setHostTitle(int id,const std::wstring& title) = 0;
     virtual void captionsChanged() { if (viewMenu) syncViewMenu(); }

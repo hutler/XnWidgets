@@ -493,6 +493,15 @@ LRESULT CALLBACK Control::procedure(HWND w, UINT msg, WPARAM wp, LPARAM lp, UINT
         if (hdr && hdr->code == NM_CUSTOMDRAW && hdr->hwndFrom == ListView_GetHeader(w))
             return c.drawTableHeader(*reinterpret_cast<NMCUSTOMDRAW*>(lp));
     }
+    if (msg == WM_CONTEXTMENU && c.widget->onContext) {
+        MenuPoint point{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};
+        if (point.x==-1 && point.y==-1) {
+            RECT rect{}; GetWindowRect(w,&rect); point={rect.left,rect.top};
+        }
+        auto notify=c.widget->onContext;
+        notify(point);
+        return 0;
+    }
     if (msg == WM_CONTEXTMENU && !c.widget->contextMenu.empty())
         return SendMessageW(formWindow(w), msg, reinterpret_cast<WPARAM>(w), lp);
     if (msg == WM_NCDESTROY) {

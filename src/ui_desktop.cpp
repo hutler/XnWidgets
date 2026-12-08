@@ -73,6 +73,13 @@ public:
                 host.focus(static_cast<int>(i)); break;
             }
     }
+    std::optional<MenuPoint> menuAnchor(Id id) const override {
+        auto* widget=find(id);
+        auto it=std::find(controls.begin(),controls.end(),widget);
+        MenuPoint point{};
+        if (!widget || it==controls.end() || !host.menuAnchor(int(it-controls.begin()),point.x,point.y)) return {};
+        return point;
+    }
     TileView* tiles(Id id) override {
         auto it=grids.find(id);
         return it==grids.end() ? nullptr : it->second.get();

@@ -1,4 +1,5 @@
 #pragma once
+#include "xn/menu.hpp"
 
 #include "xn/theme.hpp"
 #include "xn/split.hpp"
@@ -154,6 +155,8 @@ struct Widget {
     std::shared_ptr<const TileItems> tileItems;
     int tileWidth = 128;
     std::shared_ptr<const TileOptions> tileOptions;
+    // Native tree and table context requests, including keyboard invocation.
+    std::function<void(MenuPoint)> onContext;
     bool showsIconOnly() const { return iconOnly && icon && icon->rasterFor(1); }
 };
 
@@ -253,6 +256,8 @@ public:
     virtual bool setTextSilently(Id, const std::wstring&) { return false; }
     virtual void setEnabled(Id id, bool enabled) = 0;
     virtual void focus(Id id) = 0;
+    // Bottom-left of a visible control in desktop coordinates; empty when unavailable.
+    virtual std::optional<MenuPoint> menuAnchor(Id) const { return {}; }
     // Preferred share in [0, 1], before layout clamps it to the children's minimum sizes.
     virtual std::optional<double> splitRatio(Id) const { return {}; }
     virtual void setSplitRatio(Id, double) {}

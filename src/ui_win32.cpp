@@ -50,6 +50,12 @@ public:
         clearBrushes();
         if (font_) DeleteObject(font_);
     }
+    std::optional<MenuPoint> menuAnchor(Id id) const override {
+        HWND child=control(id);
+        RECT rect{};
+        if (!child || !IsWindowVisible(child) || !GetWindowRect(child,&rect)) return {};
+        return MenuPoint{rect.left,rect.bottom};
+    }
     HWND window() const override { return window_; }
 
     static INT_PTR CALLBACK procedure(HWND window, UINT msg, WPARAM wp, LPARAM lp);

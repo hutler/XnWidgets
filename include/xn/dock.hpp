@@ -68,6 +68,12 @@ public:
     // Call before run(). Captions are supplied by the application.
     bool setViewMenu(std::wstring title, std::vector<PanelId> panels, std::wstring resetCaption);
 
+    // Before run(). Each top-level entry is a submenu. View, if configured, follows these menus.
+    bool setMenuBar(ui::MenuItems menus, ui::MenuActions actions);
+    // UI thread. The panel must be active and visible. True means tracking started.
+    // Actions may be invoked after this call returns. Escape dismisses without invoking.
+    bool showMenu(PanelId panel, ui::MenuPoint screen, ui::MenuItems items, ui::MenuActions actions);
+
     // Override the tab close button after addPanel() and before run(). By default
     // View menu panels have a close button. Closing hides the panel in place.
     // With a custom menu, use setPanelVisible(panel, true) to reopen it.

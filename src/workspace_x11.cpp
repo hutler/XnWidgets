@@ -71,28 +71,51 @@ class X11Popup {
     GC gc_;
     XftFont* font_;
     ::Window window_ = 0, owner_ = 0;
-    DesktopMenu items_;
+    MenuCursor cursor_;
+    Point anchor_{};
+    Rect work_{};
+    std::function<void(int)> switchHeading_;
     ui::Palette palette_ = ui::darkPalette;
-    int width_ = 0, row_ = 0, visible_ = 0, first_ = 0, active_ = -1, pressed_ = -1;
+    int width_ = 0, row_ = 0, visible_ = 0, first_ = 0, pressed_ = -1;
     int hit(int x, int y) const {
         if (x < 0 || x >= width_ || y < 0 || y >= visible_ * row_) return -1;
         const int i = first_ + y / row_;
-        return items_[i].action.invoke ? i : -1;
+        return cursor_.rows[i].selectable() ? i : -1;
     }
     void paint() {
         XCanvas canvas(display_,window_,gc_,font_,1);
         for (int n=0; n<visible_; ++n) {
             const int i=first_+n, y=n*row_;
-            const auto& item=items_[i];
-            canvas.fill(0,y,width_,row_,i==active_ ? palette_.selection : palette_.raised);
+            const auto& item=cursor_.rows[i];
+            canvas.fill(0,y,width_,row_,i==cursor_.selected ? palette_.selection : palette_.raised);
             if (item.separator) { canvas.fill(6,y+row_/2,width_-12,1,palette_.border); continue; }
-            const auto ink=i==active_ ? palette_.onSelection : palette_.text;
+            const auto ink=i==cursor_.selected ? palette_.onSelection : palette_.text;
+            if (!item.children.empty()) canvas.text(width_-row_,y,row_,row_,L"›",ink);
             if (item.checked) canvas.text(5,y,row_-5,row_,L"✓",ink);
-            canvas.text(row_,y,width_-row_-5,row_,item.action.title,item.action.invoke ? ink : palette_.muted);
+            canvas.text(row_,y,width_-row_-5,row_,item.action.title,item.selectable() ? ink : palette_.muted);
         }
     }
+    Rect pageBounds() {
+        visible_ = std::min(int(cursor_.rows.size()),work_.h/row_);
+        width_ = row_;
+        for (const auto& item : cursor_.rows)
+            width_ = std::max(width_, textWidth(display_,font_,item.action.title)+2*row_+12);
+        width_ = std::min(width_,work_.w);
+        const int height = visible_*row_;
+        const int x=std::clamp(anchor_.x,work_.x,work_.x+work_.w-width_);
+        const int y=std::clamp(anchor_.y,work_.y,work_.y+work_.h-height);
+        return {x,y,width_,height};
+    }
+    void resizePage() {
+        const auto r=pageBounds();
+        first_=std::max(0,cursor_.selected-visible_+1); pressed_=-1;
+        XMoveResizeWindow(display_,window_,r.x,r.y,r.w,r.h);
+        paint();
+    }
     void choose(int i) {
-        auto action = i >= 0 ? std::move(items_[i].action.invoke) : std::function<void()>{};
+        cursor_.selected=i;
+        if (cursor_.enter()) { resizePage(); return; }
+        auto action = i >= 0 ? std::move(cursor_.rows[i].action.invoke) : std::function<void()>{};
         close();
         if (action) action();
     }
@@ -104,27 +127,23 @@ public:
         XUngrabKeyboard(display_,CurrentTime);
         XDestroyWindow(display_,window_);
         window_=owner_=0;
-        items_.clear();
+        cursor_.reset(); switchHeading_={};
     }
     void closeFor(::Window owner) { if (owner_==owner) close(); }
     bool belongsTo(::Window owner) const { return owner_==owner; }
     void syncChecks(const DesktopMenu& items) {
-        if (items_.size()!=items.size()) return;
-        for (size_t i=0;i<items.size();++i) items_[i].checked=items[i].checked;
+        if (cursor_.rows.size()!=items.size()) return;
+        for (size_t i=0;i<items.size();++i) cursor_.rows[i].checked=items[i].checked;
         paint();
     }
-    void open(::Window owner, Point anchor, Rect work, int row, const ui::Palette& palette, DesktopMenu items) {
+    bool open(::Window owner, Point anchor, Rect work, int row, const ui::Palette& palette, DesktopMenu items, std::function<void(int)> switchHeading={}) {
         close();
-        if (items.empty() || work.w < 1 || work.h < 1) return;
+        if (items.empty() || work.w < 1 || work.h < 1) return false;
         row_ = std::clamp(row,1,work.h);
-        visible_ = std::min(int(items.size()),work.h/row_);
-        width_ = row_;
-        for (const auto& item : items)
-            width_ = std::max(width_, textWidth(display_,font_,item.action.title)+row_+12);
-        width_ = std::min(width_,work.w);
-        const int height = visible_*row_;
-        const int x=std::clamp(anchor.x,work.x,work.x+work.w-width_);
-        const int y=std::clamp(anchor.y,work.y,work.y+work.h-height);
+        cursor_.reset(std::move(items));
+        anchor_=anchor; work_=work; switchHeading_=std::move(switchHeading);
+        const auto bounds=pageBounds();
+        const int x=bounds.x,y=bounds.y,height=bounds.h;
         XSetWindowAttributes attributes{};
         attributes.override_redirect=True;
         attributes.event_mask=ExposureMask|PointerMotionMask|ButtonPressMask|ButtonReleaseMask|KeyPressMask;
@@ -137,28 +156,28 @@ public:
         XMapRaised(display_,window_);
         if (XGrabPointer(display_,window_,False,PointerMotionMask|ButtonPressMask|ButtonReleaseMask,
                          GrabModeAsync,GrabModeAsync,None,None,CurrentTime)!=GrabSuccess) {
-            XDestroyWindow(display_,window_); window_=0; return;
+            XDestroyWindow(display_,window_); window_=0; return false;
         }
         if (XGrabKeyboard(display_,window_,False,GrabModeAsync,GrabModeAsync,CurrentTime)!=GrabSuccess) {
-            XUngrabPointer(display_,CurrentTime); XDestroyWindow(display_,window_); window_=0; return;
+            XUngrabPointer(display_,CurrentTime); XDestroyWindow(display_,window_); window_=0; return false;
         }
-        owner_=owner; palette_=palette; items_=std::move(items); first_=0; active_=pressed_=-1;
-        paint();
+        owner_=owner; palette_=palette; first_=0; cursor_.selected=pressed_=-1;
+        paint(); return true;
     }
     bool dispatch(XEvent& e) {
         if (!window_ || e.xany.window!=window_) return false;
         if (e.type==Expose && !e.xexpose.count) paint();
         if (e.type==MotionNotify) {
             const int i=hit(e.xmotion.x,e.xmotion.y);
-            if (active_!=i) {active_=i; paint();}
+            if (cursor_.selected!=i) {cursor_.selected=i; paint();}
         }
         if (e.type==ButtonPress) {
             const auto& b=e.xbutton;
             if (b.button==Button4 || b.button==Button5) {
-                first_=std::clamp(first_+(b.button==Button4?-1:1),0,int(items_.size())-visible_);
-                active_=hit(b.x,b.y); paint();
+                first_=std::clamp(first_+(b.button==Button4?-1:1),0,int(cursor_.rows.size())-visible_);
+                cursor_.selected=hit(b.x,b.y); paint();
             } else if (b.x<0 || b.x>=width_ || b.y<0 || b.y>=row_*visible_ || b.button!=Button1) close();
-            else {active_=pressed_=hit(b.x,b.y); paint();}
+            else {cursor_.selected=pressed_=hit(b.x,b.y); paint();}
         } else if (e.type==ButtonRelease && e.xbutton.button==Button1) {
             const int i=hit(e.xbutton.x,e.xbutton.y);
             if (i>=0 && i==pressed_) choose(i);
@@ -166,14 +185,15 @@ public:
         } else if (e.type==KeyPress) {
             const auto key=XLookupKeysym(&e.xkey,0);
             if (key==XK_Escape) close();
-            else if ((key==XK_Return || key==XK_KP_Enter || key==XK_space) && active_>=0) choose(active_);
-            else if (key==XK_Down || key==XK_Up) {
-                const int count=int(items_.size()), delta=key==XK_Down?1:-1;
-                int i=active_<0 && delta<0 ? 0 : active_;
-                for (int n=0;n<count;++n) {
-                    i=(i+count+delta)%count;
-                    if (items_[i].action.invoke) {active_=i; first_=std::clamp(first_,i-visible_+1,i); paint(); break;}
-                }
+            else if ((key==XK_Return || key==XK_KP_Enter || key==XK_space) && cursor_.selected>=0) choose(cursor_.selected);
+            else if (key==XK_Right || key==XK_Left) {
+                bool changed=key==XK_Right ? cursor_.enter() : cursor_.back();
+                if (changed) resizePage();
+                else if (switchHeading_ && cursor_.atRoot()) { auto next=switchHeading_; next(key==XK_Right ? 1 : -1); }
+            } else if (key==XK_Down || key==XK_Up) {
+                cursor_.step(key==XK_Down ? 1 : -1);
+                if (cursor_.selected>=0) first_=std::clamp(first_,cursor_.selected-visible_+1,cursor_.selected);
+                paint();
             }
         }
         return true;
@@ -202,22 +222,35 @@ class X11Host final : public DesktopHost {
     XftFont* font_;
     X11Popup popup_;
     ui::Palette menuPalette_ = ui::darkPalette;
-    int menuPress_ = 0;
+    int menuPress_ = 0, headingPress_=-1;
+    bool trackingView_=false;
     std::map<int,Host> hosts_;
     std::map<PanelId,Child> children_;
     double scale_=1;
     desktop::X11Contrast contrast_;
     ::Window contextPress_ = 0;
-    int menuHeight() const { return viewMenu ? std::max(22,int(std::lround(24*scale_))) : 0; }
-    int menuWidth() const { return textWidth(display_,font_,menuTitle) + menuHeight(); }
+    int menuHeight() const { return hasMenus() ? std::max(22,int(std::lround(24*scale_))) : 0; }
+    int headingCount() const { return int(appMenus.size())+(viewMenu ? 1 : 0); }
+    const std::wstring& heading(int i) const { return i==int(appMenus.size()) ? menuTitle : appMenus[i].caption; }
+    int menuWidth(int i) const { return textWidth(display_,font_,heading(i)) + menuHeight(); }
+    int headingAt(int x,int y) const {
+        if (x<0 || y<0 || y>=menuHeight()) return -1;
+        for (int i=0;i<headingCount();++i) if ((x-=menuWidth(i))<0) return i;
+        return -1;
+    }
     Point screenPoint(::Window window, int x, int y) const {
         ::Window ignored;
         XTranslateCoordinates(display_,window,DefaultRootWindow(display_),x,y,&x,&y,&ignored);
         return {x,y};
     }
-    void openView(Host& host) {
-        auto at=screenPoint(host.window,0,menuHeight());
-        popup_.open(host.window,at,placement_.workAt(at),menuHeight(),menuPalette_,viewMenu());
+    void openView(Host& host,int index=0) {
+        int left=0;
+        for (int i=0;i<index;++i) left+=menuWidth(i);
+        auto at=screenPoint(host.window,left,menuHeight());
+        trackingView_=index==int(appMenus.size());
+        auto rows=trackingView_ ? viewMenu() : resolveMenu(appMenus[index].children,menuActions);
+        popup_.open(host.window,at,placement_.workAt(at),menuHeight(),menuPalette_,std::move(rows),
+            [this,&host,index](int direction){ openView(host,(index+headingCount()+direction)%headingCount()); });
     }
     void openContext(Child& child, int x, int y) {
         if (!child.surface->contextMenu) return;
@@ -300,12 +333,16 @@ class X11Host final : public DesktopHost {
             openContext(child,e.xbutton.x,e.xbutton.y);
     }
     void paint(Host& host) {
-        if (viewMenu) {
+        if (hasMenus()) {
             XCanvas canvas(display_,host.window,gc_,font_,1);
             XWindowAttributes a{}; XGetWindowAttributes(display_,host.window,&a);
             canvas.fill(0,0,a.width,menuHeight(),menuPalette_.raised);
             canvas.fill(0,menuHeight()-1,a.width,1,menuPalette_.border);
-            canvas.text(8,0,menuWidth()-12,menuHeight(),menuTitle,menuPalette_.text);
+            int x=0;
+            for (int i=0;i<headingCount();++i) {
+                canvas.text(x+8,0,menuWidth(i)-12,menuHeight(),heading(i),menuPalette_.text);
+                x+=menuWidth(i);
+            }
         }
         const auto* art = artwork && !contrast_.enabled() ? artwork.get() : nullptr;
         XCanvas canvas(display_, host.window, gc_, font_, 1);
@@ -355,7 +392,7 @@ class X11Host final : public DesktopHost {
             XUngrabPointer(display_,e.xkey.time);
             return;
         }
-        if (viewMenu && e.type==KeyPress && XLookupKeysym(&e.xkey,0)==XK_F10 &&
+        if (hasMenus() && e.type==KeyPress && XLookupKeysym(&e.xkey,0)==XK_F10 &&
             !(e.xkey.state & (ControlMask|ShiftMask|Mod1Mask))) {
             for (auto& entry : children_) if (entry.second.window==e.xkey.window) {
                 openView(hosts_.at(entry.second.host)); return;
@@ -388,11 +425,11 @@ class X11Host final : public DesktopHost {
                 XSetInputFocus(display_,child.window,RevertToParent,CurrentTime);
             return;
         }
-        if (viewMenu && (e.type==ButtonPress || e.type==ButtonRelease) && e.xbutton.button==Button1) {
-            const bool inside=Rect{0,0,menuWidth(),menuHeight()}.contains({e.xbutton.x,e.xbutton.y});
-            if (e.type==ButtonPress && inside) {menuPress_=id; return;}
+        if (hasMenus() && (e.type==ButtonPress || e.type==ButtonRelease) && e.xbutton.button==Button1) {
+            const int hit=headingAt(e.xbutton.x,e.xbutton.y);
+            if (e.type==ButtonPress && hit>=0) {menuPress_=id; headingPress_=hit; return;}
             if (e.type==ButtonRelease && std::exchange(menuPress_,0)==id) {
-                if (inside) openView(it->second);
+                if (hit>=0 && hit==headingPress_) openView(it->second,hit);
                 return;
             }
         }
@@ -430,9 +467,16 @@ public:
         XFreeGC(display_,gc_); XCloseDisplay(display_);
     }
     void syncViewMenu() override {
+        if (!trackingView_ || !viewMenu) return;
         for (const auto& entry : hosts_) if (popup_.belongsTo(entry.second.window)) {
             popup_.syncChecks(viewMenu()); break;
         }
+    }
+    bool popup(PanelId panel,ui::MenuPoint screen, DesktopMenu items) override {
+        Point at{screen.x,screen.y};
+        auto& child=children_.at(panel);
+        trackingView_=false;
+        return popup_.open(child.window,at,placement_.workAt(at),chromePixels(24),child.palette,std::move(items));
     }
     int chromePixels(int logical) const override { return std::max(1,int(std::lround(logical*scale_))); }
     bool createHost(int id,const std::wstring& title) override {

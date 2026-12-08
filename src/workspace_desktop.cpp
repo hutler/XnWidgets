@@ -25,6 +25,8 @@ struct Session {
     bool running = false, quit = false;
     WorkspaceCallbacks callbacks;
     WorkspaceCommands commands;
+    ui::MenuItems appMenus;
+    ui::MenuActions menuActions;
     std::wstring menuTitle, resetCaption;
     std::vector<PanelId> menuPanels;
     TabClosePolicy tabClose;
@@ -365,6 +367,19 @@ bool Workspace::setCaptions(const WorkspaceCaptions& captions) {
     return true;
 }
 
+bool Workspace::setMenuBar(ui::MenuItems menus,ui::MenuActions actions) {
+    auto& s=*session_;
+    if (s.running || (!menus.empty() && !actions.invoke) || !detail::validMenu(menus,true)) return false;
+    s.appMenus=std::move(menus);
+    s.menuActions=std::move(actions);
+    return true;
+}
+bool Workspace::showMenu(PanelId panel,ui::MenuPoint screen,ui::MenuItems items,ui::MenuActions actions) {
+    auto& s=*session_;
+    if (!s.running || !s.platform || !s.children.count(panel) || !s.platform->state(panel).visible ||
+        !actions.invoke || items.empty() || !detail::validMenu(items)) return false;
+    return s.platform->popup(panel,screen,detail::resolveMenu(items,actions));
+}
 bool Workspace::setViewMenu(std::wstring title, std::vector<PanelId> panels, std::wstring resetCaption) {
     auto& s = *session_;
     if (s.running || !detail::validViewMenu(title, panels, resetCaption, s.panels)) return false;
@@ -440,6 +455,9 @@ int Workspace::run(std::vector<std::vector<PanelId>> windows,const WorkspaceEven
     s.nextHost=1; s.quit=false; s.running=true; s.initial=windows;
     s.divider.reset(); s.drag=0;
     s.callbacks.events=&events;
+    if (s.theme) s.platform->menuMode=s.theme().mode;
+    s.platform->appMenus=s.appMenus;
+    s.platform->menuActions=s.menuActions;
     if (!s.menuTitle.empty()) {
         s.platform->menuTitle = s.menuTitle;
         s.platform->viewMenu = [this, &s] {

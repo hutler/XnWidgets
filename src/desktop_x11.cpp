@@ -109,6 +109,15 @@ public:
         auto r=item.rect().inside(clipFor(item));
         if (item.visible && r.w>0 && r.h>0) XClearArea(display,handle,r.x,r.y,r.w,r.h,True);
     }
+    bool menuAnchor(int index,int& x,int& y) const override {
+        if (index<0 || size_t(index)>=content_.items.size()) return false;
+        const auto& item=content_.items[index];
+        auto r=item.rect();
+        if (item.port>=0) r=r.inside(content_.ports[item.port].clip);
+        ::Window ignored{};
+        return item.visible && r.w>0 && r.h>0 &&
+            XTranslateCoordinates(display,handle,DefaultRootWindow(display),r.x,r.y+r.h,&x,&y,&ignored);
+    }
     int focusedItem() const override { return hasFocus_ || editingTile_>=0 ? focus_ : -1; }
     void focus(int i) override {
         if (!canFocus(i)) return;

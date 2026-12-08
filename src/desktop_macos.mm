@@ -481,6 +481,14 @@ public:
     void redrawItem(int i) override {
         if (i>=0 && size_t(i)<controls.count) [controls[i] setNeedsDisplay:YES];
     }
+    bool menuAnchor(int index,int& x,int& y) const override {
+        if (index<0 || NSUInteger(index)>=controls.count) return false;
+        NSView* v=controls[index];
+        auto r=v.visibleRect;
+        if (!v.window.visible || v.hiddenOrHasHiddenAncestor || NSIsEmptyRect(r)) return false;
+        auto p=[v.window convertPointToScreen:[v convertPoint:NSMakePoint(NSMinX(r),v.flipped ? NSMaxY(r) : NSMinY(r)) toView:nil]];
+        x=int(std::lround(p.x)); y=int(std::lround(p.y)); return true;
+    }
     int focusedItem() const override {
         auto* responder=content.window.firstResponder;
         if (![responder isKindOfClass:NSView.class]) return -1;
