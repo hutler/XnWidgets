@@ -1,0 +1,8 @@
+#pragma once
+#include "xn/extensions/i18n.hpp"
+namespace notes {
+inline const xn::i18n::Messages ru = {
+@entries_ru@};
+inline const xn::i18n::Messages en = {
+@entries_en@};
+}

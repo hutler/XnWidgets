@@ -170,8 +170,22 @@ until_ok maximized
 read -r _ _ mw mh < <(geometry "$main")
 drag "$main" "$((mw/2+35))" --window "$main" "$((mw*3/4))" "$((mh/2))"
 until_ok host_count 2
+xdotool key ctrl+shift+l
+english_hosts() { [[ $(xdotool search --onlyvisible --name '^Notes$' | wc -l) -eq "$1" ]]; }
+until_ok english_hosts 2
 xdotool type Z
-[[ $(selected_text) == 'Узел-Z' ]]
+# Close the localized tab, invoke the first item of the English View menu and
+# continue at the old caret in the same detached editor.
+info=$(xdotool search --onlyvisible --name '^Notes$' | awk -v main="$main" '$0 != main {print; exit}')
+xdotool mousemove --window "$info" 126 38 click 1
+until_ok english_hosts 1
+menu "$main" toggle
+until_ok english_hosts 2
+xdotool windowactivate --sync "$info"
+xdotool type X
+[[ $(selected_text) == 'Узел-ZX' ]]
+xdotool key ctrl+shift+l
+until_ok host_count 2
 wmctrl -ir "$(printf '0x%x' "$main")" -b remove,maximized_horz,maximized_vert
 normal() { ! maximized; }
 until_ok normal

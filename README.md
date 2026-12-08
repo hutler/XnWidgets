@@ -16,7 +16,7 @@ XnWidgets is an AI-first C++17 library for building native desktop tools. A codi
 
 ## What runs where
 
-| Platform | Native UI in 0.26.0 |
+| Platform | Native UI in 0.27.0 |
 | --- | --- |
 | Windows 10/11 | Forms, themes, menus, property grids, trees and virtual tables. Dock panels between top-level windows and monitors, then save and restore the layout. |
 | Linux (X11 or XWayland) | Standalone and docked forms with labels, buttons, icon toolbars and single-line or multiline text editing. Workspaces also host X11 render targets, painted surfaces and multi-select trees, and persist dock layouts. |
@@ -30,6 +30,7 @@ The [platform readiness assessment](docs/platform-readiness.md) describes the te
 
 | For your application | Link | Example |
 | --- | --- | --- |
+| Live translations and language packs | `xn_i18n`, optional `xn_i18n_json` | [Localize a dockable tool](docs/localization.md) and [Notes](examples/notes/main.cpp) |
 | Forms and controls | `xn_ui` | [Settings](examples/settings.cpp) and [collection widgets](docs/collections.md) |
 | Graphical skins for form buttons, toolbar buttons and dock tabs on all three platforms | `xn_skins` | [Author and validate a pack](extensions/skins/README.md) using the bundled Cobalt artwork |
 | Dockable panels, cross-window drop guides and saved layouts | `xn_workspace` | [Standalone Notes application](examples/notes/CMakeLists.txt) and [docking guide](docs/docking.md) |

@@ -42,6 +42,8 @@ public:
     std::wstring menuTitle;
     std::function<DesktopMenu()> viewMenu;
     virtual void syncViewMenu() = 0;
+    virtual void setHostTitle(int id,const std::wstring& title) = 0;
+    virtual void captionsChanged() { if (viewMenu) syncViewMenu(); }
     virtual ~DesktopHost() = default;
     virtual bool createHost(int id, const std::wstring& title) = 0;
     virtual void destroyHost(int id) = 0;

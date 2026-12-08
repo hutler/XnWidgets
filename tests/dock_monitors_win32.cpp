@@ -381,13 +381,13 @@ void checkNotesRestarts(const wchar_t* exe, std::wstring& desktop, const NotesPr
     }
 }
 
-HMENU viewMenu(HWND host, bool detailsVisible) {
+HMENU viewMenu(HWND host, bool detailsVisible, bool english=false) {
     HMENU bar = GetMenu(host), menu = GetSubMenu(bar, 0);
     wchar_t caption[64]{};
-    require(menu && GetMenuStringW(bar, 0, caption, 64, MF_BYPOSITION) && std::wstring(caption) == L"Вид",
+    require(menu && GetMenuStringW(bar, 0, caption, 64, MF_BYPOSITION) && std::wstring(caption) == (english ? L"View" : L"Вид"),
             "native View menu on workspace host");
-    require(GetMenuStringW(menu, 0, caption, 64, MF_BYPOSITION) && std::wstring(caption) == L"Сведения" &&
-            GetMenuStringW(menu, 2, caption, 64, MF_BYPOSITION) && std::wstring(caption) == L"Сбросить раскладку",
+    require(GetMenuStringW(menu, 0, caption, 64, MF_BYPOSITION) && std::wstring(caption) == (english ? L"Details" : L"Сведения") &&
+            GetMenuStringW(menu, 2, caption, 64, MF_BYPOSITION) && std::wstring(caption) == (english ? L"Reset layout" : L"Сбросить раскладку"),
             "toggle and reset commands available");
     require(bool(GetMenuState(menu, 0, MF_BYPOSITION) & MF_CHECKED) == detailsVisible, "panel checkmark");
     return menu;
@@ -517,6 +517,31 @@ void checkNotesView(const wchar_t* exe, std::wstring& desktop, const NotesProfil
         HWND main = demo.window(hostClass, draftTitle), tool = demo.window(hostClass, infoTitle);
         const auto a = bounds(main), b = bounds(tool);
         require(EqualRect(&a, &initialMain) && EqualRect(&b, &initialTool), "reset initial two window layout survives restart");
+        auto draft=FindWindowExW(main,nullptr,L"#32770",L"Черновик");
+        auto info=FindWindowExW(tool,nullptr,L"#32770",L"Сведения");
+        auto edit=FindWindowExW(info,nullptr,L"Edit",nullptr);
+        auto language=FindWindowExW(draft,nullptr,L"Button",nullptr);
+        require(edit && language,"mounted title field and language button");
+        SendMessageW(edit,WM_SETTEXT,0,reinterpret_cast<LPARAM>(L"План-abc"));
+        SendMessageW(edit,EM_SETSEL,5,8);
+        SendMessageW(language,BM_CLICK,0,0);
+        require(demo.window(hostClass,L"Details — Notes")==tool &&
+                demo.window(hostClass,L"Draft — Notes")==main,"same localized hosts");
+        wchar_t value[32]{};
+        SendMessageW(edit,WM_GETTEXT,32,reinterpret_cast<LPARAM>(value));
+        require(std::wstring(value)==L"План-abc" && SendMessageW(edit,EM_GETSEL,0,0)==MAKELONG(5,8),
+                "language switch retains text and selection");
+        SendMessageW(edit,EM_REPLACESEL,TRUE,reinterpret_cast<LPARAM>(L"Z"));
+        auto cross=toScreen(tool,MulDiv(95,GetDpiForWindow(tool),96),MulDiv(17,GetDpiForWindow(tool),96));
+        pointer(tool,WM_LBUTTONDOWN,cross);
+        pointer(tool,WM_LBUTTONUP,cross);
+        require(!IsWindowVisible(tool),"localized tab closes");
+        SendMessageW(main,WM_COMMAND,GetMenuItemID(viewMenu(main,false,true),0),0);
+        SendMessageW(edit,WM_GETTEXT,32,reinterpret_cast<LPARAM>(value));
+        require(IsWindowVisible(edit) && GetParent(info)==tool && std::wstring(value)==L"План-Z" &&
+                SendMessageW(edit,EM_GETSEL,0,0)==MAKELONG(6,6),"View Details restores live field and caret");
+        viewMenu(tool,true,true);
+        SendMessageW(language,BM_CLICK,0,0);
         viewMenu(main, true);
         closeNotes(demo, main);
     }

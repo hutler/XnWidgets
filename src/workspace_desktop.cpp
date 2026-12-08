@@ -75,10 +75,10 @@ struct Session {
         }
         return replaceLayout(layoutFile, windows);
     }
-    void arrange(int host) {
+    void arrange(int host,bool captionsOnly=false) {
         auto it = hosts.find(host);
         if (it == hosts.end()) return;
-        preview.reset();
+        if (!captionsOnly) preview.reset();
         auto areas = layout(it->second,platform->bounds(host));
         std::vector<DesktopTab> tabs;
         std::set<PanelId> shown;
@@ -97,11 +97,11 @@ struct Session {
             }
             tabs[first].strip = {a.bounds.x, a.bounds.y, a.bounds.w, height};
             auto panel = a.group->active;
-            if (!panel || !children.count(panel)) continue;
+            if (captionsOnly || !panel || !children.count(panel)) continue;
             shown.insert(panel);
             platform->place(panel,host,{a.bounds.x,a.bounds.y+height,a.bounds.w,a.bounds.h-height},true);
         }
-        for (auto& [id,child] : children)
+        if (!captionsOnly) for (auto& [id,child] : children)
             if (!shown.count(id) && it->second.findPanel(id)) platform->place(id,host,{},false);
         platform->tabs(host,tabs);
     }
@@ -350,6 +350,21 @@ bool Workspace::addPanel(Panel panel) {
 bool Workspace::setLayoutFile(std::filesystem::path path) {
     return !session_->running && detail::configureLayoutPath(session_->layoutFile, std::move(path));
 }
+bool Workspace::setCaptions(const WorkspaceCaptions& captions) {
+    auto& s=*session_;
+    if (!s.running || !s.platform || !detail::validCaptions(captions,!s.menuTitle.empty(),s.panels)) return false;
+    s.title=captions.title;
+    s.platform->menuTitle=s.menuTitle=captions.viewMenu;
+    s.resetCaption=captions.resetLayout;
+    for (const auto& [id,title] : captions.panels) s.panels.at(id).title=title;
+    for (const auto& entry : s.hosts) {
+        s.platform->setHostTitle(entry.first,s.title);
+        s.arrange(entry.first,true);
+    }
+    s.platform->captionsChanged();
+    return true;
+}
+
 bool Workspace::setViewMenu(std::wstring title, std::vector<PanelId> panels, std::wstring resetCaption) {
     auto& s = *session_;
     if (s.running || !detail::validViewMenu(title, panels, resetCaption, s.panels)) return false;

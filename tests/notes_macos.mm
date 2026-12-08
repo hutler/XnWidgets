@@ -28,9 +28,14 @@ NSWindow* panelWindow(NSString* caption) {
     for (NSWindow* w in NSApp.windows) if ([w.title isEqual:@"Заметки"] && label(w.contentView,caption)) return w;
     return nil;
 }
-void choose(NSWindow* w,NSString* caption,bool checked=false) {
+NSButton* languageButton(NSView* view,NSString* title) {
+    if ([view isKindOfClass:NSButton.class] && [((NSButton*)view).title isEqual:title]) return (NSButton*)view;
+    for (NSView* child in view.subviews) if (auto* found=languageButton(child,title)) return found;
+    return nil;
+}
+void choose(NSWindow* w,NSString* caption,bool checked=false,NSString* menuTitle=@"Вид") {
     [w makeKeyAndOrderFront:nil];
-    auto* menu=[NSApp.mainMenu itemWithTitle:@"Вид"].submenu;
+    auto* menu=[NSApp.mainMenu itemWithTitle:menuTitle].submenu;
     [menu update];
     auto* item=[menu itemWithTitle:caption];
     require(item && item.enabled && (item.state==NSControlStateValueOn)==checked,"View menu state");
@@ -202,11 +207,24 @@ int exercise(const std::string& phase,const char* frameFile) {
                 info=title.window;
                 require(info && info!=main && info.firstResponder==title &&
                         NSEqualRanges(title.selectedRange,NSMakeRange(5,3)),"floating editor selection and focus");
+                auto* toggle=languageButton(main.contentView,@"English");
+                require(toggle,"language button");
+                [toggle performClick:nil];
+                require([info.title isEqual:@"Notes"] && label(info.contentView,@"Title") &&
+                        [title.string isEqual:@"Узел-abc"] && NSEqualRanges(title.selectedRange,NSMakeRange(5,3)),
+                        "English captions preserve floating selection");
                 [info sendEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0
                     timestamp:0 windowNumber:info.windowNumber context:nil characters:@"z" charactersIgnoringModifiers:@"z"
                     isARepeat:NO keyCode:6]];
                 require([title.string isEqual:@"Узел-z"] && [body.string isEqual:@"Первая\nстрока 猫 четыре"],
                         "typing replaces selection without refocus");
+                closeTab(info,0);
+                require(!info.visible,"English Details tab closes");
+                choose(main,@"Details",false,@"View");
+                require(title.window==info && info.visible && [title.string isEqual:@"Узел-z"] &&
+                        NSEqualRanges(title.selectedRange,NSMakeRange(6,0)),"View Details retains caret");
+                [toggle performClick:nil];
+                require(label(main.contentView,@"Текст заметки"),"Russian restored");
                 [main zoom:nil];
                 [info setFrame:right display:YES];
                 auto r=info.frame;

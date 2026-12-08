@@ -1,0 +1,13 @@
+{
+    "notes.app": "Notes",
+    "notes.count": "Words in note: {count}",
+    "notes.details": "Details",
+    "notes.draft": "Draft",
+    "notes.initialBody": "Start writing here.",
+    "notes.initialTitle": "New note",
+    "notes.language": "Русский",
+    "notes.reset": "Reset layout",
+    "notes.text": "Note text",
+    "notes.title": "Title",
+    "notes.view": "View"
+}

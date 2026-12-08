@@ -6,6 +6,7 @@
 #include "xn/ui.hpp"
 #include <filesystem>
 #include <variant>
+#include <utility>
 
 namespace xn::dock {
 
@@ -35,6 +36,10 @@ struct WorkspaceEvents {
     std::function<CloseDecision(CloseRequest)> onCloseRequest;
 };
 
+struct WorkspaceCaptions {
+    std::wstring title, viewMenu, resetLayout;
+    std::vector<std::pair<PanelId,std::wstring>> panels;
+};
 class Workspace {
 public:
     // A supplied theme provider styles the host and all its panels. It is
@@ -67,6 +72,9 @@ public:
     // View menu panels have a close button. Closing hides the panel in place.
     // With a custom menu, use setPanelVisible(panel, true) to reopen it.
     bool setPanelClosable(PanelId panel, bool closable);
+    // UI thread during run(). Supply both View captions when a View menu is installed.
+    // Listed panels are renamed in place. Invalid captions or IDs reject the entire update.
+    bool setCaptions(const WorkspaceCaptions& captions);
 
     // One tab group per initial native window. The first is the persistent host.
     // An empty layout opens all panels in registration order in a single window.

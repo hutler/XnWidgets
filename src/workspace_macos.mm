@@ -96,8 +96,13 @@ void appendMenuItem(NSMenu* menu, SurfaceAction action, bool checked = false) {
     if (!host) return;
     auto items = host->viewMenu();
     if (menu.numberOfItems == NSInteger(items.size())) {
-        for (size_t i=0; i<items.size(); ++i)
-            [menu itemAtIndex:NSInteger(i)].state = items[i].checked ? NSControlStateValueOn : NSControlStateValueOff;
+        entry.title=nsText(host->menuTitle);
+        menu.title=entry.title;
+        for (size_t i=0; i<items.size(); ++i) {
+            NSMenuItem* item=[menu itemAtIndex:NSInteger(i)];
+            if (!items[i].separator) item.title=nsText(items[i].action.title);
+            item.state=items[i].checked ? NSControlStateValueOn : NSControlStateValueOff;
+        }
         return;
     }
     [menu removeAllItems];
@@ -323,6 +328,7 @@ public:
     AppKitHost() { menus_->host = this; }
     ~AppKitHost() override { [menus_ remove]; menus_->host = nullptr; }
     void syncViewMenu() override { [menus_ syncChecks]; }
+    void setHostTitle(int id,const std::wstring& title) override { hosts_.at(id).title=nsText(title); }
     bool createHost(int id,const std::wstring& title) override {
         const auto style=NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskResizable|NSWindowStyleMaskMiniaturizable;
         auto* window=[[XNWorkspaceWindow alloc] initWithContentRect:NSMakeRect(70+(id%6)*35,80+(id%6)*32,760,520)

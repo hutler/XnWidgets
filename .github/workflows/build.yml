@@ -27,7 +27,7 @@ jobs:
         run: |
           png=()
           if [[ -n "${PNG_ARCHIVE:-}" ]]; then png+=("-DPNG_LIBRARY_RELEASE=$PNG_ARCHIVE"); fi
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DXN_BUILD_SKINS=ON -DXN_BUILD_NODE_JSON=${{ runner.os == 'Linux' && 'ON' || 'OFF' }} "${png[@]}"
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DXN_BUILD_SKINS=ON -DXN_BUILD_I18N_JSON=${{ runner.os != 'Windows' && 'ON' || 'OFF' }} -DXN_BUILD_NODE_JSON=${{ runner.os == 'Linux' && 'ON' || 'OFF' }} "${png[@]}"
       - name: Build
         id: compile
         run: cmake --build build --config Release --parallel 4

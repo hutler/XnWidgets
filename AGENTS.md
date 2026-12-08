@@ -14,6 +14,7 @@ The binary archives include this guide and both walkthroughs. The linked C++ fil
 | Bound inspector fields and shared undo | `xn_properties`, `xn_history` | [Typed bindings](include/xn/properties.hpp), [document history](include/xn/history.hpp), [walkthrough](docs/build-a-dockable-inspector.md) |
 | Native viewport, document commands and quit decisions on Windows, Linux/X11 and macOS | `xn_workspace` | [Viewport lifecycle](docs/native-viewport.md), [commands and close requests](docs/workspace-commands.md) |
 | A tree that moves multiple application IDs together | `xn_keyed_tree` and `xn_workspace` | [Model and drag/drop contract](docs/keyed-tree.md) |
+| Russian/English captions and runtime language changes | `xn_i18n`, optional `xn_i18n_json` | [Localize a tool and validate plugin packs](docs/localization.md) |
 | A new form widget or optional editor module | `xn_ui` or `xn_surface` | [Author a widget or extension](docs/authoring-widgets.md) |
 | An easing curve, RGBA gradient or range selector | `xn_curves`, `xn_gradient`, `xn_range_slider` | [Curve Studio integration](docs/curve-tools.md) |
 | 3D transform handles inside an engine-owned viewport | `xn_gizmo` | [World-space rays, overlay primitives and undo integration](docs/engine-gizmo.md) |

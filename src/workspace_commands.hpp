@@ -14,6 +14,15 @@ bool validViewMenu(const std::wstring& title, const std::vector<PanelId>& ids,
     return true;
 }
 
+template<class Panels>
+bool validCaptions(const WorkspaceCaptions& captions, bool hasMenu, const Panels& registered) {
+    if (captions.viewMenu.empty()==hasMenu || captions.resetLayout.empty()==hasMenu) return false;
+    std::set<PanelId> seen;
+    for (const auto& [id,title] : captions.panels)
+        if (title.empty() || !registered.count(id) || !seen.insert(id).second) return false;
+    return true;
+}
+
 class WorkspaceCommands {
 public:
     bool set(std::vector<WorkspaceCommand> commands) {

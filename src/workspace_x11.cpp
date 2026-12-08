@@ -439,16 +439,21 @@ public:
         ::Window w=XCreateSimpleWindow(display_,DefaultRootWindow(display_),50+(id%6)*35,60+(id%6)*32,
                                         760,520,0,0,0x292c30);
         if (!w) return false;
+        XSetWMProtocols(display_,w,&close_,1);
+        XSelectInput(display_,w,StructureNotifyMask|ExposureMask|ButtonPressMask|ButtonReleaseMask|Button1MotionMask|KeyPressMask|FocusChangeMask);
+        auto& host=hosts_.emplace(id,Host{w,{}}).first->second;
+        setHostTitle(id,title);
+        placement_.rememberNormal(w,host.frame);
+        return true;
+    }
+    void setHostTitle(int id,const std::wstring& title) override {
+        auto w=hosts_.at(id).window;
         auto label=utf8(title);
         XStoreName(display_,w,label.c_str());
         XChangeProperty(display_,w,XInternAtom(display_,"_NET_WM_NAME",False),XInternAtom(display_,"UTF8_STRING",False),
                         8,PropModeReplace,reinterpret_cast<const unsigned char*>(label.data()),label.size());
-        XSetWMProtocols(display_,w,&close_,1);
-        XSelectInput(display_,w,StructureNotifyMask|ExposureMask|ButtonPressMask|ButtonReleaseMask|Button1MotionMask|KeyPressMask|FocusChangeMask);
-        auto& host=hosts_.emplace(id,Host{w,{}}).first->second;
-        placement_.rememberNormal(w,host.frame);
-        return true;
     }
+    void captionsChanged() override { popup_.close(); }
     void destroyHost(int id) override {
         auto window=hosts_.at(id).window;
         popup_.closeFor(window); XDestroyWindow(display_,window); hosts_.erase(id);

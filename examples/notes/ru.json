@@ -1,0 +1,13 @@
+{
+    "notes.app": "Заметки",
+    "notes.count": "Слов в заметке: {count}",
+    "notes.details": "Сведения",
+    "notes.draft": "Черновик",
+    "notes.initialBody": "Начни писать здесь.",
+    "notes.initialTitle": "Новая заметка",
+    "notes.language": "English",
+    "notes.reset": "Сбросить раскладку",
+    "notes.text": "Текст заметки",
+    "notes.title": "Заголовок",
+    "notes.view": "Вид"
+}

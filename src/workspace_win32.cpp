@@ -105,6 +105,7 @@ struct Session {
     void mountPanels(Host& h, Node& node);
     void arrangePanels(Host& h);
     void updateTitle(Host& h);
+    void updateCaption(Host& h);
     void cancelDrag();
     void trackDrag(POINT screen);
     void finishTransfer(Host& source, Host& destination);
@@ -445,6 +446,11 @@ void Session::updateTitle(Host& h) {
     }
     mountPanels(h, h.root);
     if (failed) return;
+    updateCaption(h);
+    arrangePanels(h);
+}
+
+void Session::updateCaption(Host& h) {
     std::wstring caption;
     for (const Area& a : areas(h)) {
         if (!a.group->active) continue;
@@ -454,7 +460,6 @@ void Session::updateTitle(Host& h) {
     if (!caption.empty() && !title.empty()) caption += L" — ";
     caption += title;
     SetWindowTextW(h.hwnd, caption.c_str());
-    arrangePanels(h);
 }
 
 void redrawFooter(Host& h) {
@@ -1338,6 +1343,38 @@ Workspace::Workspace(std::wstring title, std::function<ui::Theme()> theme)
     session_->theme = std::move(theme);
 }
 Workspace::~Workspace() = default;
+
+bool Workspace::setCaptions(const WorkspaceCaptions& captions) {
+    auto& s=*session_;
+    if (!s.layoutReady || !detail::validCaptions(captions,!s.menuTitle.empty(),s.panels)) return false;
+    s.title=captions.title;
+    s.menuTitle=captions.viewMenu;
+    s.resetCaption=captions.resetLayout;
+    for (const auto& [id,title] : captions.panels) {
+        auto& panel=s.panels.at(id);
+        panel.definition.title=title;
+        if (panel.view) SetWindowTextW(panel.child(),title.c_str());
+    }
+    for (auto& host : s.hosts) if (host.hwnd) {
+        s.updateCaption(host);
+        if (HMENU bar=GetMenu(host.hwnd)) {
+            auto rename=[](HMENU menu, UINT position, const std::wstring& text) {
+                MENUITEMINFOW info{sizeof(info)};
+                info.fMask=MIIM_STRING;
+                info.dwTypeData=const_cast<wchar_t*>(text.c_str());
+                SetMenuItemInfoW(menu,position,TRUE,&info);
+            };
+            auto menu=GetSubMenu(bar,0);
+            rename(bar,0,s.menuTitle);
+            for (UINT i=0;i<s.menuPanels.size();++i)
+                rename(menu,i,s.panels.at(s.menuPanels[i]).definition.title);
+            rename(menu,static_cast<UINT>(s.menuPanels.size()+1),s.resetCaption);
+            DrawMenuBar(host.hwnd);
+        }
+        InvalidateRect(host.hwnd,nullptr,FALSE);
+    }
+    return true;
+}
 
 bool Workspace::setViewMenu(std::wstring title, std::vector<PanelId> panels, std::wstring resetCaption) {
     if (session_->running || !detail::validViewMenu(title, panels, resetCaption, session_->panels))
