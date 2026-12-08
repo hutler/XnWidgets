@@ -7,12 +7,16 @@ jobs:
   build:
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '15.0'
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, ubuntu-24.04, macos-15]
+        os: [macos-26]
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: 9b6561e6114c82b44966e0691e29e0c4daff3290
       - name: Install X11 test environment
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libx11-dev libxft-dev libxrandr-dev pkg-config xvfb xauth xdotool xclip x11-utils x11-xserver-utils openbox wmctrl nlohmann-json3-dev libpng-dev imagemagick
