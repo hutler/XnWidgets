@@ -98,15 +98,14 @@ struct SettingsForm {
         auto confirmStyle = std::make_shared<ControlStyle>();
         confirmStyle->cornerRadius = 10;
         confirm.style = confirmStyle;
-#ifdef _WIN32
         auto zoom = slider(scaleSlider, minScale, maxScale, static_cast<int>(std::lround(saved.scale)));
         zoom.grow = true;
         auto scaleControl=row({std::move(zoom),numberField(scaleField,saved.scale,{minScale,maxScale,1})});
+#ifdef _WIN32
         auto appearance=column({label(L"&Тема оформления"),
             comboBox(themeField,{themeNames[0],themeNames[1],themeNames[2],themeNames[3]},int(choice)),
             row({std::move(picker),space()})},7);
 #else
-        auto scaleControl=textField(scaleField,formatNumber(saved.scale));
         auto appearance=column({
             groupBox(L"Тема оформления",button(themeField,themeNames[int(choice)])),
             groupBox(L"Цвет акцента",column({label(L"RGB (#RRGGBB)"),std::move(picker)},5))},12);

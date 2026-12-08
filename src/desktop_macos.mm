@@ -27,13 +27,16 @@ static NSColor* color(std::uint32_t rgb) {
 @end
 
 static bool routeFormTab(NSView* sender,NSEvent* event);
+static bool routeNumberStep(NSView* sender,NSInteger index,NSEvent* event);
 @interface XNFormText : NSTextView
 @property BOOL multiline;
+@property BOOL steppable;
 @property NSInteger limit;
 @property NSInteger itemIndex;
 @end
 @implementation XNFormText
 - (void)keyDown:(NSEvent*)event {
+    if (self.steppable && routeNumberStep(self,self.itemIndex,event)) return;
     if (!routeFormTab(self,event)) [super keyDown:event];
 }
 - (BOOL)becomeFirstResponder {
@@ -289,12 +292,22 @@ static NSBitmapImageRep* rasterRep(const xn::ui::IconRaster& raster) {
 @property(nonatomic, copy) NSArray<NSView*>* tabStops;
 - (void)pressed:(NSButton*)sender;
 @end
+static XNContentView* formRoot(NSView* sender) {
+    NSView* parent=sender;
+    while (parent && ![parent isKindOfClass:XNContentView.class]) parent=parent.superview;
+    return (XNContentView*)parent;
+}
+static bool routeNumberStep(NSView* sender,NSInteger index,NSEvent* event) {
+    if (event.keyCode!=126 && event.keyCode!=125) return false;
+    auto* root=formRoot(sender);
+    if (!root || !root->owner || !root->owner->stepNumber) return false;
+    root->owner->stepNumber(int(index),event.keyCode==126 ? 1 : -1);
+    return true;
+}
 static bool routeFormTab(NSView* sender,NSEvent* event) {
     if (event.keyCode!=48 || (event.modifierFlags &
         (NSEventModifierFlagCommand|NSEventModifierFlagOption|NSEventModifierFlagControl))) return false;
-    NSView* parent=sender;
-    while (parent && ![parent isKindOfClass:XNContentView.class]) parent=parent.superview;
-    NSArray<NSView*>* stops=((XNContentView*)parent).tabStops;
+    NSArray<NSView*>* stops=formRoot(sender).tabStops;
     if (!stops.count) return false;
     NSUInteger i=[stops indexOfObjectIdenticalTo:(id)sender.window.firstResponder];
     if (i==NSNotFound) return false;
@@ -305,7 +318,33 @@ static bool routeFormTab(NSView* sender,NSEvent* event) {
     [box scrollRectToVisible:box.bounds];
     return true;
 }
+@interface XNFormSlider : NSSlider
+@end
+@implementation XNFormSlider
+- (BOOL)acceptsFirstResponder { return self.enabled; }
+- (void)keyDown:(NSEvent*)e {
+    if (routeFormTab(self,e)) return;
+    const xn::desktop::SliderState range{int(self.minValue),int(self.maxValue),int(self.integerValue)};
+    int value;
+    switch (e.keyCode) {
+    case 123: case 126: value=range.moved(-1); break;
+    case 124: case 125: value=range.moved(1); break;
+    case 116: value=range.moved(-1,true); break;
+    case 121: value=range.moved(1,true); break;
+    case 115: value=range.minimum; break;
+    case 119: value=range.maximum; break;
+    default: [super keyDown:e]; return;
+    }
+    self.integerValue=value;
+    [self sendAction:self.action to:self.target];
+}
+@end
 @implementation XNContentView
+- (void)sliderChanged:(NSSlider*)sender {
+    const int value=int(std::lround(sender.doubleValue));
+    sender.integerValue=value;
+    if (owner && owner->slide) owner->slide(int(sender.tag),value);
+}
 - (BOOL)performKeyEquivalent:(NSEvent*)event {
     return routeFormTab(self,event) || [super performKeyEquivalent:event];
 }
@@ -507,7 +546,7 @@ public:
         [v scrollRectToVisible:v.bounds];
         if ([v isKindOfClass:XNEditorBox.class]) v = ((XNEditorBox*)v).editor;
         if (([v isKindOfClass:XNTileView.class] && ((XNTileView*)v)->enabled) ||
-            ([v isKindOfClass:NSButton.class] && ((NSButton*)v).enabled) ||
+            ([v isKindOfClass:NSControl.class] && ((NSControl*)v).enabled) ||
             ([v isKindOfClass:NSTextView.class] && ((NSTextView*)v).editable)) [content.window makeFirstResponder:v];
     }
     void resized() override {
@@ -543,6 +582,11 @@ public:
             } else {
                 if (item.group) {
                     ctrl=[NSBox new];
+                } else if (item.slider) {
+                    auto* slider=[XNFormSlider new];
+                    slider.continuous=YES;
+                    slider.target=content; slider.action=@selector(sliderChanged:);
+                    ctrl=slider;
                 } else if (item.tiles) {
                     ctrl=[XNTileView new];
                 } else if (item.button) {
@@ -580,6 +624,12 @@ public:
             ctrl.frame=NSMakeRect(item.left,item.top,item.width,item.height);
             if (item.group) {
                 NSBox* box=(NSBox*)ctrl; box.title=caption; box.titleFont=font;
+            } else if (item.slider) {
+                auto* slider=(NSSlider*)ctrl;
+                slider.minValue=item.slider->minimum;
+                slider.maxValue=item.slider->maximum;
+                slider.integerValue=item.slider->value;
+                slider.trackFillColor=color(item.selection);
             } else if (item.tiles) {
                 auto* tile=(XNTileView*)ctrl;
                 if (tile->grid!=item.tiles) {
@@ -619,6 +669,7 @@ public:
             } else if (item.editable) {
                 XNEditorBox* box = (XNEditorBox*)ctrl;
                 auto* editor = box.editor;
+                editor.steppable=item.steppable;
                 box->skin.set(model.artwork, &ui::SkinArtwork::fields); box->skinScale = model.scale;
                 box.border = color(item.border); box.needsDisplay = YES;
                 editor.editable = item.enabled; editor.selectable = item.enabled;
@@ -632,7 +683,7 @@ public:
                 field.drawsBackground = YES;
                 field.backgroundColor = color(item.background);
             }
-            if (item.visible && item.enabled && (!item.tab || item.selected) && (item.button || item.editable || item.tiles)) {
+            if (item.visible && item.enabled && !item.stepButton && (!item.tab || item.selected) && (item.button || item.slider || item.editable || item.tiles)) {
                 NSView* target=item.editable ? ((XNEditorBox*)ctrl).editor : ctrl;
                 stops.lastObject.nextKeyView=target;
                 [stops addObject:target];

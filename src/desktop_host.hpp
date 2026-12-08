@@ -1,6 +1,8 @@
 #pragma once
 
 #include <functional>
+#include <cmath>
+#include <optional>
 #include <string>
 #include <vector>
 #include <cstdint>
@@ -24,6 +26,19 @@ struct FormRect {
         return {left,top,std::max(0,std::min(x+w,r.x+r.w)-left),std::max(0,std::min(y+h,r.y+r.h)-top)};
     }
 };
+struct SliderState {
+    int minimum,maximum,value;
+    double fraction() const {
+        return maximum==minimum ? 0.0 : (double(value)-minimum)/(double(maximum)-minimum);
+    }
+    int at(double fraction) const {
+        return int(std::llround(minimum+std::clamp(fraction,0.0,1.0)*(double(maximum)-minimum)));
+    }
+    int moved(int direction,bool page=false) const {
+        const auto step=page ? std::max<int64_t>(1,(int64_t(maximum)-minimum)/10) : 1;
+        return int(std::clamp<int64_t>(int64_t(value)+direction*step,minimum,maximum));
+    }
+};
 struct Item {
     std::string text;
     bool button, enabled;
@@ -42,6 +57,8 @@ struct Item {
     std::uint32_t surface=0,selection=0,onSelection=0,muted=0;
     int port=-1;
     bool visible=true,group=false,tab=false,toggle=false,selected=false;
+    std::optional<SliderState> slider;
+    bool steppable=false, stepButton=false;
     FormRect rect() const { return {left,top,width,height}; }
 };
 struct FormNode {
@@ -72,8 +89,8 @@ struct Content {
             const auto& item = items[node.item];
             if (item.button) {
                 const int caption = textWidth(item.text) + fontSize * 2 + (item.icon ? item.iconSize + fontSize / 2 : 0);
-                node.naturalWidth = item.iconOnly ? node.naturalHeight : std::max(node.naturalWidth, caption);
-            } else if (!item.editable && !item.tiles) node.naturalWidth = textWidth(item.text);
+                node.naturalWidth = (item.iconOnly || item.stepButton) ? node.naturalHeight : std::max(node.naturalWidth, caption);
+            } else if (!item.editable && !item.tiles && !item.slider) node.naturalWidth = textWidth(item.text);
             return;
         }
         int along = node.gap * std::max(0, static_cast<int>(node.children.size()) - 1), across = 0;
@@ -179,7 +196,8 @@ public:
     virtual void resized() {}
     virtual void topmost(bool) = 0;
     std::function<void(int index)> activate;
-    std::function<void(int index,int direction)> stepTab;
+    std::function<void(int index,int direction)> stepTab, stepNumber;
+    std::function<void(int index,int value)> slide;
     std::function<void(int index, const std::string& value)> edited;
     std::function<void()> closePanel;
     virtual void rememberFocus() {}

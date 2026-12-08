@@ -164,6 +164,7 @@ public:
                 content_.items[pressed_].tiles->cancel();
                 releaseTilePointer();
             }
+            if (!hasFocus_ && canFocus(pressed_) && content_.items[pressed_].slider) pressed_=-1;
             if (text_) text_->focus(hasFocus_ && canFocus(focus_) && content_.items[focus_].editable);
             paint(); break;
         case ConfigureNotify:
@@ -179,6 +180,9 @@ public:
                 int track=std::max(1,p.bounds.h-thumb.h);
                 scrollTo(dragPort_,int(double(pointerY_-dragInset_-p.bounds.y)*p.limit()/track));
                 break;
+            }
+            if (canFocus(pressed_) && content_.items[pressed_].slider) {
+                slideAt(pressed_,pointerX_); break;
             }
             int hovered = hit(pointerX_, pointerY_);
             if (canFocus(pressed_) && content_.items[pressed_].tiles) {
@@ -232,6 +236,9 @@ public:
                 }
                 pressed_ = hit(e.xbutton.x, e.xbutton.y);
                 focus(pressed_);
+                if (canFocus(pressed_) && content_.items[pressed_].slider) {
+                    slideAt(pressed_,e.xbutton.x); break;
+                }
                 if (canFocus(pressed_) && content_.items[pressed_].tiles) {
                     const auto& item=content_.items[pressed_];
                     const int x=e.xbutton.x-item.left,y=e.xbutton.y-item.top;
@@ -263,6 +270,9 @@ public:
                 releaseTilePointer();
                 dragging_=false;
                 pressed_ = -1;
+                if (canFocus(clicked) && content_.items[clicked].slider) {
+                    slideAt(clicked,e.xbutton.x); break;
+                }
                 if (canFocus(clicked) && content_.items[clicked].tiles) {
                     const auto& item=content_.items[clicked];
                     item.tiles->release({e.xbutton.x-item.left,e.xbutton.y-item.top,e.xbutton.x_root,e.xbutton.y_root});
@@ -282,6 +292,13 @@ public:
                     return ui::MenuPoint{sx,sy};
                 })) break;
             }
+            if (canFocus(focus_)) {
+                const auto& item=content_.items[focus_];
+                if (item.slider && sliderKey(focus_,*item.slider,key)) break;
+                if (item.steppable && (key==XK_Up || key==XK_Down) && stepNumber) {
+                    stepNumber(focus_,key==XK_Up ? 1 : -1); break;
+                }
+            }
             if (key==XK_Escape && canFocus(pressed_) && content_.items[pressed_].tiles) {
                 content_.items[pressed_].tiles->cancel();
                 releaseTilePointer();
@@ -292,7 +309,7 @@ public:
                 int i = focus_ < 0 && back ? 0 : focus_;
                 for (int n = 0; n < count; ++n) {
                     i = (i + count + (back ? -1 : 1)) % count;
-                    if (canFocus(i) && (!content_.items[i].tab || content_.items[i].selected)) { focus(i); break; }
+                    if (canFocus(i) && !content_.items[i].stepButton && (!content_.items[i].tab || content_.items[i].selected)) { focus(i); break; }
                 }
             } else if (canFocus(focus_) && content_.items[focus_].tab && (key==XK_Left || key==XK_Right) && stepTab) {
                 stepTab(focus_,key==XK_Left ? -1 : 1);
@@ -480,7 +497,7 @@ private:
     }
     bool canFocus(int i) const {
         return i >= 0 && static_cast<size_t>(i) < content_.items.size() &&
-               (content_.items[i].button || content_.items[i].editable || content_.items[i].tiles) &&
+               (content_.items[i].button || content_.items[i].editable || content_.items[i].slider || content_.items[i].tiles) &&
                content_.items[i].visible && content_.items[i].enabled;
     }
     int hit(int x, int y) const {
@@ -665,6 +682,42 @@ private:
         }
         XDestroyImage(image);
     }
+    int thumbRadius(const Item& item) const {
+        return std::min({(item.width-1)/2,(item.height-1)/2,std::max(2,content_.fontSize/2)});
+    }
+    void slideAt(int index,int x) {
+        const auto& item=content_.items[index];
+        const int radius=thumbRadius(item), travel=item.width-1-2*radius;
+        if (slide && travel>0) slide(index,item.slider->at(double(x-item.left-radius)/travel));
+    }
+    bool sliderKey(int index,SliderState slider,KeySym key) {
+        int value;
+        switch (key) {
+        case XK_Left: case XK_Up: value=slider.moved(-1); break;
+        case XK_Right: case XK_Down: value=slider.moved(1); break;
+        case XK_Page_Up: value=slider.moved(-1,true); break;
+        case XK_Page_Down: value=slider.moved(1,true); break;
+        case XK_Home: value=slider.minimum; break;
+        case XK_End: value=slider.maximum; break;
+        default: return false;
+        }
+        if (slide) slide(index,value);
+        return true;
+    }
+    void paintSlider(const Item& item,bool focused) {
+        const int radius=thumbRadius(item), x=item.left+radius, y=item.top+item.height/2;
+        const int travel=item.width-1-2*radius;
+        const int filled=int(std::lround(item.slider->fraction()*travel));
+        XSetForeground(display,gc_,color(item.border).pixel);
+        XFillRectangle(display,handle,gc_,x,y-1,travel+1,3);
+        XSetForeground(display,gc_,color(item.enabled ? item.selection : item.border).pixel);
+        XFillRectangle(display,handle,gc_,x,y-1,filled+1,3);
+        XFillArc(display,handle,gc_,x+filled-radius,y-radius,2*radius+1,2*radius+1,0,360*64);
+        if (focused && hasFocus_) {
+            XSetForeground(display,gc_,color(item.foreground).pixel);
+            XDrawRectangle(display,handle,gc_,item.left,item.top,item.width-1,item.height-1);
+        }
+    }
     void paintTiles(const Item& item,int width,bool focus) {
         using namespace ui::detail;
         int height=item.height;
@@ -722,6 +775,7 @@ private:
             const bool focused = static_cast<int>(i) == focus_, pressed = static_cast<int>(i) == pressed_;
             const auto background = pressed && item.button ? content_.accent : item.background;
             const int row = !item.enabled ? 3 : (item.selected || (item.editable ? focused && hasFocus_ : pressed)) ? 2 : static_cast<int>(i) == hover_ ? 1 : 0;
+            if (item.slider) { paintSlider(item,focused); continue; }
             if (item.group) {
                 XSetForeground(display,gc_,color(item.border).pixel);
                 XDrawRectangle(display,handle,gc_,x,item.top,w-1,item.height-1);

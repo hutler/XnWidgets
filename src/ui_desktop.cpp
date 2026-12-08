@@ -1,5 +1,6 @@
 #include "form_desktop.hpp"
 #include "tile_grid.hpp"
+#include "number_step.hpp"
 #include <algorithm>
 #include <cmath>
 #include <codecvt>
@@ -14,7 +15,7 @@ std::string utf8(const std::wstring& text) {
     return std::wstring_convert<std::codecvt_utf8<wchar_t>>{}.to_bytes(text);
 }
 
-bool editable(Type t) { return t == Type::textField || t == Type::multiline; }
+bool editable(Type t) { return t == Type::textField || t == Type::numberField || t == Type::multiline; }
 bool container(Type t) { return t==Type::row || t==Type::column || t==Type::toolbar; }
 int rowHeight(const Widget& w) {
     if (w.type==Type::groupBox) return 36+rowHeight(w.children.front());
@@ -45,7 +46,11 @@ public:
         host.activate = [this](int i) {
             if (i < 0 || static_cast<size_t>(i) >= controls.size()) return;
             auto& w = *controls[i];
-            if (w.type==Type::tabs) selectPage(w,tabPage(i),true);
+            if (w.type==Type::numberField && w.numberRange) {
+                int part=partIndex(i);
+                if (part) stepNumber(w,part==2);
+            }
+            else if (w.type==Type::tabs) selectPage(w,partIndex(i),true);
             else if (w.enabled && w.type==Type::toggleButton) {
                 w.checked=!w.checked;
                 refresh();
@@ -55,21 +60,32 @@ public:
         };
         host.stepTab=[this](int i,int delta) {
             auto& w=*controls.at(i);
-            if (w.type==Type::tabs) selectPage(w,std::clamp(tabPage(i)+delta,0,int(w.children.size())-1),true);
+            if (w.type==Type::tabs) selectPage(w,std::clamp(partIndex(i)+delta,0,int(w.children.size())-1),true);
         };
+        host.slide=[this](int i,int value) {
+            auto& w=*controls.at(i);
+            if (w.type!=Type::slider || !w.enabled) return;
+            value=std::clamp(value,w.sliderMin,w.sliderMax);
+            if (value==w.sliderPosition) return;
+            w.sliderPosition=value;
+            refresh();
+            if (form.onChange) form.onChange(*this,w.id);
+        };
+        host.stepNumber=[this](int i,int direction) {stepNumber(*controls.at(i),direction>0);};
         host.edited = [this](int i, const std::string& value) {
             auto& w = *controls.at(i);
             auto text = std::wstring_convert<std::codecvt_utf8<wchar_t>>{}.from_bytes(value);
             if (w.text == text) return;
             w.text = std::move(text);
+            if (w.numberRange) refresh();
             if (form.onChange) form.onChange(*this, w.id);
         };
         if (standalone) host.topmost(form.topmost);
         refresh();
         if (!standalone) return;
         for (size_t i = 0; i < controls.size(); ++i)
-            if ((controls[i]->type == Type::button || controls[i]->type==Type::toggleButton || controls[i]->type==Type::tiles || editable(controls[i]->type) ||
-                 (controls[i]->type==Type::tabs && tabPage(i)==controls[i]->selectedIndex)) && controls[i]->enabled) {
+            if ((controls[i]->type == Type::button || controls[i]->type==Type::slider || controls[i]->type==Type::toggleButton || controls[i]->type==Type::tiles || editable(controls[i]->type) ||
+                 (controls[i]->type==Type::tabs && partIndex(i)==controls[i]->selectedIndex)) && controls[i]->enabled) {
                 host.focus(static_cast<int>(i)); break;
             }
     }
@@ -109,6 +125,16 @@ public:
         if (changed) refresh();
         focusWidget(target);
     }
+    std::optional<int> sliderValue(Id id) const override {
+        auto* w=find(id);
+        return w && w->type==Type::slider ? std::optional<int>(w->sliderPosition) : std::nullopt;
+    }
+    void setSliderValue(Id id,int value) override {
+        auto* w=find(id);
+        if (!w || w->type!=Type::slider) return;
+        value=std::clamp(value,w->sliderMin,w->sliderMax);
+        if (value!=w->sliderPosition) { w->sliderPosition=value; refresh(); }
+    }
     int selectedIndex(Id id) const override {
         auto* w=find(id);
         return w && w->type==Type::tabs ? w->selectedIndex : -1;
@@ -139,6 +165,15 @@ private:
     desktop::Window& host;
     std::vector<Widget*> controls;
     std::map<Id,std::shared_ptr<detail::TileGrid>> grids;
+    void stepNumber(Widget& w,bool increase) {
+        if (!w.enabled || !w.numberRange) return;
+        if (auto text=steppedNumberText(w.text,*w.numberRange,increase)) {
+            w.text=std::move(*text);
+            refresh();
+            focusWidget(&w);
+            if (form.onChange) form.onChange(*this,w.id);
+        }
+    }
     void collect(Widget& w) {
         if (w.type==Type::groupBox) controls.push_back(&w);
         if (w.type==Type::tabs) controls.insert(controls.end(),w.children.size(),&w);
@@ -146,6 +181,7 @@ private:
             for (auto& child : w.children) collect(child);
         } else if (w.type!=Type::space) {
             controls.push_back(&w);
+            if (w.type==Type::numberField && w.numberRange) controls.insert(controls.end(),2,&w);
             if (w.type!=Type::tiles) return;
             auto grid=std::make_shared<detail::TileGrid>(w.tileOptions);
             grid->setTileWidth(w.tileWidth);
@@ -170,14 +206,14 @@ private:
     }
     Widget* find(Id id) { return id?locate(form.content,id):nullptr; }
     const Widget* find(Id id) const { return id?locate(form.content,id):nullptr; }
-    int tabPage(size_t i) const {
+    int partIndex(size_t i) const {
         size_t first=i;
         while (first && controls[first-1]==controls[i]) --first;
         return int(i-first);
     }
     void focusWidget(Widget* target) {
         for (size_t i=0;i<controls.size();++i) if (controls[i]==target &&
-            (target->type!=Type::tabs || tabPage(i)==target->selectedIndex)) {host.focus(int(i)); return;}
+            (target->type!=Type::tabs || partIndex(i)==target->selectedIndex)) {host.focus(int(i)); return;}
     }
     void selectPage(Widget& w,int index,bool user) {
         if (index<0 || size_t(index)>=w.children.size()) return;
@@ -248,7 +284,8 @@ private:
             int h = std::max(1, px(rowHeight(w)));
             node.item=static_cast<int>(content.items.size());
             node.naturalHeight=h;
-            if (button) node.naturalWidth=tool ? h : px(88);
+            if (w.type==Type::slider) node.naturalWidth=px(96);
+            else if (button) node.naturalWidth=tool ? h : px(88);
             else if (editable(w.type)) node.naturalWidth=px(w.type==Type::multiline ? 100 : 92);
             else if (w.type==Type::tiles) node.naturalWidth=px(80);
             content.items.push_back({utf8(w.text), button, enabled, 0, h, colors.background,
@@ -269,6 +306,10 @@ private:
                 item.surface=p.surface; item.selection=p.selection; item.onSelection=p.onSelection; item.muted=p.muted;
             }
             item.editable = editable(w.type);
+            if (w.type==Type::slider) {
+                item.slider=desktop::SliderState{w.sliderMin,w.sliderMax,w.sliderPosition};
+                item.selection=colors.accent;
+            }
             item.multiline = w.type == Type::multiline;
             item.maxLength = w.maxLength;
             item.iconOnly = w.showsIconOnly();
@@ -276,6 +317,25 @@ private:
             item.iconSize = std::max(1, px(18));
             item.tooltip = utf8(w.tooltip);
             if (w.shortcut.key > 0 && w.shortcut.key < 128) item.shortcut = static_cast<char>(w.shortcut.key);
+            if (w.type==Type::numberField && w.numberRange) {
+                item.steppable=true;
+                desktop::FormNode row;
+                row.horizontal=true; row.grow=w.grow; node.grow=true;
+                node.naturalWidth=px(60);
+                row.children.push_back(node);
+                const auto value=parseNumber(w.text);
+                for (int direction : {-1,1}) {
+                    desktop::FormNode part;
+                    part.item=int(content.items.size()); part.naturalHeight=h; part.naturalWidth=px(25);
+                    const bool available=enabled && value &&
+                        (direction>0 ? *value<w.numberRange->maximum : *value>w.numberRange->minimum);
+                    content.items.push_back({direction>0 ? "+" : "−",true,available,0,h,p.raised,
+                        available ? p.text : p.muted,p.border});
+                    content.items.back().stepButton=true;
+                    row.children.push_back(part);
+                }
+                return row;
+            }
             item.ctrl = w.shortcut.ctrl;
             item.alt = w.shortcut.alt;
             item.shift = w.shortcut.shift;
@@ -286,6 +346,11 @@ private:
     }
 };
 bool supported(const Widget& w) {
+    if (w.type==Type::numberField && w.numberRange) {
+        const auto& r=*w.numberRange;
+        return std::isfinite(r.minimum) && std::isfinite(r.maximum) && std::isfinite(r.step) && r.minimum<=r.maximum && r.step>0;
+    }
+    if (w.type==Type::slider) return w.sliderMin<=w.sliderPosition && w.sliderPosition<=w.sliderMax;
     if (w.type==Type::tabs) return w.options.size()==w.children.size() && std::all_of(w.children.begin(),w.children.end(),supported);
     if (w.type==Type::groupBox || w.type==Type::scrollArea) return w.children.size()==1 && supported(w.children.front());
     if (w.type==Type::toolbar) return std::all_of(w.children.begin(),w.children.end(),
