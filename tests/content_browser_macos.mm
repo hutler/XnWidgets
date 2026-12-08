@@ -93,17 +93,23 @@ int main() {
                 [rename performClick:nil];
                 auto* field=(NSTextField*)tile.subviews.firstObject;
                 auto* editor=(NSTextView*)field.currentEditor;
-                passed=passed && editor && [editor.string isEqual:@"Oak"];
+                void (^check)(BOOL,NSString*)=^(BOOL ok,NSString* step) {
+                    if (!ok) {
+                        NSLog(@"Rename %@ failed, focus=%@ field=%@ title=%@",step,w.firstResponder,tile.subviews.firstObject,w.title);
+                        passed=false;
+                    }
+                };
+                check(editor && [editor.string isEqual:@"Oak"],@"initial draft");
                 [editor insertText:@"Crate" replacementRange:editor.selectedRange];
                 [editor doCommandBySelector:@selector(insertNewline:)];
-                passed=passed && field.currentEditor==editor && [editor.string isEqual:@"Crate"] && editor.selectedRange.location==5;
+                check(field.currentEditor==editor && [editor.string isEqual:@"Crate"] && editor.selectedRange.location==5,@"rejection and caret");
                 auto oldY=NSMinY(field.frame);
                 [w setContentSize:NSMakeSize(340,600)]; [w displayIfNeeded];
-                passed=passed && NSMinY(field.frame)>oldY;
+                check(NSMinY(field.frame)>oldY,@"reflow");
                 [editor insertText:@"2" replacementRange:editor.selectedRange];
                 [editor doCommandBySelector:@selector(insertNewline:)];
                 key(tile,NSCarriageReturnCharacter);
-                passed=passed && [w.title isEqual:@"Crate2 — Content Browser"] && !tile.subviews.count;
+                check([w.title isEqual:@"Crate2 — Content Browser"] && !tile.subviews.count,@"commit");
                 [rename performClick:nil];
                 field=(NSTextField*)tile.subviews.firstObject;
                 editor=(NSTextView*)field.currentEditor;
@@ -111,9 +117,9 @@ int main() {
                 [editor doCommandBySelector:@selector(cancelOperation:)];
                 [rename performClick:nil];
                 field=(NSTextField*)tile.subviews.firstObject;
-                passed=passed && [field.currentEditor.string isEqual:@"Crate2"];
+                check([field.currentEditor.string isEqual:@"Crate2"],@"Escape");
                 [w makeFirstResponder:tile];
-                passed=passed && !tile.subviews.count;
+                check(!tile.subviews.count,@"focus loss");
                 if (!passed) NSLog(@"Tiles wide=%d kept=%d reversed=%@ drop=%@ title=%@ bounds=%@",
                                     wide,kept,reversed,dropped,w.title,NSStringFromRect(tile.bounds));
                 [w performClose:nil]; break;

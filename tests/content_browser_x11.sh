@@ -56,7 +56,7 @@ wait_title 'Oak, Arch → Crate'
 xdotool mousemove --window "$w" 320 140 click 1 key ctrl+e
 xdotool type Oak
 xdotool key Return
-edit=$(xdotool getwindowfocus)
+edit=$(xdotool getwindowfocus -f)
 geometry=$(xdotool getwindowgeometry --shell "$edit")
 old_y=$(sed -n 's/^Y=//p' <<<"$geometry")
 resize 340
@@ -65,7 +65,11 @@ for ((attempt=0;attempt<80;++attempt)); do
     if ((new_y>old_y)); then break; fi
     sleep .04
 done
-[[ $(xdotool getwindowfocus) == "$edit" && $new_y -gt $old_y ]]
+if [[ $(xdotool getwindowfocus -f) != "$edit" || $new_y -le $old_y ]]; then
+    echo "Expected focused editor $edit to move down from $old_y, got $new_y, focus $(xdotool getwindowfocus -f)" >&2
+    xwininfo -id "$w" -tree >&2
+    exit 1
+fi
 xdotool type 2
 xdotool key Return Return
 wait_title Oak2
