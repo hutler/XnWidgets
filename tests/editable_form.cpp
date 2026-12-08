@@ -62,7 +62,7 @@ struct Fixture {
         if (docked) {
             expect(!work.form(inspector),"form before mount");
             auto invalid = definition();
-            invalid.content = ui::row({ui::label(L"Unsupported layout")});
+            invalid.content = ui::row({ui::column({ui::checkBox(77,L"Unsupported control",false)})});
             expect(!work.addPanel({30,L"Invalid",invalid}),"unsupported form accepted");
             if (!work.addPanel({inspector,L"Inspector",definition()}) ||
                 !work.addPanel({object,L"Object",ui::Form{}}) ||

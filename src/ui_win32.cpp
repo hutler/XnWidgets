@@ -17,6 +17,8 @@
 #include <deque>
 #include <utility>
 
+#include "form_axis.hpp"
+
 namespace xn::ui {
 namespace {
 
@@ -974,15 +976,11 @@ void Dialog::place(Item& item, int x, int y, int width, int height) {
     int extra = std::max<int>(0, horizontal ? width - item.minimum.cx : height - heightAt(item, width));
     int growing = static_cast<int>(std::count_if(item.children.begin(), item.children.end(),
         [](const Item& child) { return child.widget->grow; }));
+    detail::FormAxis axis{extra, growing};
     const int end = horizontal ? x + width : y + height;
     for (Item& child : item.children) {
-        int length = horizontal ? child.minimum.cx : heightAt(child, width);
-        if (child.widget->grow) {
-            const int share = extra / growing--;
-            length += share;
-            extra -= share;
-        }
-        length = std::min(length, std::max(0, end - (horizontal ? x : y)));
+        const int length = axis.take(horizontal ? child.minimum.cx : heightAt(child, width),
+                                     child.widget->grow, end - (horizontal ? x : y));
         if (horizontal) {
             const bool fillHeight = child.divider || child.scroll || child.tabs || child.collection ||
                 child.widget->type == Type::groupBox || child.widget->type == Type::frame;

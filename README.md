@@ -5,7 +5,7 @@ XnWidgets is an AI-first C++17 library for building native desktop tools. A codi
 ## Features
 
 - **Multi-window docking.** Drag panels between windows and monitors with drop previews. Restore tabs, split sizes, floating windows and hidden panels after a restart. [Docking guide](docs/docking.md)
-- **Forms and widgets.** Embed text fields, multiline editors and icon toolbars in dock panels. The Windows widget set also includes property grids, virtual tables, sliders, numeric fields and color pickers. [Windows gallery](examples/gallery.cpp)
+- **Forms and widgets.** Nest rows and columns of fields and buttons in windows or dock panels. Growing children share spare space. Tab and Shift+Tab follow declaration order. The Windows widget set also includes property grids, virtual tables, sliders, numeric fields and color pickers. [Windows gallery](examples/gallery.cpp)
 - **Asset tiles and object trees.** Double-click a tile’s name to rename it or its preview to open the asset. Browse on-demand thumbnails, box-select tiles and drag the group. Stable IDs preserve selection when the list changes. Object trees also support moving several nodes together. [Asset tiles](docs/asset-tiles.md) · [Object trees](docs/keyed-tree.md)
 - **Editor extensions.** Build nested node graphs, move and trim sequencer clips, edit Bézier curves and gradients, or drag range handles. [Nodes and sequencer](docs/editor-extensions.md) · [Curve Studio](docs/curve-tools.md)
 - **Engine viewports and 3D handles.** Embed a native render target that survives undocking. Add translation, rotation and scale handles to an engine-owned viewport. [Viewport lifecycle](docs/native-viewport.md) · [3D gizmos](docs/engine-gizmo.md)
@@ -27,7 +27,7 @@ XnWidgets is an AI-first C++17 library for building native desktop tools. A codi
 
 ## What runs where
 
-| Platform | Native UI in 0.32.0 |
+| Platform | Native UI in 0.33.0 |
 | --- | --- |
 | Windows 10/11 | Forms, themes, menus, property grids, trees and virtual tables. Dock panels between top-level windows and monitors, then save and restore the layout. |
 | Linux (X11 or XWayland) | Standalone and docked forms with labels, buttons, icon toolbars, asset tiles and single-line or multiline text editing. Workspaces also host X11 render targets, painted surfaces and multi-select trees, and persist dock layouts. |
@@ -65,6 +65,7 @@ On Windows x64, extract the release ZIP and run an executable. The Linux x86-64 
 | `XnBasic` | Try the same two-button counter as on Linux and macOS. |
 | `XnTextInspector` | Select part of **Name**, drag the **Inspector** tab outside the window, then type. The selection is replaced and **Object** shows the updated name. Dock the panel again to continue editing. |
 | `XnToolbar` | Click the plus to increment the counter or the curved arrow to reset it. Hover to see the command descriptions. [Toolbar API](docs/collections.md#icon-toolbars) |
+| `XnNestedForm` | Narrow the form to resize both field columns. Tab through Name, Folder, Preview and Close. Shift+Tab reverses the order. Preview shows the entered path in the title. |
 | `XnContentBrowser` | Click **Oak**, Shift-click **Crate**, then Ctrl-click **Steel** (⌘-click on macOS) to leave Oak and Crate selected. Refresh the list and drag either tile onto **Arch** to move both before it. |
 | `XnCurveStudio` | Drag a Bézier handle, double-click the gradient to add a color stop, then drag the preview range handles. |
 | `XnSkinPreview` | Switch between Cobalt and the base theme, change the form scale, then open the dock preview to drag a skinned tab between windows. |

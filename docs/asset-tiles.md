@@ -25,7 +25,7 @@ Here `previews`, `inspector`, and `openAsset` are application-owned. The [comple
 - Use `setItems(std::move(next))` on the mounted tile view to replace the snapshot and its thumbnail provider. Surviving IDs stay selected. If the primary asset disappears, the first selected survivor in display order becomes primary. An empty selection has ID zero. Duplicate or nonpositive IDs reject the update and preserve the prior snapshot.
 - Call `select(id)` for a silent programmatic selection, or `select(0)` to clear it. Programmatic updates do not send user events. Refresh dependent views after replacing a snapshot.
 - Use `setTileWidth(logicalPixels)` to change density. Width is clamped to 64–320 logical pixels. The viewport wraps at its actual width and scrolls vertically. Click to select, use the arrows, Home, End or Page Up/Down to navigate, and press Enter or double-click to activate.
-- Borrow the controller from the mounted form. Multiple widgets and multiple mounted copies have independent selections and scroll positions. On Linux and macOS put a growing grid last in a column to fill the remaining height; use `minViewportHeight` for a fixed-height row.
+- Borrow the controller from the mounted form. Multiple widgets and multiple mounted copies have independent selections and scroll positions. A growing grid shares extra space along its parent’s axis. Use `minViewportHeight` for its natural height and set `grow = false` for a fixed-height row in a column.
 
 ## Group selection and drag
 

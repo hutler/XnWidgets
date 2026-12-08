@@ -74,7 +74,8 @@ public:
                 cursors_[i]={};
         }
         content_ = content;
-        content_.layout([this](const std::string& text) { return textWidth(text); });
+        content_.measure(content_.root,[this](const std::string& text) { return textWidth(text); });
+        content_.arrange(width_,height_);
         for (size_t i=0;i<content_.items.size();++i) {
             auto grid=content_.items[i].tiles;
             if (!grid || grid->openEditor) continue;
@@ -95,8 +96,7 @@ public:
     void redrawItem(int i) override {
         if (i<0 || size_t(i)>=content_.items.size()) return;
         const auto& item=content_.items[i];
-        const int width=width_-item.left-content_.padding,height=itemHeight(item);
-        if (width>0 && height>0) XClearArea(display,handle,item.left,item.top,width,height,True);
+        if (item.width>0 && item.height>0) XClearArea(display,handle,item.left,item.top,item.width,item.height,True);
     }
     void focus(int i) override {
         if (!canFocus(i)) return;
@@ -144,7 +144,11 @@ public:
             }
             if (text_) text_->focus(hasFocus_ && canFocus(focus_) && content_.items[focus_].editable);
             paint(); break;
-        case ConfigureNotify: width_ = e.xconfigure.width; height_=e.xconfigure.height; hover_ = hit(pointerX_, pointerY_); paint(); break;
+        case ConfigureNotify:
+            width_=e.xconfigure.width; height_=e.xconfigure.height;
+            content_.arrange(width_,height_);
+            if (editingTile_>=0) positionNameEditor(editorRect_);
+            hover_=hit(pointerX_,pointerY_); paint(); break;
         case MotionNotify: {
             pointerX_ = e.xmotion.x; pointerY_ = e.xmotion.y;
             int hovered = hit(pointerX_, pointerY_);
@@ -269,6 +273,7 @@ private:
         field.text=draft; field.editable=true; field.enabled=true; field.height=editorRect_.h;
         field.background=tile.background; field.foreground=tile.foreground; field.border=tile.border;
         form.items.push_back(std::move(field));
+        form.root.item=0;
         nameEditor_->present(form);
     }
     bool openNameEditor(size_t i,ui::detail::TileRect r,const std::wstring& draft) {
@@ -355,9 +360,6 @@ private:
         default: return {};
         }
     }
-    int itemHeight(const Item& item) const {
-        return item.fillHeight ? std::max(0,height_-item.top-content_.padding) : item.height;
-    }
     bool canFocus(int i) const {
         return i >= 0 && static_cast<size_t>(i) < content_.items.size() &&
                (content_.items[i].button || content_.items[i].editable || content_.items[i].tiles) && content_.items[i].enabled;
@@ -366,8 +368,8 @@ private:
         if (x < content_.padding || x >= width_ - content_.padding) return -1;
         for (size_t i = 0; i < content_.items.size(); ++i) {
             const auto& item = content_.items[i];
-            if (x >= item.left && (!item.tool || x < item.left + item.width) &&
-                y >= item.top && y < item.top + itemHeight(item) && canFocus(static_cast<int>(i)))
+            if (x >= item.left && x < item.left + item.width &&
+                y >= item.top && y < item.top + item.height && canFocus(static_cast<int>(i)))
                 return static_cast<int>(i);
         }
         return -1;
@@ -548,7 +550,7 @@ private:
     }
     void paintTiles(const Item& item,int width,bool focus) {
         using namespace ui::detail;
-        int height=itemHeight(item);
+        int height=item.height;
         if (!height) return;
         auto& grid=*item.tiles;
         grid.resize(width,height,content_.scale);
@@ -584,9 +586,11 @@ private:
         const auto* art = content_.artwork && !contrast_.enabled() ? content_.artwork.get() : nullptr;
         for (size_t i = 0; i < content_.items.size(); ++i) {
             const auto& item = content_.items[i];
-            const int x = item.left, available = width_ - x - content_.padding;
-            const int w = item.tool ? std::min(item.width, available) : available;
-            if (w < 1) continue;
+            const int x=item.left, w=item.width;
+            if (w<1 || item.height<1) {
+                if (item.tiles) item.tiles->resize(w,item.height,content_.scale);
+                continue;
+            }
             if (item.tiles) { paintTiles(item,w,hasFocus_ && int(i)==focus_); continue; }
             const bool focused = static_cast<int>(i) == focus_, pressed = static_cast<int>(i) == pressed_;
             const auto background = pressed && item.button ? content_.accent : item.background;

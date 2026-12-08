@@ -277,21 +277,12 @@ static NSBitmapImageRep* rasterRep(const xn::ui::IconRaster& raster) {
     xn::desktop::Window* owner;
 }
 @property(nonatomic, strong) NSColor* fill;
-@property CGFloat padding;
 - (void)pressed:(NSButton*)sender;
 @end
 @implementation XNContentView
 - (BOOL)isFlipped { return YES; }
 - (void)resizeSubviewsWithOldSize:(NSSize)oldSize {
-    [super resizeSubviewsWithOldSize:oldSize];
-    // Dock children start at zero size and can shrink below the column padding.
-    for (NSView* control in self.subviews) if (control.autoresizingMask & NSViewWidthSizable) {
-        NSRect frame = control.frame;
-        frame.size.width = std::max<CGFloat>(1,NSWidth(self.bounds)-2*self.padding);
-        if (control.autoresizingMask & NSViewHeightSizable)
-            frame.size.height=std::max<CGFloat>(0,NSHeight(self.bounds)-frame.origin.y-self.padding);
-        control.frame = frame;
-    }
+    if (owner) owner->resized();
 }
 - (void)drawRect:(NSRect)rect {
     [self.fill setFill];
@@ -318,6 +309,7 @@ static NSBitmapImageRep* rasterRep(const xn::ui::IconRaster& raster) {
 }
 @end
 @implementation XNSkinButton
+- (BOOL)canBecomeKeyView { return self.enabled && !self.hiddenOrHasHiddenAncestor; }
 - (BOOL)wantsUpdateLayer { return NO; }
 - (void)updateTrackingAreas {
     [super updateTrackingAreas];
@@ -383,6 +375,7 @@ NSImage* buttonImage(const ui::Icon& icon, int side) {
 }
 
 class AppKitWindow final : public Window {
+    Content model;
 public:
     XNContentView* content;
     NSView* pendingFocus = nil;
@@ -429,16 +422,24 @@ public:
             ([v isKindOfClass:NSButton.class] && ((NSButton*)v).enabled) ||
             ([v isKindOfClass:NSTextView.class] && ((NSTextView*)v).editable)) [content.window makeFirstResponder:v];
     }
+    void resized() override {
+        model.arrange(int(NSWidth(content.bounds)),int(NSHeight(content.bounds)));
+        for (size_t i=0; i<model.items.size() && i<content.subviews.count; ++i) {
+            const auto& item=model.items[i];
+            content.subviews[i].frame=NSMakeRect(item.left,item.top,item.width,item.height);
+        }
+    }
     void present(const Content& source) override {
-        auto model = source;
+        model=source;
         NSFont* font = [NSFont systemFontOfSize:model.fontSize];
-        model.layout([&](const std::string& text) {
+        model.measure(model.root,[&](const std::string& text) {
             NSString* caption = [NSString stringWithUTF8String:text.c_str()];
             return int(std::ceil([caption sizeWithAttributes:@{NSFontAttributeName:font}].width));
         });
         content.fill = color(model.background);
-        content.padding = model.padding;
+        model.arrange(int(NSWidth(content.bounds)),int(NSHeight(content.bounds)));
         content.needsDisplay = YES;
+        NSView *first=nil, *previous=nil;
         for (size_t i = 0; i < model.items.size(); ++i) {
             const auto& item = model.items[i];
             NSView* ctrl;
@@ -479,10 +480,7 @@ public:
                 ((NSControl*)ctrl).enabled = item.enabled;
                 ((NSControl*)ctrl).font = font;
             }
-            ctrl.autoresizingMask = item.tool ? NSViewMaxXMargin : NSViewWidthSizable;
-            CGFloat height=item.fillHeight ? std::max<CGFloat>(0,NSHeight(content.bounds)-item.top-model.padding) : item.height;
-            ctrl.frame = NSMakeRect(item.left, item.top, item.tool ? item.width :
-                std::max<CGFloat>(1, content.bounds.size.width - 2 * model.padding), height);
+            ctrl.frame=NSMakeRect(item.left,item.top,item.width,item.height);
             if (item.tiles) {
                 auto* tile=(XNTileView*)ctrl;
                 if (tile->grid!=item.tiles) {
@@ -492,9 +490,6 @@ public:
                 tile->scale=model.scale; tile->font=font; tile->enabled=item.enabled;
                 tile->palette={item.background,item.surface,item.surface,item.selection,item.foreground,item.muted,
                                item.border,model.accent,item.foreground,item.onSelection};
-                if (item.fillHeight) {
-                    tile.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
-                }
                 tile.needsDisplay=YES;
                 tile->grid->resize(int(NSWidth(tile.bounds)),int(NSHeight(tile.bounds)),model.scale);
                 tile->nameField.font=font;
@@ -533,7 +528,14 @@ public:
                 field.drawsBackground = YES;
                 field.backgroundColor = color(item.background);
             }
+            if (item.enabled && (item.button || item.editable || item.tiles)) {
+                NSView* target=item.editable ? ((XNEditorBox*)ctrl).editor : ctrl;
+                if (previous) previous.nextKeyView=target;
+                else first=target;
+                previous=target;
+            }
         }
+        previous.nextKeyView=first;
     }
 };
 }

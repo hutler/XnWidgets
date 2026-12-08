@@ -51,5 +51,5 @@ xdotool key ctrl+v
 sleep .15
 click 105
 xdotool key ctrl+End Return F8 e
-click 218
+xdotool key Tab space
 wait "$pid"
