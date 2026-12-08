@@ -379,7 +379,11 @@ static bool routeFormTab(NSView* sender,NSEvent* event) {
     if (owner && owner->edited) owner->edited(int(text.itemIndex), text.string.UTF8String ?: "");
 }
 - (void)textDidBeginEditing:(NSNotification*)note { ((NSView*)note.object).enclosingScrollView.superview.needsDisplay=YES; }
-- (void)textDidEndEditing:(NSNotification*)note { ((NSView*)note.object).enclosingScrollView.superview.needsDisplay=YES; }
+- (void)textDidEndEditing:(NSNotification*)note {
+    XNFormText* text=note.object;
+    text.enclosingScrollView.superview.needsDisplay=YES;
+    if (owner && owner->editFinished) owner->editFinished(int(text.itemIndex));
+}
 @end
 
 @interface XNSkinButton : NSButton {
@@ -674,6 +678,7 @@ public:
                 slider.maxValue=item.slider->maximum;
                 slider.integerValue=item.slider->value;
                 slider.trackFillColor=color(item.selection);
+                if (caption.length) [slider setAccessibilityLabel:caption];
             } else if (item.tiles) {
                 auto* tile=(XNTileView*)ctrl;
                 if (tile->grid!=item.tiles) {

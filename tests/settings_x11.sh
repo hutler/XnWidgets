@@ -35,6 +35,15 @@ expect_background() {
     done
     echo "Expected background #$1, got #$actual" >&2; return 1
 }
+expect_header_accent() {
+    # The active page has an accent border outside the picker and its swatch.
+    for ((attempt=0;attempt<25;attempt++)); do
+        if import -window "$w" -crop 330x38+12+14 -depth 8 -format '%c' histogram:info:- |
+            awk -v rgb="#$1" 'index(toupper($0),rgb){found=1} END{exit !found}'; then return 0; fi
+        sleep .03
+    done
+    echo "Missing accent #$1 on the active tab" >&2; return 1
+}
 popup_id() {
     local id
     for id in $(xwininfo -root -children | awk '$1 ~ /^0x/ {print $1}'); do
@@ -85,7 +94,17 @@ xdotool key space Down Return
 expect_background 231E2B
 [[ ! -e $config/XnWidgets/settings ]]
 xdotool key Tab
-value '#123ABC'
+value '#1039BB'
+expect_header_accent 1039BB
+xdotool key Tab Right Right Tab Right Tab Right
+expect_header_accent 123ABC
+xdotool key shift+Tab shift+Tab shift+Tab
+expect_number '#123ABC'
+# An incomplete hex draft never replaces the last RGB choice.
+value '#F'
+xdotool key Tab shift+Tab
+expect_number '#123ABC'
+[[ ! -e $config/XnWidgets/settings ]]
 # Return to General, then Appearance. The edits must survive both switches.
 click 50 35
 click 150 35
@@ -115,7 +134,11 @@ xdotool key shift+Tab Left Tab
 expect_number 112
 expect_background 231E2B
 click 160 36
+expect_header_accent 123ABC
+xdotool key Tab Tab
+expect_number '#123ABC'
+xdotool key shift+Tab
 # Up from the restored Custom option must select Dark.
-xdotool key Tab space Up Return
+xdotool key space Up Return
 expect_background 1A1E23
 grep -Fx '112.5 1 3 1194684' "$file"

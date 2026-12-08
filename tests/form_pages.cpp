@@ -28,7 +28,7 @@ int main() {
         Form f;
         f.content=tabs(1,{{L"A",scrollArea(groupBox(L"Group",textField(2,L"first")))},
                           {L"B",tabs(3,{{L"Outer",label(L"Empty")},{L"Inner",column({textField(4,L"second"),slider(5,-90000,90000,0),
-                            numberField(6,0,{-2,2,.25}),comboBox(7,{L"Same",L"Same",L"Third"},1),comboBox(8,{})})}})}});
+                            numberField(6,0,{-2,2,.25}),comboBox(7,{L"Same",L"Same",L"Third"},1),comboBox(8,{}),colorPicker(9,L"Accent",0),colorPicker(10,L"Ink",0xffffff)})}})}});
         std::vector<Id> changes;
         f.onChange=[&](FormView&,Id id){changes.push_back(id);};
         require(supportsDesktopForm(f),"root and nested tabs are supported");
@@ -79,6 +79,30 @@ int main() {
         view->setEnabled(7,false);
         host.choose(combo,0);
         require(view->selectedIndex(7)==1 && changes==std::vector<Id>{7},"one notification per committed choice");
+        changes.clear();
+        view->setSelectedIndex(1,0);
+        view->setColorValue(9,0xff123456);
+        require(view->colorValue(9)==0x123456u && view->colorValue(10)==0xffffffu && !view->colorValue(7) &&
+                changes.empty(),"silent 24-bit update on a hidden picker");
+        view->focus(9);
+        const int hex=host.focused;
+        require(host.content.items[hex].editable && host.content.items[hex].text=="#123456","focus reveals exact hex field");
+        host.edited(hex,"#00xx77");
+        require(view->colorValue(9)==0x123456u && changes.empty(),"invalid draft is local");
+        host.edited(hex,"#000000");
+        host.edited(hex,"#000000");
+        require(view->colorValue(9)==0u && changes==std::vector<Id>{9},"black is a valid color and repeats are silent");
+        host.slide(hex+2,0x12);
+        host.slide(hex+4,0x34);
+        host.slide(hex+6,0x56);
+        require(host.content.items[hex].text=="#123456" && view->colorValue(9)==0x123456u &&
+                view->colorValue(10)==0xffffffu && changes==std::vector<Id>{9,9,9,9},"independent RGB channels notify once");
+        host.edited(hex,"#F");
+        host.editFinished(hex);
+        view->setEnabled(9,false);
+        host.slide(hex+2,0xff);
+        require(host.content.items[hex].text=="#123456" && !host.content.items[hex+2].enabled &&
+                changes.size()==4,"unfinished input is restored and a disabled picker keeps its value");
         return 0;
     } catch (const std::exception& e) {std::cerr<<e.what()<<'\n'; return 1;}
 }

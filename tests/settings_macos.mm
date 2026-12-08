@@ -38,10 +38,17 @@ bool trackTheme(NSPopUpButton* combo, bool cancel) {
     [timer invalidate];
     return step>=keys.count && step<=keys.count+6;
 }
-bool background(NSView* root, unsigned rgb) {
-    NSColor* fill=[[root valueForKey:@"fill"] colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+bool matchesRGB(NSColor* color, unsigned rgb) {
+    NSColor* fill=[color colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
     return fill && std::lround(fill.redComponent*255)==(rgb>>16) &&
         std::lround(fill.greenComponent*255)==((rgb>>8)&255) && std::lround(fill.blueComponent*255)==(rgb&255);
+}
+bool background(NSView* root, unsigned rgb) { return matchesRGB([root valueForKey:@"fill"],rgb); }
+NSSlider* channel(NSView* v,NSString* label) {
+    if (v.hiddenOrHasHiddenAncestor) return nil;
+    if ([v isKindOfClass:NSSlider.class] && [v.accessibilityLabel isEqual:label]) return (NSSlider*)v;
+    for (NSView* child in v.subviews) if (auto* found=channel(child,label)) return found;
+    return nil;
 }
 void replace(NSTextView* editor,NSString* s) {
     [editor.window makeFirstResponder:editor];
@@ -75,7 +82,9 @@ int main(int argc,char**) {
                     passed=passed && field(@"112") && slider.integerValue==112;
                     [button(@"Оформление") performClick:nil];
                     auto* combo=(NSPopUpButton*)find(root,NSPopUpButton.class);
-                    passed=passed && [combo.titleOfSelectedItem isEqual:@"Своя"] && background(root,0x231e2b);
+                    passed=passed && [combo.titleOfSelectedItem isEqual:@"Своя"] && background(root,0x231e2b) &&
+                        field(@"#123ABC") && channel(root,@"R").integerValue==0x12 && channel(root,@"G").integerValue==0x3a &&
+                        channel(root,@"B").integerValue==0xbc && matchesRGB(slider.trackFillColor,0x123abc);
                     [w performClose:nil]; break;
                 }
                 auto* general=button(@"Общие"), *appearance=button(@"Оформление");
@@ -122,15 +131,26 @@ int main(int argc,char**) {
                 themes=themes && canceled && picked && background(root,0xf3f5f6);
                 select(2);
                 themes=themes && background(root,0x1a1e23);
+                themes=themes && !channel(root,@"R").enabled && !field(@"#E7A5ED").editable;
                 select(3);
                 themes=themes && background(root,0x231e2b) && demo::loadSettings().choice==demo::ThemeChoice::system;
                 auto* accent=field(@"#E7A5ED");
                 [accent.enclosingScrollView.superview scrollRectToVisible:accent.enclosingScrollView.superview.bounds];
-                replace(accent,@"#123ABC");
+                replace(accent,@"#1039BB");
+                auto* red=channel(root,@"R"), *green=channel(root,@"G"), *blue=channel(root,@"B");
+                bool live=red.enabled && green.enabled && blue.enabled && red.integerValue==0x10 &&
+                    green.integerValue==0x39 && blue.integerValue==0xbb && matchesRGB(slider.trackFillColor,0x1039bb);
+                key(red,124,NSRightArrowFunctionKey); key(red,124,NSRightArrowFunctionKey);
+                key(green,124,NSRightArrowFunctionKey); key(blue,124,NSRightArrowFunctionKey);
+                live=live && field(@"#123ABC")==accent && matchesRGB(slider.trackFillColor,0x123abc) &&
+                    demo::loadSettings().accent==0xe7a5ed;
+                replace(accent,@"#F");
+                [w makeFirstResponder:red];
+                live=live && field(@"#123ABC")==accent && matchesRGB(slider.trackFillColor,0x123abc);
                 [general performClick:nil];
                 bool retained=field(@"Compact")==title && field(@"112,5")==scale && toggle.state==NSControlStateValueOn;
                 [appearance performClick:nil];
-                bool appearanceKept=themes && field(@"#123ABC")==accent && [combo.titleOfSelectedItem isEqual:@"Своя"];
+                bool appearanceKept=themes && live && field(@"#123ABC")==accent && [combo.titleOfSelectedItem isEqual:@"Своя"];
                 [button(@"Применить") performClick:nil];
                 auto s=demo::loadSettings();
                 passed=synced && title && scale && accent && compact && bottom && hidden && retained && appearanceKept &&

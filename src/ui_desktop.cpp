@@ -1,6 +1,7 @@
 #include "form_desktop.hpp"
 #include "tile_grid.hpp"
 #include "number_step.hpp"
+#include "color_picker_desktop.hpp"
 #include <algorithm>
 #include <cmath>
 #include <codecvt>
@@ -25,6 +26,7 @@ int rowHeight(const Widget& w) {
         for (auto& page:w.children) height=std::max(height,rowHeight(page));
         return w.children.empty()?0:32+height;
     }
+    if (w.type==Type::colorPicker) return detail::DesktopColorPicker::naturalHeight;
     if (w.type==Type::space) return 0;
     if (container(w.type)) {
         int height=0;
@@ -70,7 +72,15 @@ public:
         };
         host.slide=[this](int i,int value) {
             auto& w=*controls.at(i);
-            if (w.type!=Type::slider || !w.enabled) return;
+            if (!w.enabled) return;
+            if (w.type==Type::colorPicker) {
+                if (auto rgb=detail::DesktopColorPicker::moveChannel(w.color,partIndex(i),value)) {
+                    colorDrafts.erase(&w);
+                    commitColor(w,*rgb);
+                }
+                return;
+            }
+            if (w.type!=Type::slider) return;
             value=std::clamp(value,w.sliderMin,w.sliderMax);
             if (value==w.sliderPosition) return;
             w.sliderPosition=value;
@@ -80,17 +90,27 @@ public:
         host.stepNumber=[this](int i,int direction) {stepNumber(i,direction>0);};
         host.edited = [this](int i, const std::string& value) {
             auto& w = *controls.at(i);
+            if (w.type==Type::colorPicker) {
+                if (w.enabled && partIndex(i)==detail::DesktopColorPicker::hexPart) {
+                    colorDrafts[&w]=value;
+                    if (auto rgb=detail::DesktopColorPicker::parse(value)) commitColor(w,*rgb);
+                }
+                return;
+            }
             auto text = std::wstring_convert<std::codecvt_utf8<wchar_t>>{}.from_bytes(value);
             if (w.text == text) return;
             w.text = std::move(text);
             if (w.numberRange) refresh();
             if (form.onChange) form.onChange(*this, w.id);
         };
+        host.editFinished=[this](int i) {
+            if (i>=0 && size_t(i)<controls.size() && colorDrafts.erase(controls[i])) refresh();
+        };
         if (standalone) host.topmost(form.topmost);
         refresh();
         if (!standalone) return;
         for (size_t i = 0; i < controls.size(); ++i)
-            if ((controls[i]->type == Type::button || controls[i]->type==Type::comboBox || controls[i]->type==Type::slider || controls[i]->type==Type::toggleButton || controls[i]->type==Type::tiles || editable(controls[i]->type) ||
+            if (((controls[i]->type==Type::colorPicker && partIndex(i)==detail::DesktopColorPicker::hexPart) || controls[i]->type == Type::button || controls[i]->type==Type::comboBox || controls[i]->type==Type::slider || controls[i]->type==Type::toggleButton || controls[i]->type==Type::tiles || editable(controls[i]->type) ||
                  (controls[i]->type==Type::tabs && partIndex(i)==controls[i]->selectedIndex)) && controls[i]->enabled) {
                 host.focus(static_cast<int>(i)); break;
             }
@@ -122,7 +142,7 @@ public:
         return true;
     }
     void setEnabled(Id id, bool value) override {
-        if (auto* w = find(id)) { w->enabled = value; refresh(); }
+        if (auto* w = find(id)) { w->enabled = value; if (!value) colorDrafts.erase(w); refresh(); }
     }
     void focus(Id id) override {
         if (!id) return;
@@ -165,6 +185,17 @@ public:
         auto* w=find(id);
         if (w && w->type==Type::toggleButton && w->checked!=checked) {w->checked=checked; refresh();}
     }
+    std::optional<Color> colorValue(Id id) const override {
+        auto* w=find(id);
+        return w && w->type==Type::colorPicker ? std::optional<Color>(w->color) : std::nullopt;
+    }
+    void setColorValue(Id id,Color value) override {
+        if (auto* w=find(id); w && w->type==Type::colorPicker) {
+            w->color=value & 0xffffff;
+            colorDrafts.erase(w);
+            refresh();
+        }
+    }
     std::optional<Color> chooseColor(Color) override { return {}; }
     void close() override { if (host.closePanel) host.closePanel(); else host.close(); }
     void closeWithResult(int code) override { result = code; close(); }
@@ -174,6 +205,13 @@ private:
     desktop::Window& host;
     std::vector<Widget*> controls;
     std::map<Id,std::shared_ptr<detail::TileGrid>> grids;
+    std::map<const Widget*,std::string> colorDrafts;
+    void commitColor(Widget& w,Color rgb) {
+        const bool changed=w.color!=rgb;
+        w.color=rgb;
+        refresh();
+        if (changed && form.onChange) form.onChange(*this,w.id);
+    }
     void stepNumber(int editor,bool increase) {
         auto& w=*controls.at(editor);
         if (!w.enabled || !w.numberRange) return;
@@ -191,6 +229,7 @@ private:
             for (auto& child : w.children) collect(child);
         } else if (w.type!=Type::space) {
             controls.push_back(&w);
+            if (w.type==Type::colorPicker) controls.insert(controls.end(),detail::DesktopColorPicker::partCount-1,&w);
             if (w.type==Type::numberField && w.numberRange) controls.insert(controls.end(),2,&w);
             if (w.type!=Type::tiles) return;
             auto grid=std::make_shared<detail::TileGrid>(w.tileOptions);
@@ -223,6 +262,7 @@ private:
     }
     void focusWidget(Widget* target) {
         for (size_t i=0;i<controls.size();++i) if (controls[i]==target &&
+            (target->type!=Type::colorPicker || partIndex(i)==detail::DesktopColorPicker::hexPart) &&
             (target->type!=Type::tabs || partIndex(i)==target->selectedIndex)) {host.focus(int(i)); return;}
     }
     void selectOption(Widget& w,int index,bool user) {
@@ -240,6 +280,7 @@ private:
         if (focus>=0 && w.selectedIndex>=0) {
             auto* old=controls.at(focus);
             restore=old==&w || (old->id && locate(w.children[w.selectedIndex],old->id)==old);
+            if (restore) colorDrafts.erase(old);
         }
         w.selectedIndex=index;
         refresh();
@@ -299,6 +340,13 @@ private:
             state.disabled = !enabled;
             auto colors = controlPaint(p, w.type, rule == theme.controls.end() ? nullptr : &rule->second,
                                        w.style.get(), state);
+            if (w.type==Type::colorPicker) {
+                const auto draft=colorDrafts.find(&w);
+                const auto hex=draft==colorDrafts.end() ? utf8(formatColor(w.color)) : draft->second;
+                auto picker=detail::DesktopColorPicker::layout(content,utf8(w.text),hex,w.color,enabled,p,colors,px);
+                picker.grow=w.grow;
+                return picker;
+            }
             bool button = w.type == Type::button || w.type==Type::toggleButton;
             int h = std::max(1, px(rowHeight(w)));
             node.item=static_cast<int>(content.items.size());
@@ -384,7 +432,7 @@ bool supported(const Widget& w) {
     if (w.type==Type::toolbar) return std::all_of(w.children.begin(),w.children.end(),
         [](const Widget& button){return button.type==Type::button;});
     if (container(w.type)) return std::all_of(w.children.begin(),w.children.end(),supported);
-    return w.type==Type::comboBox || w.type==Type::space || w.type==Type::label || w.type==Type::button || w.type==Type::toggleButton || editable(w.type) ||
+    return w.type==Type::colorPicker || w.type==Type::comboBox || w.type==Type::space || w.type==Type::label || w.type==Type::button || w.type==Type::toggleButton || editable(w.type) ||
            (w.type==Type::tiles && w.id>0);
 }
 }

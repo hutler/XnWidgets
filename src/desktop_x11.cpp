@@ -128,8 +128,10 @@ public:
     int focusedItem() const override { return hasFocus_ || editingTile_>=0 ? focus_ : -1; }
     void focus(int i) override {
         if (!canFocus(i)) return;
-        if (focus_!=i && text_) text_->cancelPaste();
+        const int previous=focus_;
+        if (previous!=i && text_) text_->cancelPaste();
         focus_ = i;
+        if (previous!=i && editFinished) editFinished(previous);
         reveal(i);
         XWindowAttributes attr{};
         pendingFocus_ = !XGetWindowAttributes(display,handle,&attr) || attr.map_state!=IsViewable;
@@ -172,6 +174,7 @@ public:
         case Expose: if (!e.xexpose.count) { resumeFocus(); paint(); } break;
         case FocusIn: case FocusOut:
             hasFocus_ = e.type==FocusIn;
+            if (!hasFocus_ && editFinished && e.xfocus.mode==NotifyNormal) editFinished(focus_);
             if (!hasFocus_ && canFocus(pressed_) && content_.items[pressed_].tiles) {
                 content_.items[pressed_].tiles->cancel();
                 releaseTilePointer();

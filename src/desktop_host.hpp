@@ -64,6 +64,7 @@ struct Item {
     std::optional<SliderState> slider;
     bool steppable=false, stepButton=false;
     std::optional<ComboState> combo;
+    bool swatch=false;
     FormRect rect() const { return {left,top,width,height}; }
 };
 struct FormNode {
@@ -99,7 +100,7 @@ struct Content {
             } else if (item.button) {
                 const int caption = textWidth(item.text) + fontSize * 2 + (item.icon ? item.iconSize + fontSize / 2 : 0);
                 node.naturalWidth = (item.iconOnly || item.stepButton) ? node.naturalHeight : std::max(node.naturalWidth, caption);
-            } else if (!item.editable && !item.tiles && !item.slider) node.naturalWidth = textWidth(item.text);
+            } else if (!item.editable && !item.tiles && !item.slider && !item.swatch) node.naturalWidth = textWidth(item.text);
             return;
         }
         int along = node.gap * std::max(0, static_cast<int>(node.children.size()) - 1), across = 0;
@@ -211,6 +212,7 @@ public:
     std::function<void(int index,int direction)> stepTab, stepNumber;
     std::function<void(int index,int value)> slide, choose;
     std::function<void(int index, const std::string& value)> edited;
+    std::function<void(int index)> editFinished;
     std::function<void()> closePanel;
     virtual void rememberFocus() {}
     virtual void resumeFocus() {}
