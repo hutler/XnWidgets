@@ -148,12 +148,10 @@ void checkSettings(const wchar_t* exe, std::wstring& desktop) {
     checkThemeList(form, themeArea, combo, swatch);
     PostMessageW(combo, WM_KEYDOWN, VK_TAB, 1);
     GUITHREADINFO state{sizeof(state)};
-    for (int i = 0; i < 50; ++i) {
+    waitFor([&] {
         GetGUIThreadInfo(GetWindowThreadProcessId(form, nullptr), &state);
-        if (state.hwndFocus == swatch) break;
-        Sleep(10);
-    }
-    require(state.hwndFocus == swatch && inside(themeArea, swatch), "Tab reveals the newly focused control");
+        return state.hwndFocus == swatch && inside(themeArea, swatch);
+    }, "Tab reveals the newly focused control");
     SendMessageW(tabs, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(8, 10));
     SendMessageW(tabs, WM_LBUTTONUP, 0, MAKELPARAM(8, 10));
     wchar_t draft[32]{};
