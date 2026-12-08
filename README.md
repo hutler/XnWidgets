@@ -5,7 +5,7 @@ XnWidgets is an AI-first C++17 library for building native desktop tools. A codi
 ## Features
 
 - **Multi-window docking.** Drag panels between windows and monitors with drop previews. Restore tabs, split sizes, floating windows and hidden panels after a restart. [Docking guide](docs/docking.md)
-- **Forms and widgets.** Nest rows and columns of fields and buttons in windows or dock panels. Growing children share spare space. Tab and Shift+Tab follow declaration order. The Windows widget set also includes property grids, virtual tables, sliders, numeric fields and color pickers. [Windows gallery](examples/gallery.cpp)
+- **Forms and widgets.** Nest rows and columns of fields and buttons in windows or dock panels. Organize forms with tab pages, titled groups and vertical scroll areas. Growing children share spare space. Tab and Shift+Tab follow declaration order. The Windows widget set also includes property grids, virtual tables, sliders, numeric fields and color pickers. [Windows gallery](examples/gallery.cpp)
 - **Asset tiles and object trees.** Double-click a tile’s name to rename it or its preview to open the asset. Browse on-demand thumbnails, box-select tiles and drag the group. Stable IDs preserve selection when the list changes. Object trees also support moving several nodes together. [Asset tiles](docs/asset-tiles.md) · [Object trees](docs/keyed-tree.md)
 - **Editor extensions.** Build nested node graphs, move and trim sequencer clips, edit Bézier curves and gradients, or drag range handles. [Nodes and sequencer](docs/editor-extensions.md) · [Curve Studio](docs/curve-tools.md)
 - **Engine viewports and 3D handles.** Embed a native render target that survives undocking. Add translation, rotation and scale handles to an engine-owned viewport. [Viewport lifecycle](docs/native-viewport.md) · [3D gizmos](docs/engine-gizmo.md)
@@ -27,7 +27,7 @@ XnWidgets is an AI-first C++17 library for building native desktop tools. A codi
 
 ## What runs where
 
-| Platform | Native UI in 0.33.0 |
+| Platform | Native UI in 0.34.0 |
 | --- | --- |
 | Windows 10/11 | Forms, themes, menus, property grids, trees and virtual tables. Dock panels between top-level windows and monitors, then save and restore the layout. |
 | Linux (X11 or XWayland) | Standalone and docked forms with labels, buttons, icon toolbars, asset tiles and single-line or multiline text editing. Workspaces also host X11 render targets, painted surfaces and multi-select trees, and persist dock layouts. |
@@ -72,7 +72,7 @@ On Windows x64, extract the release ZIP and run an executable. The Linux x86-64 
 | `XnGizmo` | Move, rotate and scale a box using 3D handles. Switch to local axes after rotating, or enable snapping. |
 | `XnObjectInspector` | Type **prop 27** in **Search by name** to see both matching props with their parent branches. Choose **Clear** to restore your previous selection, open branches and scroll position. |
 | `XnGallery` | On **Коллекции**, select a document in the 100,000-row virtual table. **Добавить…** inserts after the selection, **Изменить…** edits the name and status, and **Удалить** removes the selected document. Edits live for this session. On **Свойства**, edit a name, numeric scale, visibility and color. |
-| `XnSettings` | Adjust the scale with the slider or numeric field. Select the custom theme on the appearance tab to change its accent color. Apply saves preferences for the demos. |
+| `XnSettings` | Edit the window title and scale in **Общие**, then change the theme and accent in **Оформление**. Shrink the window and scroll either page. Switch back to see the draft and click **Применить** to save. Windows offers a slider and color picker. Linux and macOS use a scale field, theme button and RGB hex field. |
 | `XnSplitter` | Drag a divider independently of the docking system. |
 | `XnTools` | In **Граф**, double-click **Обработка** to edit the signal chain inside. Click **Назад** or press Backspace to return. Right-click to add a node at either level. In **Секвенсер**, drag a clip by its center to move it or by its ends to trim it. |
 | `XnNotes` | On any platform, dock **Сведения** beside **Черновик**. Select part of the title, drag the tab out and keep typing. Move the floating window, close the main window and relaunch to restore its position. **Вид → Сведения** also remembers a hidden panel. Note text and title live for the current session. |

@@ -10,6 +10,7 @@
 #include "x11_connection.hpp"
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
+#include <X11/Xutil.h>
 #include <X11/Xft/Xft.h>
 #include <X11/keysym.h>
 #include <algorithm>
@@ -77,6 +78,13 @@ public:
         content_ = content;
         for (size_t i=0;i<std::min(content_.ports.size(),oldPorts.size());++i) content_.ports[i].offset=oldPorts[i].offset;
         content_.measure(content_.root,[this](const std::string& text) { return textWidth(text); });
+        if (!embedded_ && !content_.ports.empty()) {
+            XSizeHints hints{};
+            hints.flags=PMinSize;
+            hints.min_width=content_.root.naturalWidth+2*content_.padding;
+            hints.min_height=content_.root.naturalHeight-content_.root.compressHeight+2*content_.padding;
+            XSetWMNormalHints(display,handle,&hints);
+        }
         arrange();
         for (size_t i=0;i<content_.items.size();++i) {
             auto grid=content_.items[i].tiles;

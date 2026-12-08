@@ -50,7 +50,7 @@ public:
     Workspace& operator=(const Workspace&) = delete;
 
     // Register before run(). IDs must be positive and unique. On X11/AppKit
-    // panel forms support nested rows and columns of labels, buttons, toolbars, text fields and tile views.
+    // panel forms support rows, columns, tabs, groups and scroll areas with labels, buttons, toolbars, text fields and tile views.
     // Panel forms use the host's menus.
     // FormView::close() requests closure of the containing native window.
     bool addPanel(Panel panel);

@@ -101,9 +101,9 @@ struct Content {
             return;
         }
         if (node.kind==FormNode::scroll) {
-            node.naturalWidth=node.children.front().naturalWidth;
+            node.naturalWidth=node.children.front().naturalWidth+node.inset;
             node.naturalHeight=std::min(node.header,node.children.front().naturalHeight);
-            node.compressHeight=std::max(0,node.naturalHeight-1);
+            node.compressHeight=std::max(0,node.naturalHeight-2*fontSize);
             return;
         }
         node.naturalWidth = node.horizontal ? along : across;

@@ -28,8 +28,11 @@ struct SettingsForm {
     Color accent = saved.accent;
 
     void showPending(FormView& view) const {
-        const bool changed = view.text(titleField) != saved.title || view.number(scaleField) != saved.scale ||
+        bool changed = view.text(titleField) != saved.title || view.number(scaleField) != saved.scale ||
             view.checked(topmostField) != saved.topmost || choice != saved.choice || accent != saved.accent;
+#ifndef _WIN32
+        if (choice==ThemeChoice::custom && parseAccent(view.text(pickAccent))!=saved.accent) changed=true;
+#endif
         view.setText(feedback, changed ? L"Есть неприменённые изменения" : L"");
     }
 
