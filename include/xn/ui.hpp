@@ -58,6 +58,26 @@ struct TableModel {
     std::shared_ptr<const std::vector<Id>> rowIds; // Present for a keyed model, including an empty one.
     static TableModel keyed(std::vector<TableColumn> columns, TableRows rows);
 };
+struct TileItem {
+    Id id; // Unique, positive asset ID.
+    std::wstring name, caption;
+};
+struct TileItems {
+    std::vector<TileItem> items;
+    // UI thread, during painting of visible tiles. Return a cached icon or nullptr for a placeholder.
+    std::function<std::shared_ptr<const Icon>(Id, int requestedPixels)> thumbnail;
+};
+class TileView {
+public:
+    virtual ~TileView() = default;
+    // Programmatic operations are silent. Invalid snapshots leave the collection intact.
+    virtual bool setItems(TileItems items) = 0;
+    virtual Id selectedId() const = 0; // Zero if the asset was removed or selection cleared.
+    virtual bool select(Id id) = 0;
+    virtual void setTileWidth(int logicalPixels) = 0;
+    virtual void refresh() = 0; // Requery visible thumbnails, e.g. after an asynchronous load.
+};
+
 struct TreeNode {
     int parent; // -1 for a root, otherwise the index of an earlier node.
     std::wstring text;
@@ -102,6 +122,8 @@ struct Widget {
     std::vector<Command> contextMenu;
     Shortcut shortcut;
     bool iconOnly = false;
+    std::shared_ptr<const TileItems> tileItems;
+    int tileWidth = 128;
     bool showsIconOnly() const { return iconOnly && icon && icon->rasterFor(1); }
 };
 
@@ -156,6 +178,8 @@ Widget toolbar(std::vector<Command> commands, ToolbarDisplay display, int gap = 
 Widget listBox(Id id, std::vector<std::wstring> values, int selected = -1);
 Widget treeView(Id id, std::vector<TreeNode> nodes, int selected = -1);
 Widget tableView(Id id, TableModel model, int selected = -1);
+// User selection fires onChange; double-click and Enter fire onAction with the widget ID.
+Widget tileView(Id id, TileItems items, int tileWidth = 128);
 Widget progressBar(Id id, int percent = 0);
 Widget space();
 
@@ -167,6 +191,8 @@ struct Form;
 class FormView {
 public:
     virtual ~FormView() = default;
+    // Borrowed for the lifetime of the mounted form. Use positive widget IDs.
+    virtual TileView* tiles(Id) { return nullptr; }
     virtual std::wstring text(Id id) const = 0;
     virtual bool checked(Id id) const = 0;
     // Zero-based selection for a combo box or tabs, or -1. Programmatic changes do not fire onChange.

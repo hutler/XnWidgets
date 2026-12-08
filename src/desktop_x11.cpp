@@ -1,4 +1,7 @@
 #include "desktop_host.hpp"
+#include "tile_grid.hpp"
+#include <codecvt>
+#include <locale>
 #include "skin_x11.hpp"
 #include "contrast_x11.hpp"
 #include "xn/ui.hpp"
@@ -22,7 +25,7 @@ public:
     Display* display;
     ::Window handle;
     bool closed = false;
-    X11Window(Display* d, ::Window w, int width, bool embedded=false) : display(d), handle(w), width_(width), embedded_(embedded), contrast_(d) {
+    X11Window(Display* d, ::Window w, int width, int height, bool embedded=false) : display(d), handle(w), width_(width), height_(height), embedded_(embedded), contrast_(d) {
         int s = DefaultScreen(d);
         draw_ = XftDrawCreate(d, w, DefaultVisual(d, s), DefaultColormap(d, s));
         gc_ = XCreateGC(d, w, 0, nullptr);
@@ -114,7 +117,7 @@ public:
             hasFocus_ = e.type==FocusIn;
             if (text_) text_->focus(hasFocus_ && canFocus(focus_) && content_.items[focus_].editable);
             paint(); break;
-        case ConfigureNotify: width_ = e.xconfigure.width; hover_ = hit(pointerX_, pointerY_); paint(); break;
+        case ConfigureNotify: width_ = e.xconfigure.width; height_=e.xconfigure.height; hover_ = hit(pointerX_, pointerY_); paint(); break;
         case MotionNotify: {
             pointerX_ = e.xmotion.x; pointerY_ = e.xmotion.y;
             int hovered = hit(pointerX_, pointerY_);
@@ -127,9 +130,24 @@ public:
         }
         case LeaveNotify: pointerX_ = pointerY_ = hover_ = -1; paint(); break;
         case ButtonPress:
+            if (e.xbutton.button==Button4 || e.xbutton.button==Button5) {
+                const int i=hit(e.xbutton.x,e.xbutton.y);
+                if (i>=0 && content_.items[i].tiles) content_.items[i].tiles->scroll(e.xbutton.button==Button4 ? -1 : 1);
+                break;
+            }
             if (e.xbutton.button == Button1) {
                 pressed_ = hit(e.xbutton.x, e.xbutton.y);
                 focus(pressed_);
+                if (pressed_>=0 && content_.items[pressed_].tiles) {
+                    const auto& item=content_.items[pressed_];
+                    const int x=e.xbutton.x-item.left,y=e.xbutton.y-item.top;
+                    const auto id=item.tiles->hit(x,y);
+                    const bool twice=id && id==lastTile_ && pressed_==lastTileControl_ && e.xbutton.time-lastClick_<400;
+                    lastTileControl_=pressed_; lastTile_=twice ? 0 : id; lastClick_=e.xbutton.time;
+                    item.tiles->click(x,y,twice);
+                    break;
+                }
+                lastTile_=0;
                 dragging_ = pressed_>=0 && content_.items[pressed_].editable;
                 if (dragging_) {
                     cursors_[pressed_].move(position(e.xbutton.x,e.xbutton.y),e.xbutton.state&ShiftMask);
@@ -156,6 +174,8 @@ public:
                     i = (i + count + (back ? -1 : 1)) % count;
                     if (canFocus(i)) { focus(i); break; }
                 }
+            } else if (canFocus(focus_) && content_.items[focus_].tiles && tileKey(key)) {
+                content_.items[focus_].tiles->key(*tileKey(key));
             } else if (canFocus(focus_) && content_.items[focus_].editable && editKey(e.xkey,key)) {
                 break;
             } else if ((key == XK_space || key == XK_Return || key == XK_KP_Enter) && canFocus(focus_) && content_.items[focus_].button && activate) {
@@ -174,7 +194,11 @@ public:
     }
 private:
     Content content_;
-    int width_, focus_ = -1, pressed_ = -1, hover_ = -1;
+    int width_,height_;
+    int lastTileControl_=-1;
+    ui::Id lastTile_=0;
+    Time lastClick_=0;
+    int focus_ = -1, pressed_ = -1, hover_ = -1;
     int pointerX_ = -1, pointerY_ = -1;
     bool embedded_, pendingFocus_ = false, hasFocus_ = false, dragging_ = false;
     std::vector<TextCursor> cursors_;
@@ -184,16 +208,34 @@ private:
     XftDraw* draw_ = nullptr;
     XftFont* font_ = nullptr;
     std::map<std::uint32_t, XftColor> colors_;
+    static std::optional<ui::detail::TileKey> tileKey(KeySym key) {
+        using K=ui::detail::TileKey;
+        switch(key) {
+        case XK_Left: return K::left;
+        case XK_Right: return K::right;
+        case XK_Up: return K::up;
+        case XK_Down: return K::down;
+        case XK_Home: return K::home;
+        case XK_End: return K::end;
+        case XK_Page_Up: return K::pageUp;
+        case XK_Page_Down: return K::pageDown;
+        case XK_Return: case XK_KP_Enter: return K::enter;
+        default: return {};
+        }
+    }
+    int itemHeight(const Item& item) const {
+        return item.fillHeight ? std::max(0,height_-item.top-content_.padding) : item.height;
+    }
     bool canFocus(int i) const {
         return i >= 0 && static_cast<size_t>(i) < content_.items.size() &&
-               (content_.items[i].button || content_.items[i].editable) && content_.items[i].enabled;
+               (content_.items[i].button || content_.items[i].editable || content_.items[i].tiles) && content_.items[i].enabled;
     }
     int hit(int x, int y) const {
         if (x < content_.padding || x >= width_ - content_.padding) return -1;
         for (size_t i = 0; i < content_.items.size(); ++i) {
             const auto& item = content_.items[i];
             if (x >= item.left && (!item.tool || x < item.left + item.width) &&
-                y >= item.top && y < item.top + item.height && canFocus(static_cast<int>(i)))
+                y >= item.top && y < item.top + itemHeight(item) && canFocus(static_cast<int>(i)))
                 return static_cast<int>(i);
         }
         return -1;
@@ -331,23 +373,27 @@ private:
                    const ui::SkinAtlas* atlas, int row, int width) {
         const auto* raster = item.icon->rasterFor(side);
         if (!raster) return;
+        paintRaster(item,*raster,left,item.top+(item.height-side)/2,side,side,background,atlas,row,width);
+    }
+    void paintRaster(const Item& item,const ui::IconRaster& raster,int left,int top,int w,int h,
+                     ui::Color background,const ui::SkinAtlas* atlas,int row,int width) {
         const int screen = DefaultScreen(display);
         Visual* visual = DefaultVisual(display, screen);
         XImage* image = XCreateImage(display, visual, DefaultDepth(display, screen), ZPixmap, 0,
-                                     nullptr, side, side, 32, 0);
+                                     nullptr, w, h, 32, 0);
         if (!image) return;
-        image->data = static_cast<char*>(std::calloc(side, image->bytes_per_line));
+        image->data = static_cast<char*>(std::calloc(h, image->bytes_per_line));
         if (image->data) {
             SliceAxis columns{}, rows{};
             if (atlas) {
                 columns = sliceAxis(width, *atlas, content_.scale);
                 rows = sliceAxis(item.height, *atlas, content_.scale);
             }
-            for (int y = 0; y < side; ++y) {
-                for (int x = 0; x < side; ++x) {
-                    const auto argb = raster->pixels[size_t(y * raster->height / side) * raster->width + x * raster->width / side];
+            for (int y = 0; y < h; ++y) {
+                for (int x = 0; x < w; ++x) {
+                    const auto argb = raster.pixels[(size_t(y)*raster.height/h)*raster.width + size_t(x)*raster.width/w];
                     const auto alpha = argb >> 24;
-                    if (atlas) background = atlas->pixels[(row * atlas->tile + rows.source(y + (item.height-side)/2)) *
+                    if (atlas) background = atlas->pixels[(row * atlas->tile + rows.source(y + top-item.top)) *
                                                           atlas->tile + columns.source(x + left - item.left)];
                     auto channel = [&](int shift) {
                         return (((argb >> shift & 255) * alpha + (background >> shift & 255) * (255 - alpha)) / 255);
@@ -362,9 +408,42 @@ private:
                     XPutPixel(image, x, y, pixel);
                 }
             }
-            XPutImage(display, handle, gc_, image, 0, 0, left, item.top + (item.height - side) / 2, side, side);
+            XPutImage(display, handle, gc_, image, 0, 0, left, top, w, h);
         }
         XDestroyImage(image);
+    }
+    void paintTiles(const Item& item,int width,bool focus) {
+        using namespace ui::detail;
+        int height=itemHeight(item);
+        if (!height) return;
+        auto& grid=*item.tiles;
+        grid.resize(width,height,content_.scale);
+        XRectangle clip{short(item.left),short(item.top),static_cast<unsigned short>(width),static_cast<unsigned short>(height)};
+        XSetClipRectangles(display,gc_,0,0,&clip,1,Unsorted);
+        TilePainter p;
+        p.fill=[&](TileRect r,ui::Color ink) {
+            XSetForeground(display,gc_,color(ink).pixel);
+            XFillRectangle(display,handle,gc_,item.left+r.x,item.top+r.y,r.w,r.h);
+        };
+        p.text=[&](TileRect r,const std::wstring& value,ui::Color ink) {
+            if (!draw_ || !font_) return;
+            XRectangle region{short(item.left+r.x),short(item.top+r.y),static_cast<unsigned short>(r.w),
+                              static_cast<unsigned short>(std::min(r.h,height-r.y))};
+            XftDrawSetClipRectangles(draw_,0,0,&region,1);
+            auto text=std::wstring_convert<std::codecvt_utf8<wchar_t>>{}.to_bytes(value);
+            XftDrawStringUtf8(draw_,&color(ink),font_,region.x,region.y+(r.h+font_->ascent-font_->descent)/2,
+                              reinterpret_cast<const FcChar8*>(text.data()),static_cast<int>(text.size()));
+        };
+        p.image=[&](TileRect r,const ui::IconRaster& image,ui::Color bg) {
+            paintRaster(item,image,item.left+r.x,item.top+r.y,r.w,r.h,bg,nullptr,0,width);
+        };
+        auto palette=ui::lightPalette;
+        palette.background=item.background; palette.surface=item.surface; palette.text=item.foreground;
+        palette.selection=item.selection; palette.onSelection=item.onSelection; palette.accent=content_.accent;
+        palette.border=item.border; palette.muted=item.muted;
+        grid.paint(p,palette,focus);
+        XSetClipMask(display,gc_,None);
+        if (draw_) XftDrawSetClip(draw_,nullptr);
     }
     void paint() {
         XClearWindow(display, handle);
@@ -374,6 +453,7 @@ private:
             const int x = item.left, available = width_ - x - content_.padding;
             const int w = item.tool ? std::min(item.width, available) : available;
             if (w < 1) continue;
+            if (item.tiles) { paintTiles(item,w,hasFocus_ && int(i)==focus_); continue; }
             const bool focused = static_cast<int>(i) == focus_, pressed = static_cast<int>(i) == pressed_;
             const auto background = pressed && item.button ? content_.accent : item.background;
             const int row = !item.enabled ? 3 : (item.editable ? focused && hasFocus_ : pressed) ? 2 : static_cast<int>(i) == hover_ ? 1 : 0;
@@ -424,7 +504,7 @@ private:
 }
 
 std::unique_ptr<Window> embed(dock::NativeHandle parent) {
-    return std::make_unique<X11Window>(static_cast<Display*>(parent.display),parent.xid,1,true);
+    return std::make_unique<X11Window>(static_cast<Display*>(parent.display),parent.xid,1,1,true);
 }
 int open(const std::string& title, int width, int height, const std::function<void(Window&)>& opened) {
     std::unique_ptr<Display, decltype(&XCloseDisplay)> connection(openX11Connection(), XCloseDisplay);
@@ -433,7 +513,7 @@ int open(const std::string& title, int width, int height, const std::function<vo
     const int screen = DefaultScreen(d);
     auto handle = XCreateSimpleWindow(d, RootWindow(d, screen), 0, 0, std::max(1, width),
         std::max(1, height), 0, BlackPixel(d, screen), WhitePixel(d, screen));
-    X11Window window(d, handle, width);
+    X11Window window(d, handle, width,height);
     window.setTitle(title);
     Atom protocols = XInternAtom(d, "WM_PROTOCOLS", False);
     Atom deleteWindow = XInternAtom(d, "WM_DELETE_WINDOW", False);

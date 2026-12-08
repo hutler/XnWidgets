@@ -10,7 +10,7 @@ namespace xn::ui {
 using Color = std::uint32_t; // 0xRRGGBB, independent of the platform pixel format.
 enum class Type { row, column, label, textField, numberField, checkBox, button, space, radioButton,
     splitter, scrollArea, comboBox, tabs, groupBox, toggleButton, slider, colorPicker, grid, flow, frame,
-    section, multiline, list, tree, table, progress, toolbar };
+    section, multiline, list, tree, table, progress, toolbar, tiles };
 enum class ThemeMode { system, light, dark };
 
 struct Palette {

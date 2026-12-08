@@ -1,5 +1,6 @@
 #import <AppKit/AppKit.h>
 #include "desktop_host.hpp"
+#include "tile_grid.hpp"
 #include "skin_macos.hpp"
 #include "xn/ui.hpp"
 #include "xn/native_panel.hpp"
@@ -105,6 +106,89 @@ static NSColor* color(std::uint32_t rgb) {
 }
 @end
 
+static NSBitmapImageRep* rasterRep(const xn::ui::IconRaster& raster) {
+    auto* rep=[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr
+        pixelsWide:raster.width pixelsHigh:raster.height bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
+        isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bitmapFormat:NSBitmapFormatAlphaNonpremultiplied
+        bytesPerRow:raster.width*4 bitsPerPixel:32];
+    if (rep) {
+        auto* pixel=rep.bitmapData;
+        for (auto argb : raster.pixels) {
+            *pixel++=(argb>>16)&255; *pixel++=(argb>>8)&255;
+            *pixel++=argb&255; *pixel++=argb>>24;
+        }
+    }
+    return rep;
+}
+
+@interface XNTileView : NSView {
+@public std::shared_ptr<xn::ui::detail::TileGrid> grid;
+    xn::ui::Palette palette;
+    double scale;
+    NSFont* font;
+    BOOL enabled;
+}
+@end
+@implementation XNTileView
+- (BOOL)isFlipped { return YES; }
+- (BOOL)acceptsFirstResponder { return enabled; }
+- (BOOL)becomeFirstResponder { self.needsDisplay=YES; return [super becomeFirstResponder]; }
+- (BOOL)resignFirstResponder { self.needsDisplay=YES; return [super resignFirstResponder]; }
+- (void)drawRect:(NSRect)dirty {
+    if (!grid) return;
+    using namespace xn::ui::detail;
+    grid->resize(int(NSWidth(self.bounds)),int(NSHeight(self.bounds)),scale);
+    auto rect=[](TileRect r){return NSMakeRect(r.x,r.y,r.w,r.h);};
+    TilePainter painter;
+    painter.fill=[&](TileRect r,xn::ui::Color ink){ [color(ink) setFill]; NSRectFill(rect(r)); };
+    painter.text=[&](TileRect r,const std::wstring& value,xn::ui::Color ink) {
+        NSString* str=[[NSString alloc] initWithBytes:value.data() length:value.size()*sizeof(wchar_t)
+                                             encoding:NSUTF32LittleEndianStringEncoding];
+        NSRectClip(dirty);
+        NSMutableParagraphStyle* style=[NSMutableParagraphStyle new];
+        style.lineBreakMode=NSLineBreakByTruncatingTail;
+        [str drawInRect:rect(r) withAttributes:@{NSFontAttributeName:font, NSForegroundColorAttributeName:color(ink),
+                                               NSParagraphStyleAttributeName:style}];
+    };
+    painter.image=[&](TileRect r,const xn::ui::IconRaster& raster,xn::ui::Color) {
+        auto* rep=rasterRep(raster);
+        if (!rep) return;
+        NSImage* image=[[NSImage alloc] initWithSize:NSMakeSize(r.w,r.h)];
+        rep.size=image.size;
+        [image addRepresentation:rep];
+        [image drawInRect:rect(r) fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:nil];
+    };
+    grid->paint(painter,palette,self.window.firstResponder==self,self.window.backingScaleFactor);
+}
+- (void)mouseDown:(NSEvent*)e {
+    if (!enabled) return;
+    [self.window makeFirstResponder:self];
+    NSPoint p=[self convertPoint:e.locationInWindow fromView:nil];
+    grid->resize(int(NSWidth(self.bounds)),int(NSHeight(self.bounds)),scale);
+    grid->click(int(p.x),int(p.y),e.clickCount==2);
+}
+- (void)scrollWheel:(NSEvent*)e {
+    if (enabled) grid->scroll(-e.scrollingDeltaY/(e.hasPreciseScrollingDeltas ? 32. : 1.));
+}
+- (void)keyDown:(NSEvent*)e {
+    using K=xn::ui::detail::TileKey;
+    NSString* chars=e.charactersIgnoringModifiers;
+    if (!enabled || chars.length!=1) { [super keyDown:e]; return; }
+    switch([chars characterAtIndex:0]) {
+    case NSLeftArrowFunctionKey: grid->key(K::left); break;
+    case NSRightArrowFunctionKey: grid->key(K::right); break;
+    case NSUpArrowFunctionKey: grid->key(K::up); break;
+    case NSDownArrowFunctionKey: grid->key(K::down); break;
+    case NSHomeFunctionKey: grid->key(K::home); break;
+    case NSEndFunctionKey: grid->key(K::end); break;
+    case NSPageUpFunctionKey: grid->key(K::pageUp); break;
+    case NSPageDownFunctionKey: grid->key(K::pageDown); break;
+    case NSCarriageReturnCharacter: case NSEnterCharacter: grid->key(K::enter); break;
+    default: [super keyDown:e]; break;
+    }
+}
+@end
+
 @interface XNContentView : NSView <NSTextViewDelegate> {
 @public
     xn::desktop::Window* owner;
@@ -121,6 +205,8 @@ static NSColor* color(std::uint32_t rgb) {
     for (NSView* control in self.subviews) if (control.autoresizingMask & NSViewWidthSizable) {
         NSRect frame = control.frame;
         frame.size.width = std::max<CGFloat>(1,NSWidth(self.bounds)-2*self.padding);
+        if (control.autoresizingMask & NSViewHeightSizable)
+            frame.size.height=std::max<CGFloat>(0,NSHeight(self.bounds)-frame.origin.y-self.padding);
         control.frame = frame;
     }
 }
@@ -205,16 +291,8 @@ NSImage* buttonImage(const ui::Icon& icon, int side) {
         const auto* raster = icon.rasterFor(side * density);
         if (!raster || raster == previous) continue;
         previous = raster;
-        NSBitmapImageRep* rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr
-            pixelsWide:raster->width pixelsHigh:raster->height bitsPerSample:8 samplesPerPixel:4
-            hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bitmapFormat:NSBitmapFormatAlphaNonpremultiplied
-            bytesPerRow:raster->width * 4 bitsPerPixel:32];
+        auto* rep=rasterRep(*raster);
         if (!rep) continue;
-        auto* pixel = rep.bitmapData;
-        for (auto argb : raster->pixels) {
-            *pixel++ = (argb >> 16) & 255; *pixel++ = (argb >> 8) & 255;
-            *pixel++ = argb & 255; *pixel++ = argb >> 24;
-        }
         rep.size = image.size;
         [image addRepresentation:rep];
     }
@@ -261,7 +339,8 @@ public:
         if (i < 0 || static_cast<size_t>(i) >= content.subviews.count) return;
         NSView* v = content.subviews[i];
         if ([v isKindOfClass:XNEditorBox.class]) v = ((XNEditorBox*)v).editor;
-        if (([v isKindOfClass:NSButton.class] && ((NSButton*)v).enabled) ||
+        if (([v isKindOfClass:XNTileView.class] && ((XNTileView*)v)->enabled) ||
+            ([v isKindOfClass:NSButton.class] && ((NSButton*)v).enabled) ||
             ([v isKindOfClass:NSTextView.class] && ((NSTextView*)v).editable)) [content.window makeFirstResponder:v];
     }
     void present(const Content& source) override {
@@ -280,7 +359,9 @@ public:
             if (i < content.subviews.count) {
                 ctrl = content.subviews[i];
             } else {
-                if (item.button) {
+                if (item.tiles) {
+                    ctrl=[XNTileView new];
+                } else if (item.button) {
                     XNSkinButton* button = [[XNSkinButton alloc] initWithFrame:NSZeroRect];
                     [button setButtonType:NSButtonTypeMomentaryPushIn];
                     button.bezelStyle = NSBezelStyleRounded;
@@ -315,7 +396,20 @@ public:
             ctrl.autoresizingMask = item.tool ? NSViewMaxXMargin : NSViewWidthSizable;
             ctrl.frame = NSMakeRect(item.left, item.top, item.tool ? item.width :
                 std::max<CGFloat>(1, content.bounds.size.width - 2 * model.padding), item.height);
-            if (item.button) {
+            if (item.tiles) {
+                auto* tile=(XNTileView*)ctrl;
+                tile->grid=item.tiles;
+                tile->scale=model.scale; tile->font=font; tile->enabled=item.enabled;
+                tile->palette={item.background,item.surface,item.surface,item.selection,item.foreground,item.muted,
+                               item.border,model.accent,item.foreground,item.onSelection};
+                if (item.fillHeight) {
+                    tile.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
+                    NSRect frame=tile.frame;
+                    frame.size.height=std::max<CGFloat>(0,NSHeight(content.bounds)-frame.origin.y-model.padding);
+                    tile.frame=frame;
+                }
+                tile.needsDisplay=YES;
+            } else if (item.button) {
                 XNSkinButton* button = (XNSkinButton*)ctrl;
                 button->skin.set(model.artwork, &ui::SkinArtwork::buttons);
                 button->skinScale = model.scale;

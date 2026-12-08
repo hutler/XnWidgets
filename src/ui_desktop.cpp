@@ -1,4 +1,5 @@
 #include "form_desktop.hpp"
+#include "tile_grid.hpp"
 #include <algorithm>
 #include <cmath>
 #include <codecvt>
@@ -13,7 +14,10 @@ std::string utf8(const std::wstring& text) {
 }
 
 bool editable(Type t) { return t == Type::textField || t == Type::multiline; }
-int rowHeight(Type t) { return t == Type::label ? 24 : t == Type::multiline ? 96 : 32; }
+int rowHeight(const Widget& w) {
+    if (w.type==Type::tiles) return std::max(1,w.minViewportHeight);
+    return w.type==Type::label ? 24 : w.type==Type::multiline ? 96 : 32;
+}
 
 class BasicView final : public FormView {
 public:
@@ -22,6 +26,15 @@ public:
             if (row.type == Type::toolbar) {
                 for (auto& button : row.children) controls.push_back(&button);
             } else controls.push_back(&row);
+            if (row.type==Type::tiles) {
+                auto grid=std::make_shared<detail::TileGrid>();
+                grid->setTileWidth(row.tileWidth);
+                if (row.tileItems) grid->setItems(*row.tileItems);
+                grid->changed=[this,id=row.id]{ if (form.onChange) form.onChange(*this,id); };
+                grid->activated=[this,id=row.id]{ if (form.onAction) form.onAction(*this,id); };
+                grid->invalidate=[this]{ refresh(); };
+                grids.emplace(row.id,std::move(grid));
+            }
         }
     }
     void start(bool standalone) {
@@ -41,9 +54,13 @@ public:
         refresh();
         if (!standalone) return;
         for (size_t i = 0; i < controls.size(); ++i)
-            if ((controls[i]->type == Type::button || editable(controls[i]->type)) && controls[i]->enabled) {
+            if ((controls[i]->type == Type::button || controls[i]->type==Type::tiles || editable(controls[i]->type)) && controls[i]->enabled) {
                 host.focus(static_cast<int>(i)); break;
             }
+    }
+    TileView* tiles(Id id) override {
+        auto it=grids.find(id);
+        return it==grids.end() ? nullptr : it->second.get();
     }
     std::wstring text(Id id) const override {
         auto* w = find(id);
@@ -85,6 +102,7 @@ private:
     Form form;
     desktop::Window& host;
     std::vector<Widget*> controls;
+    std::map<Id,std::shared_ptr<detail::TileGrid>> grids;
     Widget* find(Id id) const {
         if (!id) return nullptr;
         for (auto* w : controls) if (w->id == id) return w;
@@ -109,10 +127,15 @@ private:
             auto colors = controlPaint(p, w.type, rule == theme.controls.end() ? nullptr : &rule->second,
                                        w.style.get(), state);
             bool button = w.type == Type::button;
-            int h = std::max(1, px(rowHeight(w.type)));
+            int h = std::max(1, px(rowHeight(w)));
             content.items.push_back({utf8(w.text), button, w.enabled, y, h, colors.background,
                                      colors.text, colors.border});
             auto& item = content.items.back();
+            if (w.type==Type::tiles) {
+                item.tiles=grids.at(w.id);
+                item.surface=p.surface; item.selection=p.selection; item.onSelection=p.onSelection; item.muted=p.muted;
+                item.fillHeight=w.grow && &w==&form.content.children.back();
+            }
             item.editable = editable(w.type);
             item.multiline = w.type == Type::multiline;
             item.maxLength = w.maxLength;
@@ -131,7 +154,7 @@ private:
             if (row.type == Type::toolbar) {
                 for (const auto& child : row.children) append(child, true, row.gap);
             } else append(row, false, 0);
-            y += std::max(1, px(rowHeight(row.type))) + px(form.content.gap);
+            y += std::max(1, px(rowHeight(row))) + px(form.content.gap);
         }
         host.present(content);
     }
@@ -143,7 +166,7 @@ bool supportsDesktopForm(const Form& form) {
         std::all_of(form.content.children.begin(), form.content.children.end(), [](const Widget& w) {
             if (w.type == Type::toolbar) return std::all_of(w.children.begin(), w.children.end(),
                 [](const Widget& child) { return child.type == Type::button; });
-            return w.type == Type::label || w.type == Type::button || editable(w.type);
+            return w.type == Type::label || w.type == Type::button || editable(w.type) || (w.type==Type::tiles && w.id>0);
         });
 }
 
@@ -161,7 +184,7 @@ int run(Form form) {
     int height = form.height;
     if (height <= 0) {
         height = 2 * std::max(0, form.padding);
-        for (const auto& w : form.content.children) height += rowHeight(w.type);
+        for (const auto& w : form.content.children) height += rowHeight(w);
         if (!form.content.children.empty())
             height += static_cast<int>(form.content.children.size() - 1) * std::max(0, form.content.gap);
     }

@@ -12,7 +12,7 @@ namespace xn::dock { struct NativeHandle; }
 union _XEvent;
 #endif
 
-namespace xn::ui { struct Icon; struct SkinArtwork; }
+namespace xn::ui { struct Icon; struct SkinArtwork; namespace detail { class TileGrid; } }
 
 namespace xn::desktop {
 struct Item {
@@ -29,6 +29,9 @@ struct Item {
     int left = 0, width = 0; // Zero width stretches a standalone item to the window.
     bool editable = false, multiline = false;
     int maxLength = 0;
+    std::shared_ptr<ui::detail::TileGrid> tiles;
+    std::uint32_t surface=0,selection=0,onSelection=0,muted=0;
+    bool fillHeight=false;
 };
 struct Content {
     std::vector<Item> items;

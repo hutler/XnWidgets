@@ -154,6 +154,15 @@ Widget tableView(Id id, TableModel model, int selected) {
     return result;
 }
 
+Widget tileView(Id id, TileItems items, int tileWidth) {
+    Widget result{Type::tiles,id};
+    result.tileItems=std::make_shared<const TileItems>(std::move(items));
+    result.tileWidth=tileWidth;
+    result.minViewportHeight=240;
+    result.grow=true;
+    return result;
+}
+
 Widget progressBar(Id id, int percent) {
     Widget result{Type::progress, id};
     result.sliderPosition = std::clamp(percent, 0, 100);

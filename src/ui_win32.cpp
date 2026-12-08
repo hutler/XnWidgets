@@ -5,6 +5,7 @@
 #include "scroll_win32.hpp"
 #include "tabs_win32.hpp"
 #include "collection_win32.hpp"
+#include "tile_win32.hpp"
 #include "actions_win32.hpp"
 
 #include <windows.h>
@@ -65,6 +66,11 @@ private:
     std::vector<Item*> sections_, collections_;
     win32::Actions actions_;
     int nextNativeId_ = 16;
+    std::map<Id,std::unique_ptr<win32::TileControl>> tileControls_;
+    TileView* tiles(Id id) override {
+        auto it=tileControls_.find(id);
+        return it==tileControls_.end() ? nullptr : &it->second->grid;
+    }
     std::deque<Control> controls_; // Native subclasses hold pointers to these entries.
     win32::Appearance appearance_{};
     std::map<Color, HBRUSH> brushes_;
@@ -404,6 +410,13 @@ bool Dialog::build(Widget& w, Item& item, HWND parent, win32::ScrollArea* host) 
         })) return false;
         item.window = item.scroll->window();
         if (!actions_.attach(item.window, w)) return false;
+    if (w.type==Type::tiles) {
+        auto tile=std::make_unique<win32::TileControl>(*item.control);
+        if (!tile->attach()) return false;
+        tile->grid.changed=[this,id=w.id]{ if (form_.onChange) form_.onChange(*this,id); };
+        tile->grid.activated=[this,id=w.id]{ if (form_.onAction) form_.onAction(*this,id); };
+        tileControls_[w.id]=std::move(tile);
+    }
         scrollAreas_.push_back(&item);
         item.style = w.style;
         refreshScrollStyle(item);
@@ -424,6 +437,13 @@ bool Dialog::build(Widget& w, Item& item, HWND parent, win32::ScrollArea* host) 
         })) return false;
         item.window = item.divider->window();
         if (!actions_.attach(item.window, w)) return false;
+    if (w.type==Type::tiles) {
+        auto tile=std::make_unique<win32::TileControl>(*item.control);
+        if (!tile->attach()) return false;
+        tile->grid.changed=[this,id=w.id]{ if (form_.onChange) form_.onChange(*this,id); };
+        tile->grid.activated=[this,id=w.id]{ if (form_.onAction) form_.onAction(*this,id); };
+        tileControls_[w.id]=std::move(tile);
+    }
         if (host && !host->watchChild(item.window)) return false;
         item.style = w.style;
         item.divider->setAppearance(appearance_, form_.theme, item.style);
@@ -490,6 +510,7 @@ bool Dialog::build(Widget& w, Item& item, HWND parent, win32::ScrollArea* host) 
         cls = L"EDIT";
         style |= WS_TABSTOP | WS_BORDER | WS_VSCROLL | ES_MULTILINE | ES_WANTRETURN | ES_AUTOVSCROLL;
         break;
+    case Type::tiles: style|=WS_TABSTOP|SS_NOTIFY; break;
     case Type::list: case Type::table: case Type::tree: case Type::progress: {
         INITCOMMONCONTROLSEX init{sizeof(init), ICC_LISTVIEW_CLASSES | ICC_TREEVIEW_CLASSES | ICC_PROGRESS_CLASS};
         if (!InitCommonControlsEx(&init)) return false;
@@ -546,6 +567,13 @@ bool Dialog::build(Widget& w, Item& item, HWND parent, win32::ScrollArea* host) 
     if (!controls_.back().attach()) return false;
     item.control = &controls_.back();
     if (!actions_.attach(item.window, w)) return false;
+    if (w.type==Type::tiles) {
+        auto tile=std::make_unique<win32::TileControl>(*item.control);
+        if (!tile->attach()) return false;
+        tile->grid.changed=[this,id=w.id]{ if (form_.onChange) form_.onChange(*this,id); };
+        tile->grid.activated=[this,id=w.id]{ if (form_.onAction) form_.onAction(*this,id); };
+        tileControls_[w.id]=std::move(tile);
+    }
     if (win32::isCollection(w.type)) {
         item.collection = std::make_unique<win32::Collection>();
         collections_.push_back(&item);
@@ -566,7 +594,7 @@ bool Dialog::build(Widget& w, Item& item, HWND parent, win32::ScrollArea* host) 
         SendMessageW(item.window, TBM_SETRANGEMAX, FALSE, w.sliderMax);
         controls_.back().setSliderValue(w.sliderPosition);
     }
-    const bool scrolls = win32::isCollection(w.type) || w.type == Type::multiline;
+    const bool scrolls = win32::isCollection(w.type) || w.type == Type::multiline || w.type == Type::tiles;
     if (host && !host->watchChild(item.window, scrolls || w.type == Type::slider || w.type == Type::comboBox, scrolls)) return false;
     if (w.type == Type::textField || w.type == Type::numberField || w.type == Type::multiline)
         SendMessageW(item.window, EM_SETLIMITTEXT, std::max(1, w.maxLength), 0);
@@ -736,6 +764,7 @@ void Dialog::measure(Item& item, HDC dc, int lineHeight) {
         item.minimum = {w.showsIconOnly() ? height : std::max<LONG>(px(88), extent.cx + px(w.icon ? 48 : 28)), height};
         break;
     }
+    case Type::tiles: item.minimum={px(80),px(w.minViewportHeight)}; break;
     case Type::progress: item.minimum = {px(96), px(18)}; break;
     case Type::multiline: item.minimum = {px(100), 3 * lineHeight + px(14)}; break;
     case Type::list: case Type::table: case Type::tree:
