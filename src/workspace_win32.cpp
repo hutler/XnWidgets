@@ -1457,6 +1457,7 @@ bool Workspace::showMenu(PanelId panel,ui::MenuPoint screen,ui::MenuItems items,
     if (!tracking.append(menu,items,actions)) { DestroyMenu(menu); return false; }
     tracking.applyBackground(menu,place.host->appearance.colors.raised);
     const HWND owner=place.host->hwnd;
+    SetForegroundWindow(owner);
     place.host->trackingMenu=&tracking;
     const UINT choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,
                                      screen.x,screen.y,0,owner,nullptr);

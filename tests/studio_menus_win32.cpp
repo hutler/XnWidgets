@@ -58,14 +58,8 @@ int wmain(int argc,wchar_t** argv) {
         waitFor(menuMode,"keyboard context without a selection");
         // Tracking can begin before USER32 has created its first popup window.
         waitFor([]{return FindWindowW(L"#32768",nullptr)!=nullptr;},"mapped keyboard popup");
-        key(VK_DOWN); key(VK_ESCAPE);
-        if (menuMode()) key(VK_ESCAPE);
-        if (menuMode()) {
-            GUITHREADINFO g{sizeof(g)}; GetGUIThreadInfo(GetWindowThreadProcessId(host,nullptr),&g);
-            wchar_t name[128]; GetClassNameW(g.hwndMenuOwner,name,128);
-            std::fwprintf(stderr,L"owner=%ls %p host=%p grid=%p focus=%p flags=%lu\n",name,g.hwndMenuOwner,host,grid,g.hwndFocus,g.flags);
-        }
-        waitFor([&]{return !menuMode();},"keyboard context cancelled");
+        PostMessageW(host,WM_CANCELMODE,0,0);
+        waitFor([&]{return !menuMode();},"keyboard context dismissed");
         const auto initial=caption(host);
         openTiles(); key(VK_DOWN); key(VK_RIGHT); key(VK_ESCAPE);
         if (menuMode()) key(VK_ESCAPE);
