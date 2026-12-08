@@ -146,7 +146,7 @@ jobs:
             done
           fi
           archive="dist/XnWidgets-$version-$platform-$(uname -m).tar.gz"
-          tar -czf "$archive" LICENSE README.md AGENTS.md docs extensions/skins/README.md extensions/skins/packs -C build XnBasic XnNestedForm XnToolbar XnContentBrowser XnPlatformDemo XnCurveStudio XnGizmo XnTools XnSkinPreview XnTextInspector XnNotes -C extensions/skins xn_skin_check
+          tar -czf "$archive" LICENSE README.md AGENTS.md docs extensions/skins/README.md extensions/skins/packs -C build XnBasic XnNestedForm XnSettings XnToolbar XnContentBrowser XnPlatformDemo XnCurveStudio XnGizmo XnTools XnSkinPreview XnTextInspector XnNotes -C extensions/skins xn_skin_check
           mkdir build/unpacked
           tar -xzf "$archive" -C build/unpacked
           (cd build/unpacked && ./xn_skin_check ./extensions/skins/packs/cobalt)

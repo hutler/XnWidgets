@@ -1,14 +1,26 @@
 #include "preferences.hpp"
 #include "xn/ui.hpp"
-#include <windows.h>
 #include <cmath>
+#include <cwchar>
 #include <utility>
 
 namespace {
 using namespace xn::ui;
 using namespace demo;
 
-enum Field { titleField = 1, scaleField, topmostField, feedback, apply, cancel, themeField, pickAccent, scaleSlider };
+enum Field { titleField = 1, scaleField, topmostField, feedback, apply, cancel, themeField, pickAccent, scaleSlider, pages };
+constexpr const wchar_t* themeNames[]={L"Системная",L"Светлая",L"Тёмная",L"Своя"};
+#ifdef _WIN32
+constexpr auto titleLabel=L"&Заголовок окна",topmostLabel=L"П&оверх других окон",scaleLabel=L"&Масштаб интерфейса, % (75–150)";
+#else
+constexpr auto titleLabel=L"Заголовок окна",topmostLabel=L"Поверх других окон",scaleLabel=L"Масштаб интерфейса, % (75–150)";
+#endif
+#ifndef _WIN32
+std::optional<Color> parseAccent(const std::wstring& text) {
+    if (text.size()!=7 || text[0]!=L'#' || text.find_first_not_of(L"0123456789abcdefABCDEF",1)!=text.npos) return {};
+    return static_cast<Color>(std::wcstoul(text.c_str()+1,nullptr,16));
+}
+#endif
 
 struct SettingsForm {
     Settings saved = loadSettings();
@@ -22,6 +34,16 @@ struct SettingsForm {
     }
 
     void act(FormView& view, Id action) {
+#ifndef _WIN32
+        if (action==themeField) {
+            choice=static_cast<ThemeChoice>((int(choice)+1)%4);
+            view.setText(themeField,themeNames[int(choice)]);
+            view.setTheme(makeTheme(choice,accent));
+            view.setEnabled(pickAccent,choice==ThemeChoice::custom);
+            showPending(view);
+            return;
+        }
+#endif
         if (action == cancel) { view.close(); return; }
         if (action != apply) return;
         auto title = view.text(titleField);
@@ -36,6 +58,13 @@ struct SettingsForm {
             view.focus(scaleField);
             return;
         }
+#ifndef _WIN32
+        if (choice==ThemeChoice::custom && !parseAccent(view.text(pickAccent))) {
+            view.setText(feedback,L"Введите цвет в формате #RRGGBB.");
+            view.focus(pickAccent);
+            return;
+        }
+#endif
         Settings next{std::move(title), *scale, view.checked(topmostField), choice, accent};
         if (!saveSettings(next)) {
             view.setText(feedback, L"Не удалось сохранить настройки.");
@@ -56,36 +85,52 @@ struct SettingsForm {
         form.scale = saved.scale;
         form.topmost = saved.topmost;
         form.theme = makeTheme(choice, accent);
+#ifdef _WIN32
         auto picker = colorPicker(pickAccent, L"Цвет &акцента", accent);
+#else
+        auto picker = textField(pickAccent,formatColor(accent),7);
+#endif
         picker.enabled = choice == ThemeChoice::custom;
         auto confirm = button(apply, L"Применить", ButtonRole::accept);
         auto confirmStyle = std::make_shared<ControlStyle>();
         confirmStyle->cornerRadius = 10;
         confirm.style = confirmStyle;
+#ifdef _WIN32
         auto zoom = slider(scaleSlider, minScale, maxScale, static_cast<int>(std::lround(saved.scale)));
         zoom.grow = true;
+        auto scaleControl=row({std::move(zoom),numberField(scaleField,saved.scale,{minScale,maxScale,1})});
+        auto appearance=column({label(L"&Тема оформления"),
+            comboBox(themeField,{themeNames[0],themeNames[1],themeNames[2],themeNames[3]},int(choice)),
+            row({std::move(picker),space()})},7);
+#else
+        auto scaleControl=textField(scaleField,formatNumber(saved.scale));
+        auto appearance=column({
+            groupBox(L"Тема оформления",button(themeField,themeNames[int(choice)])),
+            groupBox(L"Цвет акцента",column({label(L"RGB (#RRGGBB)"),std::move(picker)},5))},12);
+#endif
         auto general = column({
             groupBox(L"Окно", column({
-                column({label(L"&Заголовок окна"), textField(titleField, saved.title, 80)}, 5),
-                row({toggleButton(topmostField, L"П&оверх других окон", saved.topmost), space()})
+                column({label(titleLabel), textField(titleField, saved.title, 80)}, 5),
+                row({toggleButton(topmostField,topmostLabel,saved.topmost),space()})
             }, 10)),
             groupBox(L"Интерфейс", column({
-                label(L"&Масштаб интерфейса, % (75–150)"),
-                row({std::move(zoom), numberField(scaleField, saved.scale, {minScale, maxScale, 1})})
+                label(scaleLabel),
+                std::move(scaleControl)
             }, 5))
         }, 12);
-        auto appearance = column({label(L"&Тема оформления"),
-            comboBox(themeField, {L"Системная", L"Светлая", L"Тёмная", L"Своя"}, static_cast<int>(choice)),
-            row({std::move(picker), space()})}, 7);
         form.content = column({
-            tabs(0, {{L"Общие", scrollArea(std::move(general))},
+            tabs(pages, {{L"Общие", scrollArea(std::move(general))},
                      {L"Оформление", scrollArea(std::move(appearance))}}),
             label(L"", feedback),
             row({space(), button(cancel, L"Отмена", ButtonRole::cancel), std::move(confirm)})
         }, 12);
         form.onChange = [this](FormView& view, Id field) {
             if (field == pickAccent) {
+#ifdef _WIN32
                 if (auto value = view.colorValue(field)) accent = *value;
+#else
+                if (auto value = parseAccent(view.text(field))) accent = *value;
+#endif
                 view.setTheme(makeTheme(choice, accent));
             }
             if (field == scaleSlider) {
@@ -112,7 +157,7 @@ struct SettingsForm {
 };
 }
 
-int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+int runExample() {
     SettingsForm settings;
     return xn::ui::run(settings.build());
 }

@@ -294,7 +294,11 @@ static bool routeFormTab(NSView* sender,NSEvent* event) {
     NSUInteger i=[stops indexOfObjectIdenticalTo:(id)sender.window.firstResponder];
     if (i==NSNotFound) return false;
     const NSUInteger step=(event.modifierFlags & NSEventModifierFlagShift) ? stops.count-1 : 1;
-    return [sender.window makeFirstResponder:stops[(i+step)%stops.count]];
+    NSView* target=stops[(i+step)%stops.count];
+    if (![sender.window makeFirstResponder:target]) return false;
+    NSView* box=[target isKindOfClass:XNFormText.class] ? target.enclosingScrollView.superview : target;
+    [box scrollRectToVisible:box.bounds];
+    return true;
 }
 @implementation XNContentView
 - (BOOL)performKeyEquivalent:(NSEvent*)event {
@@ -327,8 +331,17 @@ static bool routeFormTab(NSView* sender,NSEvent* event) {
     NSTrackingArea* hoverArea;
     BOOL hovering;
 }
+@property BOOL tabHeader;
 @end
 @implementation XNSkinButton
+- (void)keyDown:(NSEvent*)e {
+    if (self.tabHeader && (e.keyCode==123 || e.keyCode==124)) {
+        XNContentView* root=(XNContentView*)self.target;
+        if (root->owner && root->owner->stepTab) root->owner->stepTab(int(self.tag),e.keyCode==123 ? -1 : 1);
+        return;
+    }
+    [super keyDown:e];
+}
 - (BOOL)canBecomeKeyView { return self.enabled && !self.hiddenOrHasHiddenAncestor; }
 - (BOOL)wantsUpdateLayer { return NO; }
 - (void)updateTrackingAreas {
@@ -377,6 +390,12 @@ static bool routeFormTab(NSView* sender,NSEvent* event) {
 }
 @end
 
+@interface XNScrollDocument : NSView
+@end
+@implementation XNScrollDocument
+- (BOOL)isFlipped { return YES; }
+@end
+
 namespace xn::desktop {
 namespace {
 NSImage* buttonImage(const ui::Icon& icon, int side) {
@@ -396,6 +415,34 @@ NSImage* buttonImage(const ui::Icon& icon, int side) {
 
 class AppKitWindow final : public Window {
     Content model;
+    NSMutableArray<NSView*>* controls=[NSMutableArray array];
+    NSMutableArray<NSScrollView*>* ports=[NSMutableArray array];
+    NSView* parentFor(int port) { return port<0 ? content : ports[port].documentView; }
+    void layoutViews() {
+        for (size_t i=0;i<model.ports.size();++i) {
+            const auto& p=model.ports[i];
+            NSScrollView* scroll=ports[i];
+            scroll.hidden=!p.visible;
+            if (!p.visible) continue;
+            NSView* parent=parentFor(p.parent);
+            if (scroll.superview!=parent) [parent addSubview:scroll];
+            scroll.frame=NSMakeRect(p.bounds.x,p.bounds.y,p.bounds.w,p.bounds.h);
+            scroll.hasVerticalScroller=p.limit()>0;
+            scroll.documentView.frame=NSMakeRect(0,0,scroll.contentSize.width,p.documentHeight);
+        }
+        for (size_t i=0;i<model.items.size() && i<controls.count;++i) {
+            const auto& item=model.items[i];
+            NSView* ctrl=controls[i];
+            ctrl.hidden=!item.visible;
+            if (!item.visible) continue;
+            auto* parent=parentFor(item.port);
+            if (ctrl.superview!=parent) {
+                if (item.group) [parent addSubview:ctrl positioned:NSWindowBelow relativeTo:nil];
+                else [parent addSubview:ctrl];
+            }
+            ctrl.frame=NSMakeRect(item.left,item.top,item.width,item.height);
+        }
+    }
 public:
     XNContentView* content;
     NSView* pendingFocus = nil;
@@ -432,11 +479,12 @@ public:
     void close() override { [content.window close]; }
     void topmost(bool enabled) override { if (!closePanel) content.window.level = enabled ? NSFloatingWindowLevel : NSNormalWindowLevel; }
     void redrawItem(int i) override {
-        if (i>=0 && size_t(i)<content.subviews.count) [content.subviews[i] setNeedsDisplay:YES];
+        if (i>=0 && size_t(i)<controls.count) [controls[i] setNeedsDisplay:YES];
     }
     void focus(int i) override {
-        if (i < 0 || static_cast<size_t>(i) >= content.subviews.count) return;
-        NSView* v = content.subviews[i];
+        if (i < 0 || static_cast<size_t>(i) >= controls.count || !model.items[i].visible) return;
+        NSView* v = controls[i];
+        [v scrollRectToVisible:v.bounds];
         if ([v isKindOfClass:XNEditorBox.class]) v = ((XNEditorBox*)v).editor;
         if (([v isKindOfClass:XNTileView.class] && ((XNTileView*)v)->enabled) ||
             ([v isKindOfClass:NSButton.class] && ((NSButton*)v).enabled) ||
@@ -444,13 +492,17 @@ public:
     }
     void resized() override {
         model.arrange(int(NSWidth(content.bounds)),int(NSHeight(content.bounds)));
-        for (size_t i=0; i<model.items.size() && i<content.subviews.count; ++i) {
-            const auto& item=model.items[i];
-            content.subviews[i].frame=NSMakeRect(item.left,item.top,item.width,item.height);
-        }
+        layoutViews();
     }
     void present(const Content& source) override {
         model=source;
+        while (ports.count<model.ports.size()) {
+            auto* scroll=[NSScrollView new];
+            scroll.drawsBackground=NO;
+            scroll.scrollerStyle=NSScrollerStyleOverlay;
+            scroll.documentView=[XNScrollDocument new];
+            [ports addObject:scroll];
+        }
         NSFont* font = [NSFont systemFontOfSize:model.fontSize];
         model.measure(model.root,[&](const std::string& text) {
             NSString* caption = [NSString stringWithUTF8String:text.c_str()];
@@ -463,10 +515,12 @@ public:
         for (size_t i = 0; i < model.items.size(); ++i) {
             const auto& item = model.items[i];
             NSView* ctrl;
-            if (i < content.subviews.count) {
-                ctrl = content.subviews[i];
+            if (i < controls.count) {
+                ctrl = controls[i];
             } else {
-                if (item.tiles) {
+                if (item.group) {
+                    ctrl=[NSBox new];
+                } else if (item.tiles) {
                     ctrl=[XNTileView new];
                 } else if (item.button) {
                     XNSkinButton* button = [[XNSkinButton alloc] initWithFrame:NSZeroRect];
@@ -493,7 +547,7 @@ public:
                     [box addSubview:box.scroll]; ctrl = box;
                 } else ctrl = [NSTextField labelWithString:@""];
                 if ([ctrl isKindOfClass:NSControl.class]) ((NSControl*)ctrl).tag = static_cast<NSInteger>(i);
-                [content addSubview:ctrl];
+                [controls addObject:ctrl];
             }
             NSString* caption = [NSString stringWithUTF8String:item.text.c_str()] ?: @"";
             if ([ctrl isKindOfClass:NSControl.class]) {
@@ -501,7 +555,9 @@ public:
                 ((NSControl*)ctrl).font = font;
             }
             ctrl.frame=NSMakeRect(item.left,item.top,item.width,item.height);
-            if (item.tiles) {
+            if (item.group) {
+                NSBox* box=(NSBox*)ctrl; box.title=caption; box.titleFont=font;
+            } else if (item.tiles) {
                 auto* tile=(XNTileView*)ctrl;
                 if (tile->grid!=item.tiles) {
                     tile->grid=item.tiles;
@@ -515,6 +571,11 @@ public:
                 tile->nameField.font=font;
             } else if (item.button) {
                 XNSkinButton* button = (XNSkinButton*)ctrl;
+                button.tabHeader=item.tab;
+                if (item.tab || item.toggle) {
+                    [button setButtonType:item.toggle ? NSButtonTypePushOnPushOff : NSButtonTypeOnOff];
+                    button.state=item.selected ? NSControlStateValueOn : NSControlStateValueOff;
+                }
                 button->skin.set(model.artwork, &ui::SkinArtwork::buttons);
                 button->skinScale = model.scale;
                 button.needsDisplay = YES;
@@ -548,7 +609,7 @@ public:
                 field.drawsBackground = YES;
                 field.backgroundColor = color(item.background);
             }
-            if (item.enabled && (item.button || item.editable || item.tiles)) {
+            if (item.visible && item.enabled && (!item.tab || item.selected) && (item.button || item.editable || item.tiles)) {
                 NSView* target=item.editable ? ((XNEditorBox*)ctrl).editor : ctrl;
                 stops.lastObject.nextKeyView=target;
                 [stops addObject:target];
@@ -556,6 +617,7 @@ public:
         }
         stops.lastObject.nextKeyView=stops.firstObject;
         content.tabStops=stops;
+        layoutViews();
     }
 };
 }

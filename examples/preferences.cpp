@@ -1,7 +1,9 @@
 #include "preferences.hpp"
 #include "xn/ui.hpp"
 
+#ifdef _WIN32
 #include <windows.h>
+#endif
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -10,8 +12,10 @@
 namespace demo {
 using namespace xn::ui;
 
+#ifdef _WIN32
 constexpr wchar_t settingsKey[] = L"Software\\XnWidgets\\SettingsDemo";
 constexpr const wchar_t* choices[] = {L"system", L"light", L"dark", L"custom"};
+#endif
 
 bool validTitle(const std::wstring& title) {
     return title.size() <= 80 && title.find_first_not_of(L" \t") != title.npos &&
@@ -20,6 +24,7 @@ bool validTitle(const std::wstring& title) {
 
 bool validScale(double scale) { return scale >= minScale && scale <= maxScale; }
 
+#ifdef _WIN32
 Settings loadSettings() {
     wchar_t buffer[256]{};
     DWORD bytes = sizeof(buffer);
@@ -65,6 +70,7 @@ bool saveSettings(const Settings& settings) {
                            static_cast<DWORD>((data.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
 }
 
+#endif
 Theme makeTheme(ThemeChoice choice, Color accent) {
     Theme theme;
     if (choice == ThemeChoice::system) return theme;
@@ -87,8 +93,10 @@ Theme makeTheme(ThemeChoice choice, Color accent) {
 }
 
 void notifyDockWindows() {
+#ifdef _WIN32
     HWND after = nullptr;
     while ((after = FindWindowExW(nullptr, after, L"XnWidgets.Workspace", nullptr)))
         PostMessageW(after, WM_SETTINGCHANGE, 0, 0);
+#endif
 }
 } // namespace demo

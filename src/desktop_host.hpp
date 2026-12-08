@@ -16,6 +16,14 @@ union _XEvent;
 namespace xn::ui { struct Icon; struct SkinArtwork; namespace detail { class TileGrid; } }
 
 namespace xn::desktop {
+struct FormRect {
+    int x=0,y=0,w=0,h=0;
+    bool contains(int px,int py) const { return px>=x && px<x+w && py>=y && py<y+h; }
+    FormRect inside(FormRect r) const {
+        int left=std::max(x,r.x),top=std::max(y,r.y);
+        return {left,top,std::max(0,std::min(x+w,r.x+r.w)-left),std::max(0,std::min(y+h,r.y+r.h)-top)};
+    }
+};
 struct Item {
     std::string text;
     bool button, enabled;
@@ -32,23 +40,35 @@ struct Item {
     int maxLength = 0;
     std::shared_ptr<ui::detail::TileGrid> tiles;
     std::uint32_t surface=0,selection=0,onSelection=0,muted=0;
+    int port=-1;
+    bool visible=true,group=false,tab=false,toggle=false,selected=false;
+    FormRect rect() const { return {left,top,width,height}; }
 };
 struct FormNode {
     std::vector<FormNode> children;
     int item = -1, gap = 0;
     bool horizontal = false, grow = false;
-    int naturalWidth = 0, naturalHeight = 0;
+    int naturalWidth = 0, naturalHeight = 0,compressHeight=0;
+    enum Kind { linear, group, pages, scroll } kind=linear;
+    int port=-1,selected=-1,inset=0,header=0;
+};
+struct ScrollPort {
+    int parent=-1,documentHeight=0,offset=0;
+    bool visible=false;
+    FormRect bounds,clip;
+    int limit() const { return std::max(0,documentHeight-bounds.h); }
 };
 struct Content {
     std::vector<Item> items;
     FormNode root;
+    std::vector<ScrollPort> ports;
     int padding = 0, fontSize = 14;
     std::uint32_t background = 0xffffff, accent = 0;
     std::shared_ptr<const ui::SkinArtwork> artwork;
     double scale = 1;
     template<class MeasureText>
     void measure(FormNode& node, const MeasureText& textWidth) {
-        if (node.item >= 0) {
+        if (node.item >= 0 && node.kind!=FormNode::group) {
             const auto& item = items[node.item];
             if (item.button) {
                 const int caption = textWidth(item.text) + fontSize * 2 + (item.icon ? item.iconSize + fontSize / 2 : 0);
@@ -62,29 +82,85 @@ struct Content {
             along += node.horizontal ? child.naturalWidth : child.naturalHeight;
             across = std::max(across, node.horizontal ? child.naturalHeight : child.naturalWidth);
         }
+        if (node.kind==FormNode::group) {
+            const auto& body=node.children.front();
+            node.naturalWidth=std::max(body.naturalWidth,textWidth(items[node.item].text))+2*node.inset;
+            node.naturalHeight=node.header+body.naturalHeight+node.inset;
+            node.compressHeight=body.compressHeight;
+            return;
+        }
+        if (node.kind==FormNode::pages) {
+            int height=0;
+            for (size_t i=1;i<node.children.size();++i) height=std::max(height,node.children[i].naturalHeight);
+            node.naturalWidth=across;
+            node.naturalHeight=node.children.front().naturalHeight+height;
+            int minimum=0;
+            for (size_t i=1;i<node.children.size();++i)
+                minimum=std::max(minimum,node.children[i].naturalHeight-node.children[i].compressHeight);
+            node.compressHeight=height-minimum;
+            return;
+        }
+        if (node.kind==FormNode::scroll) {
+            node.naturalWidth=node.children.front().naturalWidth;
+            node.naturalHeight=std::min(node.header,node.children.front().naturalHeight);
+            node.compressHeight=std::max(0,node.naturalHeight-1);
+            return;
+        }
         node.naturalWidth = node.horizontal ? along : across;
         node.naturalHeight = node.horizontal ? across : along;
+        if (node.horizontal) {
+            int minimum=0;
+            for (const auto& c:node.children) minimum=std::max(minimum,c.naturalHeight-c.compressHeight);
+            node.compressHeight=node.naturalHeight-minimum;
+        } else {
+            node.compressHeight=0;
+            for (const auto& c:node.children) node.compressHeight+=c.compressHeight;
+        }
     }
     void arrange(int width, int height) {
-        place(root, padding, padding, std::max(0,width-2*padding), std::max(0,height-2*padding));
+        for (auto& i:items) i.visible=false;
+        for (auto& p:ports) p.visible=false;
+        place(root,padding,padding,std::max(0,width-2*padding),std::max(0,height-2*padding),-1);
     }
 private:
-    void place(const FormNode& node, int x, int y, int width, int height) {
+    void place(const FormNode& node, int x, int y, int width, int height,int port) {
         if (node.item >= 0) {
             auto& item = items[node.item];
             item.left=x; item.top=y; item.width=width; item.height=height;
+            item.visible=true; item.port=port;
+            if (node.kind==FormNode::group)
+                place(node.children.front(),x+node.inset,y+node.header,std::max(0,width-2*node.inset),
+                      std::max(0,height-node.header-node.inset),port);
+            return;
+        }
+        if (node.kind==FormNode::pages) {
+            const int bar=std::min(height,node.children.front().naturalHeight);
+            place(node.children.front(),x,y,width,bar,port);
+            if (node.selected>=0 && size_t(node.selected+1)<node.children.size())
+                place(node.children[node.selected+1],x,y+bar,width,height-bar,port);
+            return;
+        }
+        if (node.kind==FormNode::scroll) {
+            auto& p=ports[node.port];
+            p.visible=true; p.parent=port; p.bounds={x,y,width,height};
+            auto& child=node.children.front();
+            p.documentHeight=std::max(height,child.naturalHeight);
+            p.offset=std::clamp(p.offset,0,p.limit());
+            place(child,0,0,std::max(0,width-(p.limit()?node.inset:0)),p.documentHeight,node.port);
             return;
         }
         const int extent = node.horizontal ? width : height;
         ui::detail::FormAxis axis{std::max(0, extent - (node.horizontal ? node.naturalWidth : node.naturalHeight)),
             static_cast<int>(std::count_if(node.children.begin(),node.children.end(),[](const FormNode& c){return c.grow;}))};
-        int offset=0;
+        int offset=0,shortage=node.horizontal ? 0 : std::max(0,node.naturalHeight-height);
         for (const auto& child : node.children) {
-            const int length=axis.take(node.horizontal ? child.naturalWidth : child.naturalHeight,child.grow,extent-offset);
+            int shrink=std::min(shortage,child.compressHeight);
+            shortage-=shrink;
+            const int length=axis.take(node.horizontal ? child.naturalWidth : child.naturalHeight-shrink,child.grow,extent-offset);
             if (node.horizontal) {
                 const int h=std::min(height,child.naturalHeight);
-                place(child,x+offset,y+(height-h)/2,length,h);
-            } else place(child,x,y+offset,width,length);
+                place(child,x+offset,y+(height-h)/2,length,h,port);
+            } else place(child,x,y+offset,width,length,port);
             offset+=length+node.gap;
         }
     }
@@ -101,6 +177,7 @@ public:
     virtual void resized() {}
     virtual void topmost(bool) = 0;
     std::function<void(int index)> activate;
+    std::function<void(int index,int direction)> stepTab;
     std::function<void(int index, const std::string& value)> edited;
     std::function<void()> closePanel;
     virtual void rememberFocus() {}

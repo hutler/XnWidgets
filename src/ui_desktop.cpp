@@ -5,6 +5,7 @@
 #include <codecvt>
 #include <cstdio>
 #include <locale>
+#include <type_traits>
 
 namespace xn::ui {
 namespace {
@@ -16,6 +17,13 @@ std::string utf8(const std::wstring& text) {
 bool editable(Type t) { return t == Type::textField || t == Type::multiline; }
 bool container(Type t) { return t==Type::row || t==Type::column || t==Type::toolbar; }
 int rowHeight(const Widget& w) {
+    if (w.type==Type::groupBox) return 36+rowHeight(w.children.front());
+    if (w.type==Type::scrollArea) return std::min(std::max(1,w.minViewportHeight),rowHeight(w.children.front()));
+    if (w.type==Type::tabs) {
+        int height=0;
+        for (auto& page:w.children) height=std::max(height,rowHeight(page));
+        return w.children.empty()?0:32+height;
+    }
     if (w.type==Type::space) return 0;
     if (container(w.type)) {
         int height=0;
@@ -37,7 +45,17 @@ public:
         host.activate = [this](int i) {
             if (i < 0 || static_cast<size_t>(i) >= controls.size()) return;
             auto& w = *controls[i];
-            if (w.enabled && w.type == Type::button && form.onAction) form.onAction(*this, w.id);
+            if (w.type==Type::tabs) selectPage(w,tabPage(i),true);
+            else if (w.enabled && w.type==Type::toggleButton) {
+                w.checked=!w.checked;
+                refresh();
+                if (form.onChange) form.onChange(*this,w.id);
+            }
+            else if (w.enabled && w.type == Type::button && form.onAction) form.onAction(*this, w.id);
+        };
+        host.stepTab=[this](int i,int delta) {
+            auto& w=*controls.at(i);
+            if (w.type==Type::tabs) selectPage(w,std::clamp(tabPage(i)+delta,0,int(w.children.size())-1),true);
         };
         host.edited = [this](int i, const std::string& value) {
             auto& w = *controls.at(i);
@@ -50,7 +68,8 @@ public:
         refresh();
         if (!standalone) return;
         for (size_t i = 0; i < controls.size(); ++i)
-            if ((controls[i]->type == Type::button || controls[i]->type==Type::tiles || editable(controls[i]->type)) && controls[i]->enabled) {
+            if ((controls[i]->type == Type::button || controls[i]->type==Type::toggleButton || controls[i]->type==Type::tiles || editable(controls[i]->type) ||
+                 (controls[i]->type==Type::tabs && tabPage(i)==controls[i]->selectedIndex)) && controls[i]->enabled) {
                 host.focus(static_cast<int>(i)); break;
             }
     }
@@ -77,8 +96,18 @@ public:
         if (auto* w = find(id)) { w->enabled = value; refresh(); }
     }
     void focus(Id id) override {
-        for (size_t i = 0; id && i < controls.size(); ++i)
-            if (controls[i]->id == id) { host.focus(static_cast<int>(i)); return; }
+        if (!id) return;
+        bool changed=false;
+        auto* target=locate(form.content,id,&changed);
+        if (changed) refresh();
+        focusWidget(target);
+    }
+    int selectedIndex(Id id) const override {
+        auto* w=find(id);
+        return w && w->type==Type::tabs ? w->selectedIndex : -1;
+    }
+    void setSelectedIndex(Id id,int index) override {
+        if (auto* w=find(id); w && w->type==Type::tabs) selectPage(*w,index,false);
     }
     void setTitle(const std::wstring& title) override { host.setTitle(utf8(title)); }
     void setTopmost(bool value) override { host.topmost(value); }
@@ -89,7 +118,11 @@ public:
     void setStyle(Id id, std::shared_ptr<const ControlStyle> style) override {
         if (auto* w = find(id)) { w->style = std::move(style); refresh(); }
     }
-    bool checked(Id) const override { return false; }
+    bool checked(Id id) const override { auto* w=find(id); return w && w->type==Type::toggleButton && w->checked; }
+    void setChecked(Id id,bool checked) override {
+        auto* w=find(id);
+        if (w && w->type==Type::toggleButton && w->checked!=checked) {w->checked=checked; refresh();}
+    }
     std::optional<Color> chooseColor(Color) override { return {}; }
     void close() override { if (host.closePanel) host.closePanel(); else host.close(); }
     void closeWithResult(int code) override { result = code; close(); }
@@ -100,7 +133,9 @@ private:
     std::vector<Widget*> controls;
     std::map<Id,std::shared_ptr<detail::TileGrid>> grids;
     void collect(Widget& w) {
-        if (container(w.type)) {
+        if (w.type==Type::groupBox) controls.push_back(&w);
+        if (w.type==Type::tabs) controls.insert(controls.end(),w.children.size(),&w);
+        if (container(w.type) || w.type==Type::groupBox || w.type==Type::tabs || w.type==Type::scrollArea) {
             for (auto& child : w.children) collect(child);
         } else if (w.type!=Type::space) {
             controls.push_back(&w);
@@ -115,10 +150,36 @@ private:
             grids.emplace(w.id,std::move(grid));
         }
     }
-    Widget* find(Id id) const {
-        if (!id) return nullptr;
-        for (auto* w : controls) if (w->id == id) return w;
+    template<class W>
+    static W* locate(W& w,Id id,bool* reveal=nullptr) {
+        if (w.id==id) return &w;
+        for (size_t i=0;i<w.children.size();++i) if (auto* hit=locate(w.children[i],id,reveal)) {
+            if constexpr (!std::is_const_v<W>) {
+                if (reveal && w.type==Type::tabs && w.selectedIndex!=int(i)) {w.selectedIndex=int(i); *reveal=true;}
+            }
+            return hit;
+        }
         return nullptr;
+    }
+    Widget* find(Id id) { return id?locate(form.content,id):nullptr; }
+    const Widget* find(Id id) const { return id?locate(form.content,id):nullptr; }
+    int tabPage(size_t i) const {
+        size_t first=i;
+        while (first && controls[first-1]==controls[i]) --first;
+        return int(i-first);
+    }
+    void focusWidget(Widget* target) {
+        for (size_t i=0;i<controls.size();++i) if (controls[i]==target &&
+            (target->type!=Type::tabs || tabPage(i)==target->selectedIndex)) {host.focus(int(i)); return;}
+    }
+    void selectPage(Widget& w,int index,bool user) {
+        if (index<0 || size_t(index)>=w.children.size() || index==w.selectedIndex) return;
+        w.selectedIndex=index;
+        refresh();
+        if (user) {
+            focusWidget(&w);
+            if (w.id && form.onChange) form.onChange(*this,w.id);
+        }
     }
     void refresh() {
         const auto& theme = form.theme;
@@ -131,31 +192,66 @@ private:
         content.fontSize = std::max(1, px(14));
         content.background = p.background;
         content.accent = p.accent;
-        auto append = [&](auto& self, const Widget& w, bool tool) -> desktop::FormNode {
+        auto append = [&](auto& self, const Widget& w, bool tool,bool enabled) -> desktop::FormNode {
             desktop::FormNode node;
             node.grow=w.grow;
+            enabled=enabled && w.enabled;
+            if (w.type==Type::tabs) {
+                node.kind=desktop::FormNode::pages; node.selected=w.selectedIndex;
+                desktop::FormNode bar;
+                bar.horizontal=true; bar.gap=px(2);
+                for (size_t i=0;i<w.options.size();++i) {
+                    desktop::FormNode header;
+                    header.item=int(content.items.size()); header.naturalHeight=px(32);
+                    bool selected=int(i)==w.selectedIndex;
+                    content.items.push_back({utf8(w.options[i]),true,enabled,0,header.naturalHeight,
+                        selected?p.selection:p.surface,selected?p.onSelection:p.text,selected?p.accent:p.border});
+                    auto& item=content.items.back(); item.tab=true; item.selected=selected;
+                    bar.children.push_back(std::move(header));
+                }
+                node.children.push_back(std::move(bar));
+                for (auto& page:w.children) node.children.push_back(self(self,page,false,enabled));
+                return node;
+            }
+            if (w.type==Type::scrollArea) {
+                node.kind=desktop::FormNode::scroll; node.port=int(content.ports.size());
+                node.header=px(std::max(1,w.minViewportHeight)); node.inset=px(16);
+                content.ports.emplace_back();
+                node.children.push_back(self(self,w.children.front(),false,enabled));
+                return node;
+            }
             if (container(w.type)) {
                 node.horizontal=w.type!=Type::column;
                 node.gap=px(w.gap);
-                for (const auto& child : w.children) node.children.push_back(self(self,child,w.type==Type::toolbar));
+                for (const auto& child : w.children) node.children.push_back(self(self,child,w.type==Type::toolbar,enabled));
                 return node;
             }
             if (w.type==Type::space) return node;
             const auto rule = theme.controls.find(w.type);
             ControlState state;
-            state.disabled = !w.enabled;
+            state.disabled = !enabled;
             auto colors = controlPaint(p, w.type, rule == theme.controls.end() ? nullptr : &rule->second,
                                        w.style.get(), state);
-            bool button = w.type == Type::button;
+            bool button = w.type == Type::button || w.type==Type::toggleButton;
             int h = std::max(1, px(rowHeight(w)));
             node.item=static_cast<int>(content.items.size());
             node.naturalHeight=h;
             if (button) node.naturalWidth=tool ? h : px(88);
             else if (editable(w.type)) node.naturalWidth=px(w.type==Type::multiline ? 100 : 92);
             else if (w.type==Type::tiles) node.naturalWidth=px(80);
-            content.items.push_back({utf8(w.text), button, w.enabled, 0, h, colors.background,
+            content.items.push_back({utf8(w.text), button, enabled, 0, h, colors.background,
                                      colors.text, colors.border});
             auto& item = content.items.back();
+            if (w.type==Type::toggleButton) {
+                item.toggle=true; item.selected=w.checked;
+                if (w.checked) {item.background=p.selection; item.foreground=p.onSelection; item.border=p.accent;}
+            }
+            if (w.type==Type::groupBox) {
+                node.kind=desktop::FormNode::group; node.inset=px(8); node.header=px(28);
+                item.group=true;
+                node.children.push_back(self(self,w.children.front(),false,enabled));
+                return node;
+            }
             if (w.type==Type::tiles) {
                 item.tiles=grids.at(w.id);
                 item.surface=p.surface; item.selection=p.selection; item.onSelection=p.onSelection; item.muted=p.muted;
@@ -173,15 +269,17 @@ private:
             item.shift = w.shortcut.shift;
             return node;
         };
-        content.root=append(append,form.content,false);
+        content.root=append(append,form.content,false,true);
         host.present(content);
     }
 };
 bool supported(const Widget& w) {
+    if (w.type==Type::tabs) return w.options.size()==w.children.size() && std::all_of(w.children.begin(),w.children.end(),supported);
+    if (w.type==Type::groupBox || w.type==Type::scrollArea) return w.children.size()==1 && supported(w.children.front());
     if (w.type==Type::toolbar) return std::all_of(w.children.begin(),w.children.end(),
         [](const Widget& button){return button.type==Type::button;});
     if (container(w.type)) return std::all_of(w.children.begin(),w.children.end(),supported);
-    return w.type==Type::space || w.type==Type::label || w.type==Type::button || editable(w.type) ||
+    return w.type==Type::space || w.type==Type::label || w.type==Type::button || w.type==Type::toggleButton || editable(w.type) ||
            (w.type==Type::tiles && w.id>0);
 }
 }

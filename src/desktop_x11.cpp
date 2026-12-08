@@ -73,9 +73,11 @@ public:
             if (i>=content_.items.size() || content_.items[i].text!=content.items[i].text)
                 cursors_[i]={};
         }
+        auto oldPorts=std::move(content_.ports);
         content_ = content;
+        for (size_t i=0;i<std::min(content_.ports.size(),oldPorts.size());++i) content_.ports[i].offset=oldPorts[i].offset;
         content_.measure(content_.root,[this](const std::string& text) { return textWidth(text); });
-        content_.arrange(width_,height_);
+        arrange();
         for (size_t i=0;i<content_.items.size();++i) {
             auto grid=content_.items[i].tiles;
             if (!grid || grid->openEditor) continue;
@@ -85,7 +87,7 @@ public:
         }
         if (editingTile_>=0) {
             positionNameEditor(editorRect_);
-            presentNameEditor(nameEditor_->content_.items.front().text);
+            if (editingTile_>=0) presentNameEditor(nameEditor_->content_.items.front().text);
         }
         hover_ = hit(pointerX_, pointerY_);
         if (!canFocus(focus_)) focus_ = -1;
@@ -96,12 +98,14 @@ public:
     void redrawItem(int i) override {
         if (i<0 || size_t(i)>=content_.items.size()) return;
         const auto& item=content_.items[i];
-        if (item.width>0 && item.height>0) XClearArea(display,handle,item.left,item.top,item.width,item.height,True);
+        auto r=item.rect().inside(clipFor(item));
+        if (item.visible && r.w>0 && r.h>0) XClearArea(display,handle,r.x,r.y,r.w,r.h,True);
     }
     void focus(int i) override {
         if (!canFocus(i)) return;
         if (focus_!=i && text_) text_->cancelPaste();
         focus_ = i;
+        reveal(i);
         XWindowAttributes attr{};
         pendingFocus_ = !XGetWindowAttributes(display,handle,&attr) || attr.map_state!=IsViewable;
         if (!pendingFocus_)
@@ -146,11 +150,18 @@ public:
             paint(); break;
         case ConfigureNotify:
             width_=e.xconfigure.width; height_=e.xconfigure.height;
-            content_.arrange(width_,height_);
+            arrange();
             if (editingTile_>=0) positionNameEditor(editorRect_);
             hover_=hit(pointerX_,pointerY_); paint(); break;
         case MotionNotify: {
             pointerX_ = e.xmotion.x; pointerY_ = e.xmotion.y;
+            if (dragPort_>=0) {
+                const auto& p=content_.ports[dragPort_];
+                auto thumb=scrollThumb(p);
+                int track=std::max(1,p.bounds.h-thumb.h);
+                scrollTo(dragPort_,int(double(pointerY_-dragInset_-p.bounds.y)*p.limit()/track));
+                break;
+            }
             int hovered = hit(pointerX_, pointerY_);
             if (canFocus(pressed_) && content_.items[pressed_].tiles) {
                 const auto& item=content_.items[pressed_];
@@ -178,9 +189,29 @@ public:
             if (e.xbutton.button==Button4 || e.xbutton.button==Button5) {
                 const int i=hit(e.xbutton.x,e.xbutton.y);
                 if (i>=0 && content_.items[i].tiles) content_.items[i].tiles->scroll(e.xbutton.button==Button4 ? -1 : 1);
+                else {
+                    int port=portAt(e.xbutton.x,e.xbutton.y);
+                    int delta=(e.xbutton.button==Button4 ? -1 : 1)*content_.fontSize*3;
+                    while (port>=0) {
+                        auto& p=content_.ports[port];
+                        if (scrollTo(port,p.offset+delta)) break;
+                        port=p.parent;
+                    }
+                }
                 break;
             }
             if (e.xbutton.button == Button1) {
+                int port=portAt(e.xbutton.x,e.xbutton.y);
+                if (port>=0 && content_.ports[port].limit()) {
+                    auto& p=content_.ports[port];
+                    auto thumb=scrollThumb(p);
+                    if (e.xbutton.x>=thumb.x) {
+                        if (thumb.contains(e.xbutton.x,e.xbutton.y)) {
+                            dragPort_=port; dragInset_=e.xbutton.y-thumb.y;
+                        } else scrollTo(port,p.offset+(e.xbutton.y<thumb.y ? -p.bounds.h : p.bounds.h));
+                        break;
+                    }
+                }
                 pressed_ = hit(e.xbutton.x, e.xbutton.y);
                 focus(pressed_);
                 if (canFocus(pressed_) && content_.items[pressed_].tiles) {
@@ -209,6 +240,7 @@ public:
             break;
         case ButtonRelease:
             if (e.xbutton.button == Button1) {
+                if (dragPort_>=0) {dragPort_=-1; break;}
                 int clicked = pressed_;
                 releaseTilePointer();
                 dragging_=false;
@@ -234,8 +266,14 @@ public:
                 int i = focus_ < 0 && back ? 0 : focus_;
                 for (int n = 0; n < count; ++n) {
                     i = (i + count + (back ? -1 : 1)) % count;
-                    if (canFocus(i)) { focus(i); break; }
+                    if (canFocus(i) && (!content_.items[i].tab || content_.items[i].selected)) { focus(i); break; }
                 }
+            } else if (canFocus(focus_) && content_.items[focus_].tab && (key==XK_Left || key==XK_Right) && stepTab) {
+                stepTab(focus_,key==XK_Left ? -1 : 1);
+            } else if (canFocus(focus_) && content_.items[focus_].port>=0 && (key==XK_Page_Up || key==XK_Page_Down)) {
+                int port=content_.items[focus_].port;
+                auto& p=content_.ports[port];
+                scrollTo(port,p.offset+(key==XK_Page_Up ? -p.bounds.h : p.bounds.h));
             } else if (canFocus(focus_) && content_.items[focus_].tiles && tileKey(key)) {
                 content_.items[focus_].tiles->key(*tileKey(key),e.xkey.state&ShiftMask);
             } else if (canFocus(focus_) && content_.items[focus_].editable && editKey(e.xkey,key)) {
@@ -256,13 +294,62 @@ public:
     }
 private:
     Content content_;
+    int dragPort_=-1,dragInset_=0;
+    FormRect clipFor(const Item& item) const {
+        return item.port<0 ? FormRect{0,0,width_,height_} : content_.ports[item.port].clip;
+    }
+    void arrange() {
+        content_.arrange(width_,height_);
+        for (auto& p:content_.ports) if (p.visible) {
+            FormRect clip{0,0,width_,height_};
+            if (p.parent>=0) {
+                auto& parent=content_.ports[p.parent];
+                p.bounds.x+=parent.bounds.x; p.bounds.y+=parent.bounds.y-parent.offset;
+                clip=parent.clip;
+            }
+            p.clip=p.bounds.inside(clip);
+        }
+        for (auto& i:content_.items) if (i.visible && i.port>=0) {
+            auto& p=content_.ports[i.port]; i.left+=p.bounds.x; i.top+=p.bounds.y-p.offset;
+        }
+    }
+    int portAt(int x,int y) const {
+        for (int i=int(content_.ports.size())-1;i>=0;--i)
+            if (content_.ports[i].visible && content_.ports[i].clip.contains(x,y)) return i;
+        return -1;
+    }
+    FormRect scrollThumb(const ScrollPort& p) const {
+        const auto r=p.bounds;
+        const int w=std::min(r.w,std::max(6,content_.fontSize));
+        const int h=std::min(r.h,std::max(12,int(double(r.h)*r.h/std::max(1,p.documentHeight))));
+        return {r.x+r.w-w,r.y+int(double(r.h-h)*p.offset/std::max(1,p.limit())),w,h};
+    }
+    bool scrollTo(int index,int offset) {
+        auto& p=content_.ports[index];
+        offset=std::clamp(offset,0,p.limit());
+        if (offset==p.offset) return false;
+        p.offset=offset; arrange();
+        if (editingTile_>=0) positionNameEditor(editorRect_);
+        paint();
+        return true;
+    }
+    void reveal(int i) {
+        for (int n=content_.items[i].port;n>=0;n=content_.ports[n].parent) {
+            const auto r=content_.items[i].rect(); auto& p=content_.ports[n];
+            int delta=std::min(0,r.y-p.bounds.y);
+            if (!delta) delta=std::max(0,r.y+std::min(r.h,p.bounds.h)-p.bounds.y-p.bounds.h);
+            if (delta) scrollTo(n,p.offset+delta);
+        }
+    }
     std::unique_ptr<X11Window> nameEditor_;
     int editingTile_=-1;
     ui::detail::TileRect editorRect_{};
     void positionNameEditor(ui::detail::TileRect r) {
         editorRect_=r;
         const auto& item=content_.items[editingTile_];
-        XMoveResizeWindow(display,nameEditor_->handle,item.left+r.x,item.top+r.y,r.w,r.h);
+        auto box=FormRect{item.left+r.x,item.top+r.y,r.w,r.h}.inside(clipFor(item));
+        if (!item.visible || !box.w || !box.h) {item.tiles->cancelRename(); return;}
+        XMoveResizeWindow(display,nameEditor_->handle,box.x,box.y,box.w,box.h);
         if (!nameEditor_->content_.items.empty()) nameEditor_->content_.items.front().height=r.h;
     }
     void presentNameEditor(const std::string& draft) {
@@ -362,13 +449,14 @@ private:
     }
     bool canFocus(int i) const {
         return i >= 0 && static_cast<size_t>(i) < content_.items.size() &&
-               (content_.items[i].button || content_.items[i].editable || content_.items[i].tiles) && content_.items[i].enabled;
+               (content_.items[i].button || content_.items[i].editable || content_.items[i].tiles) &&
+               content_.items[i].visible && content_.items[i].enabled;
     }
     int hit(int x, int y) const {
         if (x < content_.padding || x >= width_ - content_.padding) return -1;
         for (size_t i = 0; i < content_.items.size(); ++i) {
             const auto& item = content_.items[i];
-            if (x >= item.left && x < item.left + item.width &&
+            if (clipFor(item).contains(x,y) && x >= item.left && x < item.left + item.width &&
                 y >= item.top && y < item.top + item.height && canFocus(static_cast<int>(i)))
                 return static_cast<int>(i);
         }
@@ -482,9 +570,7 @@ private:
         const int x=item.left+pad(), top=item.top+(item.multiline ? pad() : (item.height-lineHeight())/2);
         const int clipTop=item.multiline ? top : item.top;
         const int clipHeight=item.multiline ? height : item.height;
-        XRectangle clip{short(x),short(clipTop),static_cast<unsigned short>(inner),static_cast<unsigned short>(clipHeight)};
-        XftDrawSetClipRectangles(draw_,0,0,&clip,1);
-        XSetClipRectangles(display,gc_,0,0,&clip,1,Unsorted);
+        setClip(FormRect{x,clipTop,inner,clipHeight}.inside(clipFor(item)));
         for (size_t pos=cur.firstLine, line=0; line<static_cast<size_t>(rows); ++line) {
             const auto end=lineEnd(s,pos);
             const int y=top+int(line)*lineHeight(), left=x-cur.scrollX;
@@ -554,8 +640,8 @@ private:
         if (!height) return;
         auto& grid=*item.tiles;
         grid.resize(width,height,content_.scale);
-        XRectangle clip{short(item.left),short(item.top),static_cast<unsigned short>(width),static_cast<unsigned short>(height)};
-        XSetClipRectangles(display,gc_,0,0,&clip,1,Unsorted);
+        const auto bounds=item.rect().inside(clipFor(item));
+        setClip(bounds);
         TilePainter p;
         p.fill=[&](TileRect r,ui::Color ink) {
             XSetForeground(display,gc_,color(ink).pixel);
@@ -563,11 +649,12 @@ private:
         };
         p.text=[&](TileRect r,const std::wstring& value,ui::Color ink) {
             if (!draw_ || !font_) return;
-            XRectangle region{short(item.left+r.x),short(item.top+r.y),static_cast<unsigned short>(r.w),
-                              static_cast<unsigned short>(std::min(r.h,height-r.y))};
+            int x=item.left+r.x,y=item.top+r.y;
+            auto clipped=FormRect{x,y,r.w,r.h}.inside(bounds);
+            XRectangle region{short(clipped.x),short(clipped.y),static_cast<unsigned short>(clipped.w),static_cast<unsigned short>(clipped.h)};
             XftDrawSetClipRectangles(draw_,0,0,&region,1);
             auto text=std::wstring_convert<std::codecvt_utf8<wchar_t>>{}.to_bytes(value);
-            XftDrawStringUtf8(draw_,&color(ink),font_,region.x,region.y+(r.h+font_->ascent-font_->descent)/2,
+            XftDrawStringUtf8(draw_,&color(ink),font_,x,y+(r.h+font_->ascent-font_->descent)/2,
                               reinterpret_cast<const FcChar8*>(text.data()),static_cast<int>(text.size()));
         };
         p.image=[&](TileRect r,const ui::IconRaster& image,ui::Color bg) {
@@ -581,20 +668,36 @@ private:
         XSetClipMask(display,gc_,None);
         if (draw_) XftDrawSetClip(draw_,nullptr);
     }
+    void setClip(FormRect bounds) {
+        XRectangle clip{short(bounds.x),short(bounds.y),static_cast<unsigned short>(bounds.w),static_cast<unsigned short>(bounds.h)};
+        XSetClipRectangles(display,gc_,0,0,&clip,1,Unsorted);
+        if (draw_) XftDrawSetClipRectangles(draw_,0,0,&clip,1);
+    }
     void paint() {
         XClearWindow(display, handle);
         const auto* art = content_.artwork && !contrast_.enabled() ? content_.artwork.get() : nullptr;
         for (size_t i = 0; i < content_.items.size(); ++i) {
             const auto& item = content_.items[i];
+            if (!item.visible) continue;
             const int x=item.left, w=item.width;
             if (w<1 || item.height<1) {
                 if (item.tiles) item.tiles->resize(w,item.height,content_.scale);
                 continue;
             }
+            auto visible=item.rect().inside(clipFor(item));
+            if (!visible.w || !visible.h) continue;
+            setClip(visible);
             if (item.tiles) { paintTiles(item,w,hasFocus_ && int(i)==focus_); continue; }
             const bool focused = static_cast<int>(i) == focus_, pressed = static_cast<int>(i) == pressed_;
             const auto background = pressed && item.button ? content_.accent : item.background;
             const int row = !item.enabled ? 3 : (item.editable ? focused && hasFocus_ : pressed) ? 2 : static_cast<int>(i) == hover_ ? 1 : 0;
+            if (item.group) {
+                XSetForeground(display,gc_,color(item.border).pixel);
+                XDrawRectangle(display,handle,gc_,x,item.top,w-1,item.height-1);
+                if (draw_ && font_) XftDrawStringUtf8(draw_,&color(item.foreground),font_,x+pad()*2,item.top+font_->ascent+pad(),
+                    reinterpret_cast<const FcChar8*>(item.text.data()),int(item.text.size()));
+                continue;
+            }
             const auto* atlas = art && (item.button || item.editable) ? (item.editable ? &art->fields : &art->buttons) : nullptr;
             const bool skinned = atlas && drawAtlas(display, handle, gc_, x, item.top, w, item.height,*atlas,row,content_.scale);
             if (!skinned) {
@@ -618,13 +721,19 @@ private:
             int len = static_cast<int>(item.text.size());
             XGlyphInfo ext{};
             XftTextExtentsUtf8(display, font_, str, len, &ext);
-            XRectangle clip{static_cast<short>(x), static_cast<short>(item.top),
-                            static_cast<unsigned short>(w), static_cast<unsigned short>(item.height)};
-            XftDrawSetClipRectangles(draw_, 0, 0, &clip, 1);
+            setClip(visible);
             int left = item.button ? textInset + std::max(2, (w - textInset - ext.xOff) / 2) : 0;
             XftDrawStringUtf8(draw_, &color(skinned ? art->buttons.text[row] : item.foreground), font_, x + left,
                 item.top + (item.height + font_->ascent - font_->descent) / 2, str, len);
         }
+        for (const auto& p:content_.ports) if (p.visible && p.limit() && p.clip.w && p.clip.h) {
+            setClip(p.clip);
+            auto thumb=scrollThumb(p);
+            XSetForeground(display,gc_,color(content_.accent).pixel);
+            if (thumb.w>2 && thumb.h>0) XFillRectangle(display,handle,gc_,thumb.x+1,thumb.y,thumb.w-2,thumb.h);
+        }
+        XSetClipMask(display,gc_,None);
+        if (draw_) XftDrawSetClip(draw_,nullptr);
         if (draw_ && font_ && canFocus(hover_) && pressed_ < 0) {
             const auto& item = content_.items[hover_];
             if (item.tooltip.empty()) return;
