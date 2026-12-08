@@ -260,6 +260,11 @@ static NSBitmapImageRep* rasterRep(const xn::ui::IconRaster& raster) {
     NSString* chars=e.charactersIgnoringModifiers;
     if (!enabled || chars.length!=1) { [super keyDown:e]; return; }
     const bool range=e.modifierFlags & NSEventModifierFlagShift;
+    if (range && [chars characterAtIndex:0]==NSF10FunctionKey &&
+        grid->keyboardContext([self](int x,int y) {
+            auto point=[self.window convertPointToScreen:[self convertPoint:NSMakePoint(x,y) toView:nil]];
+            return xn::ui::MenuPoint{int(std::lround(point.x)),int(std::lround(point.y))};
+        })) return;
     switch([chars characterAtIndex:0]) {
     case 0x1b: grid->cancel(); break;
     case NSLeftArrowFunctionKey: grid->key(K::left,range); break;

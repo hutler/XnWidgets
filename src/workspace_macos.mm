@@ -108,7 +108,8 @@ void populateMenu(NSMenu* menu,DesktopMenu items) {
         heading.submenu.autoenablesItems=NO;
         heading.submenu.delegate=self;
         [headings addObject:heading];
-        [self menuNeedsUpdate:heading.submenu];
+        // Seed the structure before tracking. Application state may require mounted forms.
+        populateMenu(heading.submenu,resolveMenu(model.children,{}));
     }
     if (!host->viewMenu) return;
     entry = [bar addItemWithTitle:nsText(host->menuTitle) action:NULL keyEquivalent:@""];

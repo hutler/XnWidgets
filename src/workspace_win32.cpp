@@ -38,6 +38,7 @@ struct Host {
     bool startMaximized = false;
     std::optional<WindowFrame> hiddenFrame;
     WinCommandMenu appBar;
+    ui::MenuItems viewLabels; // Owner-drawn captions keep View's original native command IDs.
     WinCommandMenu* trackingMenu=nullptr;
     DockOverlay overlay;
     std::optional<POINT> captionGrab;
@@ -853,6 +854,10 @@ LRESULT Session::message(Host* h, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             auto& view = entry.second.view;
             if (view && GetParent(view->window()) == hwnd) view->setTheme(h->theme);
         }
+        if (HMENU bar=GetMenu(hwnd); bar && !appMenus.empty()) {
+            h->appBar.applyBackground(bar,h->appearance.colors.raised);
+            DrawMenuBar(hwnd);
+        }
         ui::win32::applyCaption(hwnd, h->appearance);
         redraw(h);
     }
@@ -1111,8 +1116,9 @@ bool Session::attachMenu(HWND window) {
     auto& h=hosts.back();
     HMENU bar=CreateMenu();
     if (!bar) return false;
-    if (!h.appBar.append(bar,appMenus,menuActions,true)) { DestroyMenu(bar); return false; }
+    if (!h.appBar.append(bar,appMenus,{},true)) { DestroyMenu(bar); return false; }
     if (menuTitle.empty()) {
+        h.appBar.applyBackground(bar,h.appearance.colors.raised);
         if (SetMenu(window,bar)) return true;
         DestroyMenu(bar); return false;
     }
@@ -1131,7 +1137,27 @@ bool Session::attachMenu(HWND window) {
         }
     }
     if (AppendMenuW(popup, MF_SEPARATOR, 0, nullptr) &&
-        AppendMenuW(popup, MF_STRING, menuPanels.size() + 1, resetCaption.c_str()) && SetMenu(window, bar)) return true;
+        AppendMenuW(popup, MF_STRING, menuPanels.size() + 1, resetCaption.c_str())) {
+        if (!appMenus.empty()) {
+            h.viewLabels.reserve(menuPanels.size()+2);
+            auto decorate=[&](HMENU menu,UINT pos,const std::wstring& label,bool heading=false) {
+                h.viewLabels.push_back({0,label,{}});
+                auto* entry=&h.viewLabels.back();
+                h.appBar.entries.emplace(entry,heading);
+                MENUITEMINFOW info{sizeof(info)};
+                info.fMask=MIIM_FTYPE|MIIM_DATA;
+                info.fType=MFT_OWNERDRAW;
+                info.dwItemData=reinterpret_cast<ULONG_PTR>(entry);
+                return SetMenuItemInfoW(menu,pos,TRUE,&info)!=FALSE;
+            };
+            bool styled=decorate(bar,UINT(appMenus.size()),menuTitle,true);
+            for (UINT i=0;styled && i<menuPanels.size();++i)
+                styled=decorate(popup,i,panels.at(menuPanels[i]).definition.title);
+            if (!styled || !decorate(popup,UINT(menuPanels.size()+1),resetCaption)) { DestroyMenu(bar); return false; }
+            h.appBar.applyBackground(bar,h.appearance.colors.raised);
+        }
+        if (SetMenu(window,bar)) return true;
+    }
     DestroyMenu(bar);
     return false;
 }
@@ -1395,6 +1421,12 @@ bool Workspace::setCaptions(const WorkspaceCaptions& captions) {
             };
             const auto viewPosition=static_cast<UINT>(s.appMenus.size());
             auto menu=GetSubMenu(bar,viewPosition);
+            if (!host.viewLabels.empty()) {
+                host.viewLabels.front().caption=s.menuTitle;
+                for (size_t i=0;i<s.menuPanels.size();++i)
+                    host.viewLabels[i+1].caption=s.panels.at(s.menuPanels[i]).definition.title;
+                host.viewLabels.back().caption=s.resetCaption;
+            }
             rename(bar,viewPosition,s.menuTitle);
             for (UINT i=0;i<s.menuPanels.size();++i)
                 rename(menu,i,s.panels.at(s.menuPanels[i]).definition.title);
@@ -1423,6 +1455,7 @@ bool Workspace::showMenu(PanelId panel,ui::MenuPoint screen,ui::MenuItems items,
     if (!menu) return false;
     detail::WinCommandMenu tracking;
     if (!tracking.append(menu,items,actions)) { DestroyMenu(menu); return false; }
+    tracking.applyBackground(menu,place.host->appearance.colors.raised);
     const HWND owner=place.host->hwnd;
     place.host->trackingMenu=&tracking;
     const UINT choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,

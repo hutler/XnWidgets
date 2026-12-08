@@ -8,6 +8,17 @@ namespace xn::dock::detail {
 // Item data belongs to the immutable bar or to a popup snapshot until tracking returns.
 struct WinCommandMenu {
     std::map<const ui::MenuEntry*,bool> entries; // true for a menu-bar heading
+    // The host owns the brush while the native menu references it.
+    HBRUSH background=nullptr;
+    ~WinCommandMenu() { if (background) DeleteObject(background); }
+    void applyBackground(HMENU menu,ui::Color color) {
+        auto brush=CreateSolidBrush(ui::win32::native(color));
+        if (!brush) return;
+        MENUINFO info{sizeof(info)}; info.fMask=MIM_BACKGROUND|MIM_APPLYTOSUBMENUS; info.hbrBack=brush;
+        if (!SetMenuInfo(menu,&info)) { DeleteObject(brush); return; }
+        if (background) DeleteObject(background);
+        background=brush;
+    }
     bool append(HMENU menu,const ui::MenuItems& items,const ui::MenuActions& actions,bool headings=false) {
         for (const auto& entry : items) {
             MENUITEMINFOW info{sizeof(info)};

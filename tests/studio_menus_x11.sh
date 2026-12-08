@@ -49,3 +49,14 @@ wait_for closed
 # The floated browser has its own working button anchor and tile context menu.
 floating() { [[ $(xdotool search --onlyvisible --name 'Studio Menus' | wc -l) -ge 2 ]]; }
 wait_for floating
+for candidate in $(xdotool search --onlyvisible --name 'Studio Menus'); do
+    if [[ $candidate != "$w" ]]; then float=$candidate; fi
+done
+xdotool windowfocus "$float" mousemove --window "$float" 75 84 click 1
+wait_for popup
+xdotool key Escape
+wait_for closed
+xdotool mousemove --window "$float" 68 156 click 1 key shift+F10
+wait_for popup
+xdotool key Escape
+wait_for closed

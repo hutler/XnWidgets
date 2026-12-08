@@ -320,6 +320,17 @@ void TileGrid::cancel() {
         options_->onDrag(TileDragPhase::cancel,{std::move(ids),source,0,last_});
     }
 }
+bool TileGrid::keyboardContext(const std::function<MenuPoint(int,int)>& toScreen) {
+    if (!options_ || !options_->onContext) return false;
+    cancel();
+    reveal();
+    auto label=selected_ ? visibleNameRect(selected_) : TileRect{};
+    const int x=label.w>0 ? label.x : 0, y=label.h>0 ? label.y : 0;
+    auto screen=toScreen(x,y);
+    refresh();
+    options_->onContext({selectedIds(),selected_,selected_,{x,y,screen.x,screen.y}});
+    return true;
+}
 void TileGrid::context(TilePointer point) {
     if (!options_ || !options_->onContext) return;
     cancel();

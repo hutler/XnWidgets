@@ -11,6 +11,7 @@ XnWidgets is an AI-first C++17 library for building native desktop tools. A codi
 - **Engine viewports and 3D handles.** Embed a native render target that survives undocking. Add translation, rotation and scale handles to an engine-owned viewport. [Viewport lifecycle](docs/native-viewport.md) · [3D gizmos](docs/engine-gizmo.md)
 - **Themes and skins.** Set colors and per-widget styles, or supply artwork for buttons, fields and dock tabs. The bundled Cobalt skin runs on all three platforms. [Skin authoring guide](extensions/skins/README.md)
 - **Live localization.** Switch interface languages while typing and preserve the document text, selection and caret, including in floating panels. [Localized Notes demo](docs/localization.md)
+- **Workspace menus.** Add File, Edit and Tools beside View. Use the same command IDs, checkmarks and enabled states in nested tile menus and button popups. [Studio Menus](docs/studio-menus.md)
 - **Document commands.** Share undo and redo across panels, route keyboard shortcuts from floating windows and let the application prompt before closing an unsaved document. [Commands and close requests](docs/workspace-commands.md)
 
 ![The XnWidgets mascot touching a floating panel at her workbench](docs/assets/xnwidgets-mascot.jpg?v=2)
@@ -72,6 +73,7 @@ On Windows x64, extract the release ZIP and run an executable. The Linux x86-64 
 | `XnGizmo` | Move, rotate and scale a box using 3D handles. Switch to local axes after rotating, or enable snapping. |
 | `XnObjectInspector` | Type **prop 27** in **Search by name** to see both matching props with their parent branches. Choose **Clear** to restore your previous selection, open branches and scroll position. |
 | `XnGallery` | On **Коллекции**, select a document in the 100,000-row virtual table. **Добавить…** inserts after the selection, **Изменить…** edits the name and status, and **Удалить** removes the selected document. Edits live for this session. On **Свойства**, edit a name, numeric scale, visibility and color. |
+| `XnStudioMenus` | Right-click a tile and open New Asset. Try the Tools menu from a floating Content Browser. |
 | `XnSettings` | Edit the window title and scale in **Общие**, then change the theme and accent in **Оформление**. Shrink the window and scroll either page. Switch back to see the draft and click **Применить** to save. Windows offers a slider and color picker. Linux and macOS use a scale field, theme button and RGB hex field. |
 | `XnSplitter` | Drag a divider independently of the docking system. |
 | `XnTools` | In **Граф**, double-click **Обработка** to edit the signal chain inside. Click **Назад** or press Backspace to return. Right-click to add a node at either level. In **Секвенсер**, drag a clip by its center to move it or by its ends to trim it. |

@@ -42,11 +42,30 @@ int wmain(int argc,wchar_t** argv) {
             GUITHREADINFO g{sizeof(g)};
             return GetGUIThreadInfo(GetWindowThreadProcessId(host,nullptr),&g) && (g.flags&GUI_INMENUMODE);
         };
-        auto key=[&](UINT k){PostMessageW(host,WM_KEYDOWN,k,1); PostMessageW(host,WM_KEYUP,k,0xc0000001); Sleep(30);};
+        auto key=[&](UINT k) {
+            GUITHREADINFO g{sizeof(g)}; GetGUIThreadInfo(GetWindowThreadProcessId(host,nullptr),&g);
+            HWND target=g.hwndFocus ? g.hwndFocus : host;
+            const auto code=MapVirtualKeyW(k,MAPVK_VK_TO_VSC)<<16;
+            PostMessageW(target,WM_KEYDOWN,k,code|1); PostMessageW(target,WM_KEYUP,k,code|0xc0000001);
+            Sleep(30);
+        };
         auto openTiles=[&] {
             PostMessageW(grid,WM_RBUTTONUP,0,MAKELPARAM(12,12));
             waitFor(menuMode,"tile popup tracking");
         };
+        SendMessageW(form,WM_NEXTDLGCTL,reinterpret_cast<WPARAM>(grid),TRUE);
+        PostMessageW(grid,WM_CONTEXTMENU,reinterpret_cast<WPARAM>(grid),-1);
+        waitFor(menuMode,"keyboard context without a selection");
+        // Tracking can begin before USER32 has created its first popup window.
+        waitFor([]{return FindWindowW(L"#32768",nullptr)!=nullptr;},"mapped keyboard popup");
+        key(VK_DOWN); key(VK_ESCAPE);
+        if (menuMode()) key(VK_ESCAPE);
+        if (menuMode()) {
+            GUITHREADINFO g{sizeof(g)}; GetGUIThreadInfo(GetWindowThreadProcessId(host,nullptr),&g);
+            wchar_t name[128]; GetClassNameW(g.hwndMenuOwner,name,128);
+            std::fwprintf(stderr,L"owner=%ls %p host=%p grid=%p focus=%p flags=%lu\n",name,g.hwndMenuOwner,host,grid,g.hwndFocus,g.flags);
+        }
+        waitFor([&]{return !menuMode();},"keyboard context cancelled");
         const auto initial=caption(host);
         openTiles(); key(VK_DOWN); key(VK_RIGHT); key(VK_ESCAPE);
         if (menuMode()) key(VK_ESCAPE);

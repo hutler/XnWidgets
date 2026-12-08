@@ -274,6 +274,14 @@ public:
             break;
         case KeyPress: {
             KeySym key = XLookupKeysym(&e.xkey, 0);
+            if ((key==XK_Menu || (key==XK_F10 && (e.xkey.state&ShiftMask))) && canFocus(focus_)) {
+                const auto& item=content_.items[focus_];
+                if (item.tiles && item.tiles->keyboardContext([&](int x,int y) {
+                    ::Window ignored{}; int sx=0,sy=0;
+                    XTranslateCoordinates(display,handle,DefaultRootWindow(display),item.left+x,item.top+y,&sx,&sy,&ignored);
+                    return ui::MenuPoint{sx,sy};
+                })) break;
+            }
             if (key==XK_Escape && canFocus(pressed_) && content_.items[pressed_].tiles) {
                 content_.items[pressed_].tiles->cancel();
                 releaseTilePointer();

@@ -31,7 +31,7 @@ bool track(NSView* owner,void (^open)(),NSArray<NSNumber*>* keys,NSString* first
         if (step<keys.count) {
             const unichar ch=[keys[step] unsignedShortValue];
             NSString* chars=[NSString stringWithCharacters:&ch length:1];
-            unsigned short code=ch==NSDownArrowFunctionKey ? 125 : ch==NSRightArrowFunctionKey ? 124 : ch==27 ? 53 : 36;
+            unsigned short code=ch==NSDownArrowFunctionKey ? 125 : ch==NSRightArrowFunctionKey ? 124 : ch==27 ? 53 : ch=='t' ? 17 : 36;
             [NSApp postEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0
                 timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:owner.window.windowNumber context:nil
                 characters:chars charactersIgnoringModifiers:chars isARepeat:NO keyCode:code] atStart:NO];
@@ -43,12 +43,13 @@ bool track(NSView* owner,void (^open)(),NSArray<NSNumber*>* keys,NSString* first
     open();
     [timer invalidate];
     [NSNotificationCenter.defaultCenter removeObserver:observer];
-    if (!recognized || timeout) NSLog(@"menu %@ recognized=%d timedOut=%d steps=%lu",first,recognized,timeout,(unsigned long)step);
+    NSLog(@"menu %@ recognized=%d timedOut=%d steps=%lu",first,recognized,timeout,(unsigned long)step);
     return recognized && !timeout;
 }
 bool check(NSWindow* w) {
     auto* bar=NSApp.mainMenu;
     auto i=[bar indexOfItemWithTitle:@"File"];
+    NSLog(@"Bar %@",[bar.itemArray valueForKey:@"title"]);
     if (i<0 || i+3>=bar.numberOfItems || ![[bar itemAtIndex:i+1].title isEqual:@"Edit"] ||
         ![[bar itemAtIndex:i+2].title isEqual:@"Tools"] || ![[bar itemAtIndex:i+3].title isEqual:@"View"]) return false;
     auto* view=[bar itemAtIndex:i+3].submenu;
@@ -57,17 +58,18 @@ bool check(NSWindow* w) {
     if ([view itemAtIndex:0].state!=NSControlStateValueOff) return false;
     [view performActionForItemAtIndex:2];
     auto* tile=find(w.contentView,NSClassFromString(@"XNTileView"));
-    if (!tile) return false;
+    if (!tile) { NSLog(@"Missing browser tiles"); return false; }
     auto* initial=[w.title copy];
     if (!track(tile,^{rightClick(tile);},@[@(NSDownArrowFunctionKey),@(NSRightArrowFunctionKey),@27,@27],@"New Asset") ||
         ![w.title isEqual:initial]) return false;
-    if (!track(tile,^{rightClick(tile);},@[@(NSDownArrowFunctionKey),@(NSRightArrowFunctionKey),@(NSDownArrowFunctionKey),@13],@"New Asset") ||
-        ![w.title containsString:@"Texture 301"]) return false;
+    bool picked=track(tile,^{rightClick(tile);},@[@(NSDownArrowFunctionKey),@(NSRightArrowFunctionKey),@('t'),@13],@"New Asset");
+    NSLog(@"After keyboard selection: %@",w.title);
+    if (!picked || ![w.title containsString:@"Texture 301"]) return false;
     auto* tools=[bar itemAtIndex:i+2].submenu;
     [tools update]; [tools performActionForItemAtIndex:0]; [tools update];
     if ([tools itemAtIndex:0].state!=NSControlStateValueOn) return false;
     [tools performActionForItemAtIndex:1];
-    if (tile.window==w) return false;
+    if (tile.window==w) { NSLog(@"Browser still attached"); return false; }
     [tile.window makeKeyAndOrderFront:nil];
     auto* button=(NSButton*)find(tile.window.contentView,NSButton.class,@"Tools");
     return button && track(button,^{[button performClick:nil];},@[@27],@"Large Tiles");

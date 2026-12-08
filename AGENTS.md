@@ -10,6 +10,7 @@ The binary archives include this guide and both walkthroughs. The linked C++ fil
 | Windows forms, editable properties, trees, virtual tables and dialogs | `xn_ui` | [Build a table tool from scratch](docs/build-a-tool.md), [widget gallery](examples/gallery.cpp) |
 | Colors and per-widget styles | `xn_ui` for forms, `xn_theme` for palette logic | [Theme types](include/xn/theme.hpp), [settings](examples/settings.cpp) |
 | Dockable text forms, multiple native windows and saved layouts on all three platforms | `xn_workspace` | [Standalone Notes project](examples/notes/CMakeLists.txt), [portable text inspector](examples/text_inspector.cpp), [docking guide](docs/docking.md), [workspace API](include/xn/dock.hpp) |
+| Workspace menus, nested context actions and button popups | `xn_workspace` | [Command menu contract](docs/studio-menus.md), [Studio Menus](examples/studio_menus.cpp) |
 | A tree driving an editable inspector across Windows panels | `xn_workspace` | [Build and test the dockable inspector](docs/build-a-dockable-inspector.md), [complete application](examples/object-inspector/main.cpp) |
 | Bound inspector fields and shared undo | `xn_properties`, `xn_history` | [Typed bindings](include/xn/properties.hpp), [document history](include/xn/history.hpp), [walkthrough](docs/build-a-dockable-inspector.md) |
 | Native viewport, document commands and quit decisions on Windows, Linux/X11 and macOS | `xn_workspace` | [Viewport lifecycle](docs/native-viewport.md), [commands and close requests](docs/workspace-commands.md) |

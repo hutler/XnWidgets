@@ -37,6 +37,7 @@ public:
     void release(TilePointer point);
     void cancel();
     void context(TilePointer point);
+    bool keyboardContext(const std::function<MenuPoint(int,int)>& toScreen);
     bool tracking() const { return pressed_!=0 || marquee_.has_value(); }
     bool acceptsDrag() const { return options_ && options_->onDrag; }
     void key(TileKey key,bool range=false);

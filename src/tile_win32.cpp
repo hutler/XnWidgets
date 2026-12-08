@@ -171,6 +171,11 @@ LRESULT CALLBACK TileControl::procedure(HWND w,UINT msg,WPARAM wp,LPARAM lp,UINT
         SetFocus(w);
         tile.grid.context(pointer(w,lp));
         return 0;
+    case WM_CONTEXTMENU:
+        if (lp==-1 && tile.grid.keyboardContext([w](int x,int y) {
+            POINT p{x,y}; ClientToScreen(w,&p); return MenuPoint{p.x,p.y};
+        })) return 0;
+        break;
     case WM_MOUSEWHEEL: tile.grid.scroll(-double(GET_WHEEL_DELTA_WPARAM(wp))/WHEEL_DELTA); return 0;
     case WM_KEYDOWN:
         if (wp==VK_ESCAPE && tile.grid.tracking()) {
