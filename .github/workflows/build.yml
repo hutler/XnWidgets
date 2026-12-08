@@ -39,8 +39,8 @@ jobs:
           cmake --build png-arm --parallel 4 --target install
           png="$PWD/arm-libpng/lib/libpng16.a"
           test -f "$png"
-          lipo -verify_arch arm64 "$png"
-          cmake -S . -B arm -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DBUILD_TESTING=OFF -DXN_BUILD_SKINS=ON -DXN_BUILD_I18N_JSON=ON "-DPNG_LIBRARY_RELEASE=$png"
+          lipo "$png" -verify_arch arm64
+          cmake -S . -B arm -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DBUILD_TESTING=OFF -DXN_BUILD_SKINS=ON -DXN_BUILD_I18N_JSON=ON "-DPNG_LIBRARY_RELEASE=$png" "-DPNG_PNG_INCLUDE_DIR=$PWD/arm-libpng/include"
           cmake --build arm --parallel 4
       - name: Verify architecture and package examples
         run: |
@@ -50,7 +50,7 @@ jobs:
             build=native
             if [[ "$arch" = arm64 ]]; then build=arm; fi
             for app in "${apps[@]}" extensions/skins/xn_skin_check; do
-              lipo -verify_arch "$arch" "$build/$app"
+              lipo "$build/$app" -verify_arch "$arch"
               if otool -L "$build/$app" | tail -n +2 | grep -Eq '/(opt/homebrew|usr/local)/'; then echo "Non-system dependency in $app" >&2; exit 1; fi
             done
             tar -czf "dist/XnWidgets-0.28.0-macos-$arch.tar.gz" LICENSE README.md AGENTS.md docs extensions/skins/README.md extensions/skins/packs -C "$build" "${apps[@]}" -C extensions/skins xn_skin_check
