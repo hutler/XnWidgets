@@ -150,7 +150,9 @@ private:
             int h = std::max(1, px(rowHeight(w)));
             node.item=static_cast<int>(content.items.size());
             node.naturalHeight=h;
-            node.naturalWidth=button ? (tool ? h : px(88)) : editable(w.type) ? px(w.type==Type::multiline ? 100 : 92) : px(80);
+            if (button) node.naturalWidth=tool ? h : px(88);
+            else if (editable(w.type)) node.naturalWidth=px(w.type==Type::multiline ? 100 : 92);
+            else if (w.type==Type::tiles) node.naturalWidth=px(80);
             content.items.push_back({utf8(w.text), button, w.enabled, 0, h, colors.background,
                                      colors.text, colors.border});
             auto& item = content.items.back();
