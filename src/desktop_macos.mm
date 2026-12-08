@@ -26,12 +26,16 @@ static NSColor* color(std::uint32_t rgb) {
 }
 @end
 
+static bool routeFormTab(NSView* sender,NSEvent* event);
 @interface XNFormText : NSTextView
 @property BOOL multiline;
 @property NSInteger limit;
 @property NSInteger itemIndex;
 @end
 @implementation XNFormText
+- (void)keyDown:(NSEvent*)event {
+    if (!routeFormTab(self,event)) [super keyDown:event];
+}
 - (BOOL)becomeFirstResponder {
     BOOL accepted = [super becomeFirstResponder];
     self.enclosingScrollView.superview.needsDisplay = YES;
@@ -277,9 +281,25 @@ static NSBitmapImageRep* rasterRep(const xn::ui::IconRaster& raster) {
     xn::desktop::Window* owner;
 }
 @property(nonatomic, strong) NSColor* fill;
+@property(nonatomic, copy) NSArray<NSView*>* tabStops;
 - (void)pressed:(NSButton*)sender;
 @end
+static bool routeFormTab(NSView* sender,NSEvent* event) {
+    if (event.keyCode!=48 || (event.modifierFlags &
+        (NSEventModifierFlagCommand|NSEventModifierFlagOption|NSEventModifierFlagControl))) return false;
+    NSView* parent=sender;
+    while (parent && ![parent isKindOfClass:XNContentView.class]) parent=parent.superview;
+    NSArray<NSView*>* stops=((XNContentView*)parent).tabStops;
+    if (!stops.count) return false;
+    NSUInteger i=[stops indexOfObjectIdenticalTo:(id)sender.window.firstResponder];
+    if (i==NSNotFound) return false;
+    const NSUInteger step=(event.modifierFlags & NSEventModifierFlagShift) ? stops.count-1 : 1;
+    return [sender.window makeFirstResponder:stops[(i+step)%stops.count]];
+}
 @implementation XNContentView
+- (BOOL)performKeyEquivalent:(NSEvent*)event {
+    return routeFormTab(self,event) || [super performKeyEquivalent:event];
+}
 - (BOOL)isFlipped { return YES; }
 - (void)resizeSubviewsWithOldSize:(NSSize)oldSize {
     if (owner) owner->resized();
@@ -439,7 +459,7 @@ public:
         content.fill = color(model.background);
         model.arrange(int(NSWidth(content.bounds)),int(NSHeight(content.bounds)));
         content.needsDisplay = YES;
-        NSView *first=nil, *previous=nil;
+        NSMutableArray<NSView*>* stops=[NSMutableArray array];
         for (size_t i = 0; i < model.items.size(); ++i) {
             const auto& item = model.items[i];
             NSView* ctrl;
@@ -530,12 +550,12 @@ public:
             }
             if (item.enabled && (item.button || item.editable || item.tiles)) {
                 NSView* target=item.editable ? ((XNEditorBox*)ctrl).editor : ctrl;
-                if (previous) previous.nextKeyView=target;
-                else first=target;
-                previous=target;
+                stops.lastObject.nextKeyView=target;
+                [stops addObject:target];
             }
         }
-        previous.nextKeyView=first;
+        stops.lastObject.nextKeyView=stops.firstObject;
+        content.tabStops=stops;
     }
 };
 }
