@@ -23,7 +23,7 @@ struct Fixture {
         ui::Form form;
         form.title = L"Editable form test";
         form.padding = 8;
-        form.content = ui::column({ui::button(start,L"Start"), ui::textField(name,L"initial"),
+        form.content = ui::column({ui::row({ui::button(start,L"Start"),ui::space()}), ui::textField(name,L"initial"),
             ui::multilineField(notes,L"\u0416\u732b"), ui::label(L"",mirror), ui::button(finish,L"Finish")},2);
         form.onChange = [&](ui::FormView& view,ui::Id id) {
             ++changes;
