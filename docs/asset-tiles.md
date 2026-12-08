@@ -48,6 +48,7 @@ auto widget = xn::ui::tileView(browser, std::move(assets), 128, std::move(option
 
 - Ctrl-click (⌘-click on macOS) toggles one asset. Shift-click or Shift-navigation selects from `anchorId()` through the target in display order. Ctrl/⌘+Shift-click adds the range to the selection. Removing the anchor resets it to the primary selection.
 - Read `selectedIds()` in `onChange` for current display order. A right-click on a selected member supplies the group to `onContext`. A right-click on another asset first selects it.
+- Drag from empty space or a gap to draw a selection box. Tiles that touch the box highlight as you move. Release to commit the selection in one change, or press Esc to keep the previous selection. Shift adds the tiles touched by the box and Ctrl (⌘ on macOS) toggles them. A plain click on the background clears selection. Refreshing the list during a box gesture discards the preview.
 - Pressing a selected tile keeps its group together until release. Moving five logical pixels starts the drag. The begin and drop events carry the same source IDs in their original order, including across a refresh. The target is hit-tested on release. Zero means the pointer is over a gap or outside the source grid. Use the native screen coordinates when the application handles an external destination.
 - The application decides which drops to accept and updates its model once. Esc cancels the gesture. Removing a dragged asset during a refresh also sends `cancel`. The library highlights the hovered destination while dragging.
 

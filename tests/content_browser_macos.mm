@@ -79,6 +79,14 @@ int main() {
                            [dropped isEqual:@"Oak, Crate → Basalt — Content Browser"];
                 key(tile,NSHomeFunctionKey); key(tile,NSCarriageReturnCharacter);
                 passed=wide && kept && activated && group && [w.title isEqual:@"Oak — Content Browser"];
+                mouse(tile,NSEventTypeLeftMouseDown,136,20);
+                mouse(tile,NSEventTypeLeftMouseDragged,300,45);
+                mouse(tile,NSEventTypeLeftMouseUp,300,45);
+                passed=passed && [selectionStatus(w.contentView) isEqual:@"Выбрано: 2 · Crate, Basalt"];
+                mouse(tile,NSEventTypeLeftMouseDown,160,20);
+                mouse(tile,NSEventTypeLeftMouseDragged,24,20);
+                mouse(tile,NSEventTypeLeftMouseUp,24,20);
+                passed=passed && [w.title isEqual:@"Crate, Basalt → Oak — Content Browser"];
                 if (!passed) NSLog(@"Tiles wide=%d kept=%d reversed=%@ drop=%@ title=%@ bounds=%@",
                                     wide,kept,reversed,dropped,w.title,NSStringFromRect(tile.bounds));
                 [w performClose:nil]; break;

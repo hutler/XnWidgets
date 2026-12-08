@@ -78,7 +78,7 @@ struct TileEvent {
 };
 enum class TileDragPhase { begin, drop, cancel };
 struct TileOptions {
-    bool multiple = false;
+    bool multiple = false; // Enables modifier clicks and drag-to-select from the grid background.
     std::function<void(TileDragPhase, const TileEvent&)> onDrag;
     std::function<void(const TileEvent&)> onContext;
 };

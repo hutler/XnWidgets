@@ -49,9 +49,51 @@ void groupGestures() {
     click(150);
     require(grid.selectedIds()==std::vector<Id>{55},"plain click on group member collapses on release");
 }
+void marqueeSelection() {
+    auto options=std::make_shared<TileOptions>();
+    options->multiple=true;
+    TileGrid grid(options); // A form can select with a box without installing drag callbacks.
+    TileItems items;
+    for (Id id=1;id<=30;++id) items.items.push_back({id,L"Tile",{}});
+    grid.resize(430,240,1);
+    grid.setItems(items);
+    int changes=0;
+    grid.changed=[&]{ ++changes; };
+    grid.select(2);
+    const auto initialChanges=changes;
+    grid.press({136,116}); // Start in a gap, then drag up and left.
+    grid.move({8,8});
+    bool outline=false,preview=false;
+    TilePainter painter{[&](TileRect r,Color color) {
+        if (r.x==8 && r.y==8 && r.w==129 && color==lightPalette.accent) outline=true;
+        if (r.x==6 && r.y==6 && color==lightPalette.selection) preview=true;
+    },[](auto,const auto&,auto){},[](auto,const auto&,auto){}};
+    grid.paint(painter,lightPalette,true);
+    require(outline && preview && changes==initialChanges,"visible box preview is silent");
+    grid.move({141,126}); // Touch the second column and second row.
+    grid.release({141,126});
+    require(grid.selectedIds()==std::vector<Id>{2,5} && changes==initialChanges+1,"partial intersections commit once");
+    grid.press({2,2},false,true); grid.move({9,8}); grid.release({9,8});
+    require(grid.selectedIds()==std::vector<Id>{1,2,5},"Shift box adds to selection");
+    grid.press({2,2},true); grid.move({141,8}); grid.release({141,8});
+    require(grid.selectedIds()==std::vector<Id>{5},"Ctrl box toggles from the starting set");
+    grid.press({2,2}); grid.move({400,220}); grid.cancel(); grid.release({400,220});
+    require(grid.selectedIds()==std::vector<Id>{5} && !grid.tracking(),"cancel keeps the original selection");
+    grid.press({2,2}); grid.move({40,180}); grid.setItems(items); grid.release({40,180});
+    require(grid.selectedIds()==std::vector<Id>{5},"snapshot replacement abandons preview");
+    grid.press({2,2}); grid.move({14,20}); grid.scroll(2); grid.release({14,20});
+    require(grid.selectedIds()==std::vector<Id>{1,4,7},"scrolling keeps the origin attached to its content row");
+    grid.press({2,2}); grid.release({3,2});
+    require(grid.selectedIds().empty() && grid.anchorId()==0,"plain click on the background clears selection");
+    TileGrid single;
+    single.resize(430,240,1); single.setItems(items); single.select(9);
+    single.press({2,2}); single.move({300,150}); single.release({300,150});
+    require(single.selectedId()==9,"single selection keeps its existing behavior");
+}
 int main() {
     try {
         groupGestures();
+        marqueeSelection();
         TileGrid grid;
         TileItems rows;
         std::vector<Id> requested;

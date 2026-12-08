@@ -171,8 +171,8 @@ public:
                     auto grid=item.tiles; // A selection callback can present a new copy of the form content.
                     grid->press({x,y,e.xbutton.x_root,e.xbutton.y_root},
                                       e.xbutton.state&ControlMask,e.xbutton.state&ShiftMask,twice);
-                    if (grid->tracking() && grid->acceptsDrag())
-                        tileGrab_=XGrabPointer(display,handle,False,PointerMotionMask|ButtonReleaseMask,
+                    if (grid->tracking())
+                        tileGrab_=XGrabPointer(display,handle,False,PointerMotionMask|ButtonPressMask|ButtonReleaseMask,
                             GrabModeAsync,GrabModeAsync,None,None,e.xbutton.time)==GrabSuccess;
                     break;
                 }

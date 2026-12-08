@@ -106,9 +106,9 @@ int runExample() {
         showSelection(view);
     };
 #ifdef __APPLE__
-    const wchar_t* hint=L"⌘/Shift — выбор группы · Перетащите её на плитку, чтобы вставить перед ней";
+    const wchar_t* hint=L"Тяните с фона для выделения рамкой · ⌘/Shift — изменить выбор";
 #else
-    const wchar_t* hint=L"Ctrl/Shift — выбор группы · Перетащите её на плитку, чтобы вставить перед ней";
+    const wchar_t* hint=L"Тяните с фона для выделения рамкой · Ctrl/Shift — изменить выбор";
 #endif
     form.content=ui::column({
         ui::toolbar({{refreshList,L"Обновить список",{},L"Изменить порядок ассетов"},

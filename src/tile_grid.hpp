@@ -30,13 +30,24 @@ public:
     void release(TilePointer point);
     void cancel();
     void context(TilePointer point);
-    bool tracking() const { return pressed_!=0; }
+    bool tracking() const { return pressed_!=0 || marquee_.has_value(); }
     bool acceptsDrag() const { return options_ && options_->onDrag; }
     void key(TileKey key,bool range=false);
     void scroll(double rows);
     void paint(const TilePainter& painter,const Palette& palette,bool focused,double density=1) const;
     std::function<void()> invalidate,changed,activated;
 private:
+    enum class BoxMode { replace, add, toggle };
+    struct Marquee {
+        BoxMode mode;
+        int startRow;
+        bool active=false;
+    };
+    struct BoxBounds {
+        int left,right;
+        long long top,bottom; // Inclusive content pixels, independent of scrolling.
+    };
+    std::optional<Marquee> marquee_;
     TileItems model_;
     std::unordered_map<Id,int> index_;
     std::shared_ptr<const TileOptions> options_;
@@ -53,5 +64,9 @@ private:
     bool selectionInView() const;
     void reveal();
     void userSelect(Id id,bool toggle,bool range,bool ensureVisible);
+    bool pastThreshold(TilePointer point) const;
+    BoxBounds boxBounds(TilePointer point) const;
+    bool intersectsBox(const BoxBounds& box,size_t index) const;
+    void finishBox(TilePointer point);
 };
 }

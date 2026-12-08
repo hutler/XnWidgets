@@ -29,6 +29,7 @@ bool TileGrid::setItems(TileItems items) {
         const Id id=items.items[i].id;
         if (id<=0 || !next.emplace(id,static_cast<int>(i)).second) return false;
     }
+    if (marquee_) cancel();
     const bool visible=selectionInView();
     if (!model_.items.empty()) {
         auto anchor=next.find(model_.items[size_t(firstRow_)*columns_].id);
@@ -65,11 +66,13 @@ bool TileGrid::select(Id id) {
     return true;
 }
 void TileGrid::setTileWidth(int value) {
+    if (marquee_) cancel();
     logicalWidth_=std::clamp(value,64,320);
     resize(width_,height_,scale_);
     refresh();
 }
 void TileGrid::resize(int width,int height,double scale) {
+    if (marquee_ && (width!=width_ || height!=height_ || scale!=scale_)) cancel();
     const bool visible=selectionInView();
     const auto anchor=size_t(firstRow_)*columns_;
     width_=std::max(0,width);
@@ -136,20 +139,74 @@ void TileGrid::press(TilePointer point,bool toggle,bool range,bool twice) {
         return;
     }
     auto id=hit(x,y);
-    if (!id) return;
-    pressed_=id;
     origin_=last_=point;
+    if (!id) {
+        if (options_ && options_->multiple && x>=0 && x<width_ && y>=0 && y<height_) {
+            const auto mode=toggle ? BoxMode::toggle : range ? BoxMode::add : BoxMode::replace;
+            marquee_=Marquee{mode,firstRow_};
+        }
+        return;
+    }
+    pressed_=id;
     collapseOnRelease_=!toggle && !range && !twice && selection_.count(id) && selection_.size()>1;
     if (!collapseOnRelease_) userSelect(id,toggle,range,false);
     if (twice && !range && !toggle && selected_==id && activated) activated();
 }
+bool TileGrid::pastThreshold(TilePointer point) const {
+    return std::abs(static_cast<long long>(point.x)-origin_.x)>=px(5) ||
+           std::abs(static_cast<long long>(point.y)-origin_.y)>=px(5);
+}
+TileGrid::BoxBounds TileGrid::boxBounds(TilePointer point) const {
+    const int x=std::clamp(point.x,0,width_-1);
+    const auto start=static_cast<long long>(marquee_->startRow)*rowStep_+origin_.y;
+    const auto end=static_cast<long long>(firstRow_)*rowStep_+std::clamp(point.y,0,height_-1);
+    return {std::min(origin_.x,x),std::max(origin_.x,x),std::min(start,end),std::max(start,end)};
+}
+bool TileGrid::intersectsBox(const BoxBounds& box,size_t index) const {
+    const auto left=gap_+static_cast<int>(index%columns_)*(cardWidth_+gap_);
+    const auto top=gap_+static_cast<long long>(index/columns_)*rowStep_;
+    return left<=box.right && left+cardWidth_>box.left && top<=box.bottom && top+cardHeight_>box.top;
+}
+void TileGrid::finishBox(TilePointer point) {
+    const bool active=marquee_->active || pastThreshold(point);
+    const auto mode=marquee_->mode;
+    if (!active && mode!=BoxMode::replace) {
+        marquee_.reset();
+        return;
+    }
+    auto next=mode==BoxMode::replace ? std::unordered_set<Id>{} : selection_;
+    if (active) {
+        const auto box=boxBounds(point);
+        const auto begin=static_cast<size_t>(box.top/rowStep_)*columns_;
+        const auto end=std::min(model_.items.size(),static_cast<size_t>(box.bottom/rowStep_+1)*columns_);
+        for (auto i=begin;i<end;++i) {
+            if (!intersectsBox(box,i)) continue;
+            const Id id=model_.items[i].id;
+            if (mode!=BoxMode::toggle || !next.erase(id)) next.insert(id);
+        }
+    }
+    marquee_.reset();
+    const bool modified=next!=selection_;
+    selection_=std::move(next);
+    if (!selection_.count(selected_)) selected_=selection_.empty() ? 0 : selectedIds().front();
+    const auto oldAnchor=anchor_;
+    if (mode==BoxMode::replace || !selection_.count(anchor_)) anchor_=selected_;
+    refresh();
+    if ((modified || oldAnchor!=anchor_) && changed) changed();
+}
 void TileGrid::move(TilePointer point) {
+    if (marquee_) {
+        last_=point;
+        if (!marquee_->active && !pastThreshold(point)) return;
+        marquee_->active=true;
+        refresh();
+        return;
+    }
     if (!tracking() || !acceptsDrag()) return;
     last_=point;
     const auto target=hit(point.x,point.y);
     if (dragged_.empty()) {
-        if (!selection_.count(pressed_) ||
-            (std::abs(point.x-origin_.x)<px(5) && std::abs(point.y-origin_.y)<px(5))) return;
+        if (!selection_.count(pressed_) || !pastThreshold(point)) return;
         dragged_=selectedIds();
         collapseOnRelease_=false;
         hoverTarget_=target;
@@ -161,6 +218,7 @@ void TileGrid::move(TilePointer point) {
     }
 }
 void TileGrid::release(TilePointer point) {
+    if (marquee_) { finishBox(point); return; }
     const Id source=pressed_, target=hit(point.x,point.y);
     const bool collapse=collapseOnRelease_ && source && source==target;
     auto ids=std::move(dragged_);
@@ -173,6 +231,12 @@ void TileGrid::release(TilePointer point) {
     } else if (collapse) userSelect(source,false,false,false);
 }
 void TileGrid::cancel() {
+    if (marquee_) {
+        const bool redraw=marquee_->active;
+        marquee_.reset();
+        if (redraw) refresh();
+        return;
+    }
     const Id source=pressed_;
     auto ids=std::move(dragged_);
     dragged_.clear();
@@ -221,11 +285,20 @@ void TileGrid::key(TileKey key,bool range) {
 void TileGrid::paint(const TilePainter& p,const Palette& colors,bool focused,double density) const {
     if (!width_ || !height_) return;
     p.fill({0,0,width_,height_},colors.background);
+    const auto box=marquee_ && marquee_->active ? std::optional<BoxBounds>{boxBounds(last_)} : std::nullopt;
     size_t i=size_t(firstRow_)*columns_;
     for (int y=gap_;y<height_ && i<model_.items.size();y+=rowStep_) {
         for (int col=0;col<columns_ && i<model_.items.size();++col,++i) {
             const auto& item=model_.items[i];
-            const bool selected=selection_.count(item.id)!=0;
+            bool selected=selection_.count(item.id)!=0;
+            if (box) {
+                const bool inside=intersectsBox(*box,i);
+                switch (marquee_->mode) {
+                case BoxMode::replace: selected=inside; break;
+                case BoxMode::add: selected=selected || inside; break;
+                case BoxMode::toggle: selected=selected!=inside; break;
+                }
+            }
             const int x=gap_+col*(cardWidth_+gap_);
             const int height=std::min(cardHeight_,height_-y);
             p.fill({x,y,cardWidth_,height},selected ? colors.selection : colors.surface);
@@ -254,6 +327,17 @@ void TileGrid::paint(const TilePainter& p,const Palette& colors,bool focused,dou
             if (selected) p.fill({x,y,focused ? px(3) : px(2),height},colors.accent);
             if (item.id==hoverTarget_ && !selected) p.fill({x,y,cardWidth_,std::min(height,px(4))},colors.accent);
         }
+    }
+    if (box) {
+        const auto offset=static_cast<long long>(firstRow_)*rowStep_;
+        const int top=static_cast<int>(std::clamp(box->top-offset,0LL,static_cast<long long>(height_-1)));
+        const int bottom=static_cast<int>(std::clamp(box->bottom-offset,0LL,static_cast<long long>(height_-1)));
+        const int w=box->right-box->left+1,h=bottom-top+1;
+        const int dx=std::min(w,px(1)),dy=std::min(h,px(1));
+        p.fill({box->left,top,w,dy},colors.accent);
+        p.fill({box->left,bottom-dy+1,w,dy},colors.accent);
+        p.fill({box->left,top,dx,h},colors.accent);
+        p.fill({box->right-dx+1,top,dx,h},colors.accent);
     }
     const int last=maxFirst();
     if (last) {

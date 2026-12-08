@@ -76,6 +76,14 @@ int wmain(int argc,wchar_t** argv) {
         SendMessageW(grid,WM_KEYDOWN,VK_HOME,0);
         SendMessageW(grid,WM_KEYDOWN,VK_RETURN,0);
         expectTitle(L"Ассеты — Crate — Content Browser","drop changed catalog order");
+        auto point=[&](int x,int y){ return MAKELPARAM(px(x),px(y)); };
+        SendMessageW(grid,WM_LBUTTONDOWN,MK_LBUTTON,point(136,20));
+        SendMessageW(grid,WM_MOUSEMOVE,MK_LBUTTON,point(300,45));
+        SendMessageW(grid,WM_LBUTTONUP,0,point(300,45));
+        SendMessageW(grid,WM_LBUTTONDOWN,MK_LBUTTON,point(160,20));
+        SendMessageW(grid,WM_MOUSEMOVE,MK_LBUTTON,point(24,20));
+        SendMessageW(grid,WM_LBUTTONUP,0,point(24,20));
+        expectTitle(L"Ассеты — Oak, Arch → Crate — Content Browser","dragging the box-selected group");
         SendMessageW(host,WM_CLOSE,0,0);
     });
 }

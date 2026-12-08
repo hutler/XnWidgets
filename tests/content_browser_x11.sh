@@ -48,3 +48,7 @@ xdotool mousemove --window "$w" 44 610 mousedown 1 mousemove --window "$w" 44 14
 wait_title 'Crate, Oak → Arch'
 xdotool key Home Return
 wait_title Crate
+# Start in the six-pixel gap after Crate. Sweep through Oak and Arch.
+xdotool mousemove --window "$w" 156 140 mousedown 1 mousemove --window "$w" 320 165 mouseup 1
+xdotool mousemove --window "$w" 180 140 mousedown 1 mousemove --window "$w" 44 140 mouseup 1
+wait_title 'Oak, Arch → Crate'
