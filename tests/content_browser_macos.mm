@@ -13,6 +13,11 @@ NSButton* refresh(NSView* parent) {
     for (NSView* child in parent.subviews) if (auto* button=refresh(child)) return button;
     return nil;
 }
+NSString* selectionStatus(NSView* parent) {
+    if ([parent isKindOfClass:NSTextField.class]) return ((NSTextField*)parent).stringValue;
+    for (NSView* child in parent.subviews) if (auto* value=selectionStatus(child)) return value;
+    return nil;
+}
 void mouse(NSView* tile,NSEventType type,int x,int y,NSEventModifierFlags flags=0,int count=1) {
     auto p=[tile convertPoint:NSMakePoint(x,y) toView:nil];
     auto* event=[NSEvent mouseEventWithType:type location:p modifierFlags:flags
@@ -56,19 +61,26 @@ int main() {
                 bool kept=[w.title isEqual:@"Steel — Content Browser"];
                 key(tile,NSHomeFunctionKey); click(tile,20,2);
                 bool activated=[w.title isEqual:@"Arch — Content Browser"];
-                [w setContentSize:NSMakeSize(610,850)];
+                [w setContentSize:NSMakeSize(610,600)];
                 [w displayIfNeeded];
                 [button performClick:nil];
+                key(tile,NSHomeFunctionKey);
                 click(tile,20,1,160); click(tile,20,1,430,NSEventModifierFlagShift);
                 click(tile,20,1,300,NSEventModifierFlagCommand);
                 [button performClick:nil];
-                mouse(tile,NSEventTypeLeftMouseDown,24,492);
+                NSString* reversed=selectionStatus(w.contentView);
+                // Bring both drop participants back to the first row on compact AppKit displays.
+                [button performClick:nil];
+                mouse(tile,NSEventTypeLeftMouseDown,160,20);
                 mouse(tile,NSEventTypeLeftMouseDragged,24,20);
                 mouse(tile,NSEventTypeLeftMouseUp,24,20);
-                bool group=[w.title isEqual:@"Crate, Oak → Arch — Content Browser"];
+                NSString* dropped=[w.title copy];
+                bool group=[reversed isEqual:@"Выбрано: 2 · Crate, Oak"] &&
+                           [dropped isEqual:@"Oak, Crate → Basalt — Content Browser"];
                 key(tile,NSHomeFunctionKey); key(tile,NSCarriageReturnCharacter);
-                passed=wide && kept && activated && group && [w.title isEqual:@"Crate — Content Browser"];
-                if (!passed) NSLog(@"Tiles wide=%d kept=%d group=%d title=%@",wide,kept,group,w.title);
+                passed=wide && kept && activated && group && [w.title isEqual:@"Oak — Content Browser"];
+                if (!passed) NSLog(@"Tiles wide=%d kept=%d reversed=%@ drop=%@ title=%@ bounds=%@",
+                                    wide,kept,reversed,dropped,w.title,NSStringFromRect(tile.bounds));
                 [w performClose:nil]; break;
             }
         }];
