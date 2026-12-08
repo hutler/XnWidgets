@@ -664,6 +664,19 @@ Session::Location Session::locate(PanelId id) {
 
 void Session::press(Host& h, POINT screen, bool doubleClick) {
     const Point p = local(h, screen);
+    const auto hit=hitTab(areas(h),p,112,tabHeight);
+    if (hit.panel && tabCloseBounds(hit.bounds,tabClose.enabled(hit.panel,menuPanels)).contains(p)) {
+        if (!doubleClick) {
+            drag={&h,nullptr,hit.panel,screen};
+            drag.closing=drag.closeInside=true;
+            SetCapture(h.hwnd);
+            redraw(&h);
+        }
+        return;
+    }
+    // Closing a background tab preserves the current editor's keyboard focus.
+    h.focusPanel=0;
+    SetFocus(h.hwnd);
     for (const Area& a : areas(h)) {
         if (!a.bounds.contains(p)) continue;
         int index = 0;
@@ -671,15 +684,6 @@ void Session::press(Host& h, POINT screen, bool doubleClick) {
             if (a.group->hidden.count(panel)) continue;
             const auto tab=tabBounds(a,index++,112,tabHeight);
             if (!tab.contains(p)) continue;
-            if (tabCloseBounds(tab,tabClose.enabled(panel,menuPanels)).contains(p)) {
-                if (!doubleClick) {
-                    drag={&h,a.group,panel,screen};
-                    drag.closing=drag.closeInside=true;
-                    SetCapture(h.hwnd);
-                    redraw(&h);
-                }
-                return;
-            }
             a.group->active = panel;
             updateTitle(h);
             if (doubleClick) {
@@ -989,8 +993,6 @@ LRESULT Session::message(Host* h, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         cancelDrag();
         if (surfaceInput(*h, e, screenPoint(hwnd, lp))) return 0;
         if (e.button != MouseButton::primary) break;
-        h->focusPanel = 0;
-        SetFocus(hwnd);
         press(*h, screenPoint(hwnd, lp), msg == WM_LBUTTONDBLCLK);
         return 0;
     }
@@ -1122,7 +1124,7 @@ bool Session::setVisible(PanelId id, bool visible) {
     if (visible == !group->hidden.count(id)) return true;
     cancelDrag();
     cancelInput(*host);
-    host->focusPanel = 0;
+    if (visible || host->focusPanel==id) host->focusPanel=0;
     group->setTabVisible(id,visible);
     updateTitle(*host);
     syncHostVisibility(*host);
@@ -1296,6 +1298,10 @@ int Session::run(std::vector<std::vector<PanelId>> windows, const WorkspaceEvent
         if (hosts.empty()) break;
         const BOOL received = GetMessageW(&msg, nullptr, 0, 0);
         if (received <= 0) { result = received < 0 ? 1 : static_cast<int>(msg.wParam); break; }
+        if (drag.closing && msg.message==WM_KEYDOWN && msg.wParam==VK_ESCAPE) {
+            cancelDrag();
+            continue;
+        }
         bool handled = false;
         for (const auto& entry : panels) {
             const auto& view = entry.second.view;

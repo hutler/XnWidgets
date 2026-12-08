@@ -60,11 +60,18 @@ void checkClosable() {
                 SendMessageW(host,WM_LBUTTONUP,0,point);
             };
             const auto* original=work.form(1);
+            // Pinned stays selected while the close button on Project is used.
             click(112+95);
             const bool pinned=work.isPanelVisible(2);
+            const HWND dialog=FindWindowExW(host,nullptr,L"#32770",L"Pinned");
+            const HWND edit=dialog ? FindWindowExW(dialog,nullptr,L"Edit",nullptr) : nullptr;
+            if (edit) SetFocus(edit);
+            click(95);
+            const bool keptFocus=edit && GetFocus()==edit && !work.isPanelVisible(1);
+            work.setPanelVisible(1,true);
             work.setPanelVisible(2,false);
             click(95);
-            passed=pinned && !work.setPanelClosable(1,false) && !work.isPanelVisible(1) &&
+            passed=pinned && keptFocus && !work.setPanelClosable(1,false) && !work.isPanelVisible(1) &&
                 IsWindowVisible(host) && work.setPanelVisible(1,true) && work.form(1)==original;
         }
         work.requestClose();
