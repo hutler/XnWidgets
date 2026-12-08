@@ -32,7 +32,8 @@ public:
                 if (row.tileItems) grid->setItems(*row.tileItems);
                 grid->changed=[this,id=row.id]{ if (form.onChange) form.onChange(*this,id); };
                 grid->activated=[this,id=row.id]{ if (form.onAction) form.onAction(*this,id); };
-                grid->invalidate=[this]{ refresh(); };
+                grid->invalidate=[this,i=static_cast<int>(controls.size()-1)]{ host.redrawItem(i); };
+                row.tileItems.reset();
                 grids.emplace(row.id,std::move(grid));
             }
         }

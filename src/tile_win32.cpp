@@ -6,7 +6,10 @@ namespace xn::ui::win32 {
 using namespace detail;
 bool TileControl::attach() {
     grid.setTileWidth(control_.widget->tileWidth);
-    if (control_.widget->tileItems) grid.setItems(*control_.widget->tileItems);
+    if (control_.widget->tileItems) {
+        grid.setItems(*control_.widget->tileItems);
+        control_.widget->tileItems.reset();
+    }
     grid.invalidate=[this]{ InvalidateRect(control_.window,nullptr,FALSE); };
     return SetWindowSubclass(control_.window,procedure,1,reinterpret_cast<DWORD_PTR>(this))!=FALSE;
 }

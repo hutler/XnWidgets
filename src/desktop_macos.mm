@@ -144,7 +144,6 @@ static NSBitmapImageRep* rasterRep(const xn::ui::IconRaster& raster) {
     painter.text=[&](TileRect r,const std::wstring& value,xn::ui::Color ink) {
         NSString* str=[[NSString alloc] initWithBytes:value.data() length:value.size()*sizeof(wchar_t)
                                              encoding:NSUTF32LittleEndianStringEncoding];
-        NSRectClip(dirty);
         NSMutableParagraphStyle* style=[NSMutableParagraphStyle new];
         style.lineBreakMode=NSLineBreakByTruncatingTail;
         [str drawInRect:rect(r) withAttributes:@{NSFontAttributeName:font, NSForegroundColorAttributeName:color(ink),
@@ -335,6 +334,9 @@ public:
     }
     void close() override { [content.window close]; }
     void topmost(bool enabled) override { if (!closePanel) content.window.level = enabled ? NSFloatingWindowLevel : NSNormalWindowLevel; }
+    void redrawItem(int i) override {
+        if (i>=0 && size_t(i)<content.subviews.count) [content.subviews[i] setNeedsDisplay:YES];
+    }
     void focus(int i) override {
         if (i < 0 || static_cast<size_t>(i) >= content.subviews.count) return;
         NSView* v = content.subviews[i];

@@ -42,6 +42,9 @@ int main() {
         grid.setTileWidth(220);
         grid.key(TileKey::end);
         require(grid.selectedId()==7,"End reaches last item after density change");
+        require(!grid.setItems({{{0,L"Invalid",{}}},{}}) && grid.selectedId()==7,"zero ID rejected");
+        rows.items.pop_back();
+        require(grid.setItems(rows) && grid.selectedId()==0,"removing one selected asset clears its selection");
         grid.setItems({});
         require(!grid.selectedId() && !grid.hit(15,15),"clear removes selection");
         grid.resize(0,0,1.5);

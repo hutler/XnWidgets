@@ -37,6 +37,6 @@ private:
     int maxFirst() const;
     bool selectionInView() const;
     void reveal();
-    void userSelect(Id id);
+    void userSelect(Id id,bool ensureVisible);
 };
 }

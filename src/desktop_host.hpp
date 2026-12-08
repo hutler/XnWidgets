@@ -61,6 +61,7 @@ public:
     virtual void close() = 0;
     virtual void present(const Content&) = 0;
     virtual void focus(int index) = 0;
+    virtual void redrawItem(int index) = 0;
     virtual void topmost(bool) = 0;
     std::function<void(int index)> activate;
     std::function<void(int index, const std::string& value)> edited;

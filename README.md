@@ -19,7 +19,7 @@ XnWidgets is an AI-first C++17 library for building native desktop tools. A codi
 | Platform | Native UI in 0.28.0 |
 | --- | --- |
 | Windows 10/11 | Forms, themes, menus, property grids, trees and virtual tables. Dock panels between top-level windows and monitors, then save and restore the layout. |
-| Linux (X11 or XWayland) | Standalone and docked forms with labels, buttons, icon toolbars and single-line or multiline text editing. Workspaces also host X11 render targets, painted surfaces and multi-select trees, and persist dock layouts. |
+| Linux (X11 or XWayland) | Standalone and docked forms with labels, buttons, icon toolbars, asset tiles and single-line or multiline text editing. Workspaces also host X11 render targets, painted surfaces and multi-select trees, and persist dock layouts. |
 | macOS | The same standalone and docked form controls, with AppKit text editing. Workspaces also host NSView render targets, painted surfaces and multi-select trees, and persist dock layouts. |
 
 The [two-button counter](examples/basic.cpp) uses the same source on all three platforms. The node editor and sequencer have portable models and input handling. Their dockable demo, `XnTools`, runs on all three platforms. Right-click the graph to add a node, or use **Вид → Секвенсер** to toggle the timeline.

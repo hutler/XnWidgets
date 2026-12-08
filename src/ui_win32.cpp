@@ -66,12 +66,12 @@ private:
     std::vector<Item*> sections_, collections_;
     win32::Actions actions_;
     int nextNativeId_ = 16;
+    std::deque<Control> controls_; // Native subclasses hold pointers to these entries.
     std::map<Id,std::unique_ptr<win32::TileControl>> tileControls_;
     TileView* tiles(Id id) override {
         auto it=tileControls_.find(id);
         return it==tileControls_.end() ? nullptr : &it->second->grid;
     }
-    std::deque<Control> controls_; // Native subclasses hold pointers to these entries.
     win32::Appearance appearance_{};
     std::map<Color, HBRUSH> brushes_;
     COLORREF customColors_[16]{};

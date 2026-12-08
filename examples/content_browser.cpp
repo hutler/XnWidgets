@@ -75,10 +75,19 @@ int runExample() {
     };
     form.onAction=[&](ui::FormView& view,ui::Id id) {
         auto* tiles=view.tiles(collection);
-        if (id==refreshList) refresh(view);
-        if (id==changeSize) { large=!large; tiles->setTileWidth(large ? 184 : 128); }
-        if (id==collection) if (auto* a=asset(tiles->selectedId()))
-            work.setCaptions({std::wstring(a->name)+L" — Content Browser",{},{},{}});
+        if (id==refreshList) {
+            refresh(view);
+            view.focus(collection);
+        }
+        if (id==changeSize) {
+            large=!large;
+            tiles->setTileWidth(large ? 184 : 128);
+            view.focus(collection);
+        }
+        if (id==collection) {
+            if (auto* a=asset(tiles->selectedId()))
+                work.setCaptions({std::wstring(a->name)+L" — Content Browser",{},{},{}});
+        }
     };
     if (!work.addPanel({1,L"Ассеты",std::move(form)})) return 1;
     if (!work.setCommands({{{L'R'},[&]{refresh(*work.form(1));}}})) return 1;

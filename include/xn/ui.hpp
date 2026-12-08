@@ -191,8 +191,6 @@ struct Form;
 class FormView {
 public:
     virtual ~FormView() = default;
-    // Borrowed for the lifetime of the mounted form. Use positive widget IDs.
-    virtual TileView* tiles(Id) { return nullptr; }
     virtual std::wstring text(Id id) const = 0;
     virtual bool checked(Id id) const = 0;
     // Zero-based selection for a combo box or tabs, or -1. Programmatic changes do not fire onChange.
@@ -246,6 +244,8 @@ public:
     virtual void setProgressValue(Id, int) {}
     virtual int showDialog(Form form);
     virtual void closeWithResult(int) { close(); }
+    // Borrowed for the lifetime of the mounted form. Use positive widget IDs.
+    virtual TileView* tiles(Id) { return nullptr; }
 };
 
 struct Form {

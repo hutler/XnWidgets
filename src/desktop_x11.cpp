@@ -80,6 +80,12 @@ public:
         XSetWindowBackground(display, handle, color(content.background).pixel);
         paint();
     }
+    void redrawItem(int i) override {
+        if (i<0 || size_t(i)>=content_.items.size()) return;
+        const auto& item=content_.items[i];
+        const int width=width_-item.left-content_.padding,height=itemHeight(item);
+        if (width>0 && height>0) XClearArea(display,handle,item.left,item.top,width,height,True);
+    }
     void focus(int i) override {
         if (!canFocus(i)) return;
         if (focus_!=i && text_) text_->cancelPaste();

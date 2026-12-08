@@ -80,18 +80,22 @@ Id TileGrid::hit(int x,int y) const {
     const size_t index=(size_t(firstRow_)+y/rowStep_)*columns_+col;
     return index<model_.items.size() ? model_.items[index].id : 0;
 }
-void TileGrid::userSelect(Id id) {
-    if (id!=selected_ && select(id) && changed) changed();
+void TileGrid::userSelect(Id id,bool ensureVisible) {
+    const bool notify=id!=selected_;
+    selected_=id;
+    if (ensureVisible) reveal();
+    refresh();
+    if (notify && changed) changed();
 }
 void TileGrid::click(int x,int y,bool twice) {
     if (x>=width_-px(8) && maxFirst()>0) {
-        firstRow_=std::clamp(int(double(std::max(0,y))/std::max(1,height_)*maxFirst()),0,maxFirst());
+        firstRow_=int(double(std::clamp(y,0,std::max(0,height_-1)))/std::max(1,height_-1)*maxFirst());
         refresh();
         return;
     }
     auto id=hit(x,y);
     if (!id) return;
-    userSelect(id);
+    userSelect(id,false);
     if (twice && selected_==id && activated) activated();
 }
 void TileGrid::scroll(double rows) {
@@ -119,9 +123,7 @@ void TileGrid::key(TileKey key) {
         default: break;
         }
     }
-    userSelect(model_.items[size_t(std::clamp(i,0LL,last))].id);
-    reveal();
-    refresh();
+    userSelect(model_.items[size_t(std::clamp(i,0LL,last))].id,true);
 }
 void TileGrid::paint(const TilePainter& p,const Palette& colors,bool focused,double density) const {
     if (!width_ || !height_) return;
