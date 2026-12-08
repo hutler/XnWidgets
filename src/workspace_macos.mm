@@ -32,11 +32,18 @@ public:
 }
 @interface XNWorkspaceMenuItem : NSMenuItem {
 @public std::function<void()> invoke;
+    std::function<ui::MenuState()> commandState;
 }
 - (void)choose:(id)sender;
 @end
 @implementation XNWorkspaceMenuItem
 - (void)choose:(id)sender { auto action = invoke; if (action) action(); }
+- (BOOL)validateMenuItem:(NSMenuItem*)sender {
+    if (!commandState) return bool(invoke);
+    const auto value=commandState();
+    self.state=value.checked ? NSControlStateValueOn : NSControlStateValueOff;
+    return value.enabled;
+}
 @end
 
 namespace {
@@ -52,6 +59,23 @@ void appendMenuItem(NSMenu* menu, SurfaceAction action, bool checked = false) {
 }
 
 namespace {
+void installCommands(NSMenu* menu,const ui::MenuItems& rows,const ui::MenuActions& actions) {
+    for (const auto& row : rows) {
+        if (row.caption.empty()) { [menu addItem:NSMenuItem.separatorItem]; continue; }
+        if (!row.children.empty()) {
+            auto* entry=[menu addItemWithTitle:nsText(row.caption) action:NULL keyEquivalent:@""];
+            entry.submenu=[[NSMenu alloc] initWithTitle:entry.title];
+            installCommands(entry.submenu,row.children,actions);
+        } else {
+            auto* item=[[XNWorkspaceMenuItem alloc] initWithTitle:nsText(row.caption) action:@selector(choose:) keyEquivalent:@""];
+            const int id=row.id;
+            item->invoke=[actions,id]{invokeMenu(actions,id);};
+            item->commandState=[actions,id]{return menuState(actions,id);};
+            item.target=item;
+            [menu addItem:item];
+        }
+    }
+}
 void populateMenu(NSMenu* menu,DesktopMenu items) {
     menu.autoenablesItems=NO;
     [menu removeAllItems];
@@ -105,11 +129,8 @@ void populateMenu(NSMenu* menu,DesktopMenu items) {
     for (const auto& model : host->appMenus) {
         auto* heading=[bar addItemWithTitle:nsText(model.caption) action:NULL keyEquivalent:@""];
         heading.submenu=[[NSMenu alloc] initWithTitle:heading.title];
-        heading.submenu.autoenablesItems=NO;
-        heading.submenu.delegate=self;
+        installCommands(heading.submenu,model.children,host->menuActions);
         [headings addObject:heading];
-        // Seed the structure before tracking. Application state may require mounted forms.
-        populateMenu(heading.submenu,resolveMenu(model.children,{}));
     }
     if (!host->viewMenu) return;
     entry = [bar addItemWithTitle:nsText(host->menuTitle) action:NULL keyEquivalent:@""];
@@ -120,9 +141,6 @@ void populateMenu(NSMenu* menu,DesktopMenu items) {
 }
 - (void)menuNeedsUpdate:(NSMenu*)menu {
     if (!host) return;
-    for (NSUInteger i=0;i<headings.count;++i) if (headings[i].submenu==menu) {
-        populateMenu(menu,resolveMenu(host->appMenus[i].children,host->menuActions)); return;
-    }
     if (!host->viewMenu || menu!=entry.submenu) return;
     auto items = host->viewMenu();
     if (menu.numberOfItems == NSInteger(items.size())) {
