@@ -2,6 +2,17 @@
 
 XnWidgets is an AI-first C++17 library for building native desktop tools. A coding agent can start with a working example, declare a form in C++, and run a test that exercises the resulting window. The library uses Win32, X11/Xft and AppKit directly.
 
+## Features
+
+- **Multi-window docking.** Drag panels between windows and monitors with drop previews. Restore tabs, split sizes, floating windows and hidden panels after a restart. [Docking guide](docs/docking.md)
+- **Forms and widgets.** Embed text fields, multiline editors and icon toolbars in dock panels. The Windows widget set also includes property grids, virtual tables, sliders, numeric fields and color pickers. [Windows gallery](examples/gallery.cpp)
+- **Asset tiles and object trees.** Browse on-demand thumbnails, select a range or individual assets and drag them as a group. Stable IDs preserve selection when the list changes. Object trees also support moving several nodes together. [Asset tiles](docs/asset-tiles.md) · [Object trees](docs/keyed-tree.md)
+- **Editor extensions.** Build nested node graphs, move and trim sequencer clips, edit Bézier curves and gradients, or drag range handles. [Nodes and sequencer](docs/editor-extensions.md) · [Curve Studio](docs/curve-tools.md)
+- **Engine viewports and 3D handles.** Embed a native render target that survives undocking. Add translation, rotation and scale handles to an engine-owned viewport. [Viewport lifecycle](docs/native-viewport.md) · [3D gizmos](docs/engine-gizmo.md)
+- **Themes and skins.** Set colors and per-widget styles, or supply artwork for buttons, fields and dock tabs. The bundled Cobalt skin runs on all three platforms. [Skin authoring guide](extensions/skins/README.md)
+- **Live localization.** Switch interface languages while typing and preserve the document text, selection and caret, including in floating panels. [Localized Notes demo](docs/localization.md)
+- **Document commands.** Share undo and redo across panels, route keyboard shortcuts from floating windows and let the application prompt before closing an unsaved document. [Commands and close requests](docs/workspace-commands.md)
+
 ![The XnWidgets mascot touching a floating panel at her workbench](docs/assets/xnwidgets-mascot.jpg?v=2)
 
 ## Start here
@@ -54,6 +65,7 @@ On Windows x64, extract the release ZIP and run an executable. The Linux x86-64 
 | `XnBasic` | Try the same two-button counter as on Linux and macOS. |
 | `XnTextInspector` | Select part of **Name**, drag the **Inspector** tab outside the window, then type. The selection is replaced and **Object** shows the updated name. Dock the panel again to continue editing. |
 | `XnToolbar` | Click the plus to increment the counter or the curved arrow to reset it. Hover to see the command descriptions. [Toolbar API](docs/collections.md#icon-toolbars) |
+| `XnContentBrowser` | Click **Oak**, Shift-click **Crate**, then Ctrl-click **Steel** (⌘-click on macOS) to leave Oak and Crate selected. Refresh the list and drag either tile onto **Arch** to move both before it. |
 | `XnCurveStudio` | Drag a Bézier handle, double-click the gradient to add a color stop, then drag the preview range handles. |
 | `XnSkinPreview` | Switch between Cobalt and the base theme, change the form scale, then open the dock preview to drag a skinned tab between windows. |
 | `XnGizmo` | Move, rotate and scale a box using 3D handles. Switch to local axes after rotating, or enable snapping. |
