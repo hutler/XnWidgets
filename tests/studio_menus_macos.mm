@@ -30,8 +30,9 @@ bool track(NSView* owner,void (^open)(),NSArray<NSNumber*>* keys,NSString* first
         }
         if (step<keys.count) {
             const unichar ch=[keys[step] unsignedShortValue];
+            NSLog(@"Sending %u, highlighted %@ / %@",unsigned(ch),popup.highlightedItem.title,popup.highlightedItem.submenu.highlightedItem.title);
             NSString* chars=[NSString stringWithCharacters:&ch length:1];
-            unsigned short code=ch==NSDownArrowFunctionKey ? 125 : ch==NSRightArrowFunctionKey ? 124 : ch==27 ? 53 : ch=='t' ? 17 : 36;
+            unsigned short code=ch==NSDownArrowFunctionKey ? 125 : ch==NSRightArrowFunctionKey ? 124 : ch==27 ? 53 : ch=='t' ? 17 : ch=='n' ? 45 : 36;
             [NSApp postEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0
                 timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:owner.window.windowNumber context:nil
                 characters:chars charactersIgnoringModifiers:chars isARepeat:NO keyCode:code] atStart:NO];
@@ -59,12 +60,12 @@ bool check(NSWindow* w) {
     [view performActionForItemAtIndex:2];
     auto* tile=find(w.contentView,NSClassFromString(@"XNTileView"));
     if (!tile) { NSLog(@"Missing browser tiles"); return false; }
-    auto* initial=[w.title copy];
-    if (!track(tile,^{rightClick(tile);},@[@(NSDownArrowFunctionKey),@(NSRightArrowFunctionKey),@27,@27],@"New Asset") ||
-        ![w.title isEqual:initial]) return false;
-    bool picked=track(tile,^{rightClick(tile);},@[@(NSDownArrowFunctionKey),@(NSRightArrowFunctionKey),@('t'),@13],@"New Asset");
+    bool picked=track(tile,^{rightClick(tile);},@[@('n'),@(NSRightArrowFunctionKey),@('t'),@13],@"New Asset");
     NSLog(@"After keyboard selection: %@",w.title);
     if (!picked || ![w.title containsString:@"Texture 301"]) return false;
+    auto* initial=[w.title copy];
+    if (!track(tile,^{rightClick(tile);},@[@('n'),@(NSRightArrowFunctionKey),@27],@"New Asset") ||
+        ![w.title isEqual:initial]) return false;
     auto* tools=[bar itemAtIndex:i+2].submenu;
     [tools update]; [tools performActionForItemAtIndex:0]; [tools update];
     if ([tools itemAtIndex:0].state!=NSControlStateValueOn) return false;

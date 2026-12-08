@@ -925,8 +925,8 @@ LRESULT Session::message(Host* h, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_DRAWITEM: {
         const auto& item = *reinterpret_cast<DRAWITEMSTRUCT*>(lp);
-        if ((h->trackingMenu && h->trackingMenu->draw(item,h->appearance.colors)) ||
-            h->appBar.draw(item,h->appearance.colors)) return TRUE;
+        if ((h->trackingMenu && h->trackingMenu->draw(hwnd,item,h->appearance.colors)) ||
+            h->appBar.draw(hwnd,item,h->appearance.colors)) return TRUE;
         if (h->overlay.draw(item, h->appearance.colors)) return TRUE;
         break;
     }

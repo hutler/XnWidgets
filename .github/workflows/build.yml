@@ -8,7 +8,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: b0d3bd08b0e51ff4af6d3146c6bf06c42e7e7e4c
+          ref: 00e37874d1d1bd4108beccf59398bd949e649a54
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DXN_BUILD_SKINS=OFF
       - run: cmake --build build --parallel 4 --target xn_studio_menus_test xn_command_menu_test
       - run: ctest --test-dir build -R '^(command_menu|studio_menus)$' --repeat until-fail:3 --no-tests=error --output-on-failure

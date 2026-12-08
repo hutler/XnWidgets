@@ -4,13 +4,30 @@
 #include <map>
 
 namespace xn::dock::detail {
-// Native menu tracking supplies capture, cascades, mnemonics and keyboard input.
+// Native menu tracking supplies capture, cascades and keyboard navigation.
 // Item data belongs to the immutable bar or to a popup snapshot until tracking returns.
 struct WinCommandMenu {
     std::map<const ui::MenuEntry*,bool> entries; // true for a menu-bar heading
     // The host owns the brush while the native menu references it.
     HBRUSH background=nullptr;
-    ~WinCommandMenu() { if (background) DeleteObject(background); }
+    HFONT font=nullptr;
+    UINT fontDpi=0;
+    ~WinCommandMenu() {
+        if (font) DeleteObject(font);
+        if (background) DeleteObject(background);
+    }
+    HFONT menuFont(HWND owner) {
+        const UINT dpi=GetDpiForWindow(owner);
+        if (fontDpi!=dpi || !font) {
+            NONCLIENTMETRICSW metrics{sizeof(metrics)};
+            if (SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS,sizeof(metrics),&metrics,0,dpi)) {
+                if (font) DeleteObject(font);
+                font=CreateFontIndirectW(&metrics.lfMenuFont);
+                fontDpi=dpi;
+            }
+        }
+        return font ? font : static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+    }
     void applyBackground(HMENU menu,ui::Color color) {
         auto brush=CreateSolidBrush(ui::win32::native(color));
         if (!brush) return;
@@ -67,24 +84,25 @@ struct WinCommandMenu {
             SetMenuItemInfoW(menu,i,TRUE,&info);
         }
     }
-    bool measure(HWND window,MEASUREITEMSTRUCT& m) const {
+    bool measure(HWND window,MEASUREITEMSTRUCT& m) {
         auto* e=reinterpret_cast<const ui::MenuEntry*>(m.itemData);
         auto it=entries.find(e);
         if (m.CtlType!=ODT_MENU || it==entries.end()) return false;
         HDC dc=GetDC(window); if (!dc) return false;
-        auto previous=SelectObject(dc,GetStockObject(DEFAULT_GUI_FONT));
+        auto previous=SelectObject(dc,menuFont(window));
         SIZE size{}; GetTextExtentPoint32W(dc,e->caption.data(),int(e->caption.size()),&size);
         SelectObject(dc,previous); ReleaseDC(window,dc);
         auto unit=MulDiv(20,GetDpiForWindow(window),96);
         m.itemWidth=size.cx+(it->second ? unit/2 : 2*unit);
         m.itemHeight=std::max<int>(size.cy+unit/3,unit); return true;
     }
-    bool draw(const DRAWITEMSTRUCT& d,const ui::Palette& palette) const {
+    bool draw(HWND owner,const DRAWITEMSTRUCT& d,const ui::Palette& palette) {
         auto* e=reinterpret_cast<const ui::MenuEntry*>(d.itemData);
         auto it=entries.find(e);
         if (d.CtlType!=ODT_MENU || it==entries.end()) return false;
         const bool selected=(d.itemState&(ODS_SELECTED|ODS_HOTLIGHT))!=0;
         const int saved=SaveDC(d.hDC);
+        SelectObject(d.hDC,menuFont(owner));
         SetDCBrushColor(d.hDC,ui::win32::native(selected ? palette.selection : palette.raised));
         FillRect(d.hDC,&d.rcItem,static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
         SetBkMode(d.hDC,TRANSPARENT);
