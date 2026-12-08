@@ -1,6 +1,7 @@
 #import <AppKit/AppKit.h>
 #include "preferences.hpp"
 #include <cstdlib>
+#include <cmath>
 int runExample();
 namespace {
 NSView* find(NSView* v,Class type,NSString* value=nil) {
@@ -13,6 +14,33 @@ NSView* find(NSView* v,Class type,NSString* value=nil) {
     }
     for (NSView* c in v.subviews) if (auto* found=find(c,type,value)) return found;
     return nil;
+}
+bool trackTheme(NSPopUpButton* combo, NSString* target) {
+    if (!combo) return false;
+    __block bool sent=false;
+    __block int attempts=0;
+    auto* timer=[NSTimer timerWithTimeInterval:.1 repeats:YES block:^(NSTimer* t) {
+        if (++attempts>9) {
+            [t invalidate]; [combo.menu cancelTrackingWithoutAnimation]; return;
+        }
+        const bool commit=target && [combo.menu.highlightedItem.title isEqual:target];
+        const unichar ch=!target ? 27 : commit ? 13 : NSDownArrowFunctionKey;
+        NSString* chars=[NSString stringWithCharacters:&ch length:1];
+        [NSApp postEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0
+            timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:combo.window.windowNumber context:nil
+            characters:chars charactersIgnoringModifiers:chars isARepeat:NO keyCode:!target ? 53 : commit ? 36 : 125] atStart:NO];
+        if (!target || commit) sent=true;
+    }];
+    [NSRunLoop.currentRunLoop addTimer:timer forMode:NSEventTrackingRunLoopMode];
+    [NSRunLoop.currentRunLoop addTimer:timer forMode:NSRunLoopCommonModes];
+    [combo performClick:nil];
+    [timer invalidate];
+    return sent;
+}
+bool background(NSView* root, unsigned rgb) {
+    NSColor* fill=[[root valueForKey:@"fill"] colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+    return fill && std::lround(fill.redComponent*255)==(rgb>>16) &&
+        std::lround(fill.greenComponent*255)==((rgb>>8)&255) && std::lround(fill.blueComponent*255)==(rgb&255);
 }
 void replace(NSTextView* editor,NSString* s) {
     [editor.window makeFirstResponder:editor];
@@ -44,6 +72,9 @@ int main(int argc,char**) {
                     passed=[w.title isEqual:@"Compact"] && field(@"112.5") && slider && slider.integerValue==113;
                     key(slider,123,NSLeftArrowFunctionKey);
                     passed=passed && field(@"112") && slider.integerValue==112;
+                    [button(@"Оформление") performClick:nil];
+                    auto* combo=(NSPopUpButton*)find(root,NSPopUpButton.class);
+                    passed=passed && [combo.titleOfSelectedItem isEqual:@"Своя"] && background(root,0x231e2b);
                     [w performClose:nil]; break;
                 }
                 auto* general=button(@"Общие"), *appearance=button(@"Оформление");
@@ -77,14 +108,26 @@ int main(int argc,char**) {
                 synced=synced && demo::loadSettings().scale==100;
                 [appearance performClick:nil];
                 bool hidden=title.hiddenOrHasHiddenAncestor && !find(root,NSBox.class,@"Окно");
-                for (NSString* s in @[@"Системная",@"Светлая",@"Тёмная"]) [button(s) performClick:nil];
+                auto* combo=(NSPopUpButton*)find(root,NSPopUpButton.class);
+                bool themes=[combo.itemTitles isEqual:(@[@"Системная",@"Светлая",@"Тёмная",@"Своя"])] &&
+                    [combo.titleOfSelectedItem isEqual:@"Системная"];
+                auto select=[&](NSInteger index) {
+                    [combo selectItemAtIndex:index];
+                    [combo sendAction:combo.action to:combo.target];
+                };
+                themes=themes && trackTheme(combo,nil) && combo.indexOfSelectedItem==0;
+                themes=themes && trackTheme(combo,@"Светлая") && combo.indexOfSelectedItem==1 && background(root,0xf3f5f6);
+                select(2);
+                themes=themes && background(root,0x1a1e23);
+                select(3);
+                themes=themes && background(root,0x231e2b) && demo::loadSettings().choice==demo::ThemeChoice::system;
                 auto* accent=field(@"#E7A5ED");
                 [accent.enclosingScrollView.superview scrollRectToVisible:accent.enclosingScrollView.superview.bounds];
                 replace(accent,@"#123ABC");
                 [general performClick:nil];
                 bool retained=field(@"Compact")==title && field(@"112,5")==scale && toggle.state==NSControlStateValueOn;
                 [appearance performClick:nil];
-                bool appearanceKept=field(@"#123ABC")==accent && button(@"Своя");
+                bool appearanceKept=themes && field(@"#123ABC")==accent && [combo.titleOfSelectedItem isEqual:@"Своя"];
                 [button(@"Применить") performClick:nil];
                 auto s=demo::loadSettings();
                 passed=synced && title && scale && accent && compact && bottom && hidden && retained && appearanceKept &&

@@ -318,6 +318,14 @@ static bool routeFormTab(NSView* sender,NSEvent* event) {
     [box scrollRectToVisible:box.bounds];
     return true;
 }
+@interface XNFormCombo : NSPopUpButton
+@end
+@implementation XNFormCombo
+- (BOOL)acceptsFirstResponder { return self.enabled; }
+- (void)keyDown:(NSEvent*)e {
+    if (!routeFormTab(self,e)) [super keyDown:e];
+}
+@end
 @interface XNFormSlider : NSSlider
 @end
 @implementation XNFormSlider
@@ -340,6 +348,13 @@ static bool routeFormTab(NSView* sender,NSEvent* event) {
 }
 @end
 @implementation XNContentView
+- (void)comboChanged:(NSPopUpButton*)sender {
+    if (owner && owner->choose) owner->choose(int(sender.tag),int(sender.indexOfSelectedItem));
+}
+- (void)viewDidChangeEffectiveAppearance {
+    [super viewDidChangeEffectiveAppearance];
+    if (!self.appearance && owner && owner->appearanceChanged) owner->appearanceChanged();
+}
 - (void)sliderChanged:(NSSlider*)sender {
     const int value=int(std::lround(sender.doubleValue));
     sender.integerValue=value;
@@ -558,6 +573,11 @@ public:
         model.arrange(int(NSWidth(content.bounds)),int(NSHeight(content.bounds)));
         layoutViews();
     }
+    bool systemDark() override {
+        NSAppearance* inherited=content.superview.effectiveAppearance ?: content.window.effectiveAppearance ?: NSApp.effectiveAppearance;
+        return [[inherited bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua,NSAppearanceNameDarkAqua]]
+                isEqual:NSAppearanceNameDarkAqua];
+    }
     void present(const Content& source) override {
         model=source;
         while (ports.count<model.ports.size()) {
@@ -575,6 +595,9 @@ public:
         if (content==content.window.contentView && !model.ports.empty())
             content.window.contentMinSize=NSMakeSize(model.root.naturalWidth+2*model.padding,
                 model.root.naturalHeight-model.root.compressHeight+2*model.padding);
+        NSAppearance* appearance=model.darkAppearance ? [NSAppearance appearanceNamed:
+            *model.darkAppearance ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua] : nil;
+        if (content.appearance!=appearance) content.appearance=appearance;
         content.fill = color(model.background);
         model.arrange(int(NSWidth(content.bounds)),int(NSHeight(content.bounds)));
         content.needsDisplay = YES;
@@ -587,6 +610,14 @@ public:
             } else {
                 if (item.group) {
                     ctrl=[NSBox new];
+                } else if (item.combo) {
+                    auto* combo=[[XNFormCombo alloc] initWithFrame:NSZeroRect pullsDown:NO];
+                    for (const auto& option : item.combo->options) {
+                        auto* title=[NSString stringWithUTF8String:option.c_str()];
+                        [combo.menu addItem:[[NSMenuItem alloc] initWithTitle:title action:nil keyEquivalent:@""]];
+                    }
+                    combo.target=content; combo.action=@selector(comboChanged:);
+                    ctrl=combo;
                 } else if (item.slider) {
                     auto* slider=[XNFormSlider new];
                     slider.continuous=YES;
@@ -629,6 +660,11 @@ public:
             ctrl.frame=NSMakeRect(item.left,item.top,item.width,item.height);
             if (item.group) {
                 NSBox* box=(NSBox*)ctrl; box.title=caption; box.titleFont=font;
+            } else if (item.combo) {
+                auto* combo=(NSPopUpButton*)ctrl;
+                if (item.combo->index<0) [combo selectItem:nil];
+                else [combo selectItemAtIndex:item.combo->index];
+                combo.bezelColor=color(item.background);
             } else if (item.slider) {
                 auto* slider=(NSSlider*)ctrl;
                 slider.minValue=item.slider->minimum;
@@ -688,7 +724,7 @@ public:
                 field.drawsBackground = YES;
                 field.backgroundColor = color(item.background);
             }
-            if (item.visible && item.enabled && !item.stepButton && (!item.tab || item.selected) && (item.button || item.slider || item.editable || item.tiles)) {
+            if (item.visible && item.enabled && !item.stepButton && (!item.tab || item.selected) && (item.button || item.combo || item.slider || item.editable || item.tiles)) {
                 NSView* target=item.editable ? ((XNEditorBox*)ctrl).editor : ctrl;
                 stops.lastObject.nextKeyView=target;
                 [stops addObject:target];

@@ -37,16 +37,6 @@ struct SettingsForm {
     }
 
     void act(FormView& view, Id action) {
-#ifndef _WIN32
-        if (action==themeField) {
-            choice=static_cast<ThemeChoice>((int(choice)+1)%4);
-            view.setText(themeField,themeNames[int(choice)]);
-            view.setTheme(makeTheme(choice,accent));
-            view.setEnabled(pickAccent,choice==ThemeChoice::custom);
-            showPending(view);
-            return;
-        }
-#endif
         if (action == cancel) { view.close(); return; }
         if (action != apply) return;
         auto title = view.text(titleField);
@@ -101,13 +91,14 @@ struct SettingsForm {
         auto zoom = slider(scaleSlider, minScale, maxScale, static_cast<int>(std::lround(saved.scale)));
         zoom.grow = true;
         auto scaleControl=row({std::move(zoom),numberField(scaleField,saved.scale,{minScale,maxScale,1})});
+        auto themes=comboBox(themeField,{themeNames[0],themeNames[1],themeNames[2],themeNames[3]},int(choice));
 #ifdef _WIN32
         auto appearance=column({label(L"&Тема оформления"),
-            comboBox(themeField,{themeNames[0],themeNames[1],themeNames[2],themeNames[3]},int(choice)),
+            std::move(themes),
             row({std::move(picker),space()})},7);
 #else
         auto appearance=column({
-            groupBox(L"Тема оформления",button(themeField,themeNames[int(choice)])),
+            groupBox(L"Тема оформления",std::move(themes)),
             groupBox(L"Цвет акцента",column({label(L"RGB (#RRGGBB)"),std::move(picker)},5))},12);
 #endif
         auto general = column({

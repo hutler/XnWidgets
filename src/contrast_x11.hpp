@@ -1,6 +1,8 @@
 #pragma once
 #include <X11/Xlib.h>
 #include <cstdlib>
+#include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -12,8 +14,8 @@ inline bool highContrastTheme(std::string_view name) {
 }
 
 // XSETTINGS records are aligned to four bytes and use the settings manager's byte order.
-inline bool settingsContrast(const unsigned char* bytes, size_t size) {
-    if (size < 12 || bytes[0] > 1) return false;
+inline std::string settingsThemeName(const unsigned char* bytes, size_t size) {
+    if (size < 12 || bytes[0] > 1) return {};
     auto number = [&](size_t at, size_t length) {
         std::uint32_t value = 0;
         for (size_t i = 0; i < length; ++i)
@@ -27,35 +29,36 @@ inline bool settingsContrast(const unsigned char* bytes, size_t size) {
         const auto type = bytes[pos];
         const size_t nameSize = number(pos + 2, 2);
         pos += 4;
-        if (padded(nameSize) + 4 > size - pos) return false;
+        if (padded(nameSize) + 4 > size - pos) return {};
         std::string_view name(reinterpret_cast<const char*>(bytes + pos), nameSize);
         pos += padded(nameSize) + 4;
         if (type == 1) {
-            if (size - pos < 4) return false;
+            if (size - pos < 4) return {};
             const size_t length = number(pos, 4);
             pos += 4;
-            if (length > size - pos || padded(length) > size - pos) return false;
+            if (length > size - pos || padded(length) > size - pos) return {};
             if (name == "Net/ThemeName")
-                return highContrastTheme({reinterpret_cast<const char*>(bytes + pos), length});
+                return {reinterpret_cast<const char*>(bytes + pos), length};
             pos += padded(length);
         } else {
             const size_t length = type == 0 ? 4 : 8;
-            if (type > 2 || length > size - pos) return false;
+            if (type > 2 || length > size - pos) return {};
             pos += length;
         }
     }
-    return false;
+    return {};
 }
 
 class X11Contrast {
     Display* display_;
     Atom selection_, property_, manager_;
     ::Window owner_ = None;
-    bool system_ = false, environment_ = false, watching_ = false;
+    std::string systemTheme_, environmentTheme_;
+    bool watching_ = false;
     void reload() {
         XGrabServer(display_);
         owner_ = XGetSelectionOwner(display_, selection_);
-        system_ = false;
+        systemTheme_.clear();
         if (owner_) {
             XWindowAttributes attr{};
             XGetWindowAttributes(display_, owner_, &attr);
@@ -64,7 +67,7 @@ class X11Contrast {
             Atom type; int format; unsigned long count, remaining;
             if (XGetWindowProperty(display_, owner_, property_, 0, 65536, False, property_, &type, &format,
                                    &count, &remaining, &data) == Success && type == property_ && format == 8 && !remaining)
-                system_ = settingsContrast(data, count);
+                systemTheme_ = settingsThemeName(data, count);
             if (data) XFree(data);
         }
         XUngrabServer(display_);
@@ -75,7 +78,7 @@ public:
     bool enabled() {
         if (!watching_) {
             watching_ = true;
-            if (const char* value = std::getenv("GTK_THEME")) environment_ = highContrastTheme(value);
+            if (const char* value = std::getenv("GTK_THEME")) environmentTheme_ = value;
             const auto selection = "_XSETTINGS_S" + std::to_string(DefaultScreen(display_));
             selection_ = XInternAtom(display_, selection.c_str(), False);
             property_ = XInternAtom(display_, "_XSETTINGS_SETTINGS", False);
@@ -86,7 +89,13 @@ public:
             XSelectInput(display_, root, attr.your_event_mask | StructureNotifyMask);
             reload();
         }
-        return system_ || environment_;
+        return highContrastTheme(systemTheme_) || highContrastTheme(environmentTheme_);
+    }
+    bool dark() {
+        enabled();
+        std::string name=environmentTheme_.empty() ? systemTheme_ : environmentTheme_;
+        std::transform(name.begin(),name.end(),name.begin(),[](unsigned char c){ return char(std::tolower(c)); });
+        return name.find("dark")!=std::string::npos || name=="highcontrastinverse";
     }
     bool changed(const XEvent& event) {
         if (!watching_) return false;

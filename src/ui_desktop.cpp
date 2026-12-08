@@ -62,6 +62,12 @@ public:
             auto& w=*controls.at(i);
             if (w.type==Type::tabs) selectPage(w,std::clamp(partIndex(i)+delta,0,int(w.children.size())-1),true);
         };
+        host.appearanceChanged=[this] { if (form.theme.mode==ThemeMode::system) refresh(); };
+        host.choose=[this](int i,int index) {
+            auto& w=*controls.at(i);
+            if (w.enabled && w.type==Type::comboBox && index>=0 && size_t(index)<w.options.size())
+                selectOption(w,index,true);
+        };
         host.slide=[this](int i,int value) {
             auto& w=*controls.at(i);
             if (w.type!=Type::slider || !w.enabled) return;
@@ -84,7 +90,7 @@ public:
         refresh();
         if (!standalone) return;
         for (size_t i = 0; i < controls.size(); ++i)
-            if ((controls[i]->type == Type::button || controls[i]->type==Type::slider || controls[i]->type==Type::toggleButton || controls[i]->type==Type::tiles || editable(controls[i]->type) ||
+            if ((controls[i]->type == Type::button || controls[i]->type==Type::comboBox || controls[i]->type==Type::slider || controls[i]->type==Type::toggleButton || controls[i]->type==Type::tiles || editable(controls[i]->type) ||
                  (controls[i]->type==Type::tabs && partIndex(i)==controls[i]->selectedIndex)) && controls[i]->enabled) {
                 host.focus(static_cast<int>(i)); break;
             }
@@ -137,10 +143,13 @@ public:
     }
     int selectedIndex(Id id) const override {
         auto* w=find(id);
-        return w && w->type==Type::tabs ? w->selectedIndex : -1;
+        return w && (w->type==Type::tabs || w->type==Type::comboBox) ? w->selectedIndex : -1;
     }
     void setSelectedIndex(Id id,int index) override {
-        if (auto* w=find(id); w && w->type==Type::tabs) selectPage(*w,index,false);
+        auto* w=find(id);
+        if (!w) return;
+        if (w->type==Type::tabs) selectPage(*w,index,false);
+        if (w->type==Type::comboBox) selectOption(*w,index,false);
     }
     void setTitle(const std::wstring& title) override { host.setTitle(utf8(title)); }
     void setTopmost(bool value) override { host.topmost(value); }
@@ -216,6 +225,13 @@ private:
         for (size_t i=0;i<controls.size();++i) if (controls[i]==target &&
             (target->type!=Type::tabs || partIndex(i)==target->selectedIndex)) {host.focus(int(i)); return;}
     }
+    void selectOption(Widget& w,int index,bool user) {
+        if (index<0 || size_t(index)>=w.options.size()) index=-1;
+        if (index==w.selectedIndex) return;
+        w.selectedIndex=index;
+        refresh();
+        if (user && form.onChange) form.onChange(*this,w.id);
+    }
     void selectPage(Widget& w,int index,bool user) {
         if (index<0 || size_t(index)>=w.children.size()) return;
         if (index==w.selectedIndex) {if (user) refresh(); return;}
@@ -232,9 +248,11 @@ private:
     }
     void refresh() {
         const auto& theme = form.theme;
-        const auto& p = theme.mode == ThemeMode::dark ? theme.dark : theme.light;
+        const bool dark = theme.mode==ThemeMode::system ? host.systemDark() : theme.mode==ThemeMode::dark;
+        const auto& p = dark ? theme.dark : theme.light;
         auto px = [&](int n) { return std::max(0, static_cast<int>(std::lround(n * form.scale / 100))); };
         desktop::Content content;
+        if (theme.mode!=ThemeMode::system) content.darkAppearance=dark;
         content.artwork = theme.artwork;
         content.scale = form.scale / 100;
         content.padding = px(form.padding);
@@ -292,6 +310,15 @@ private:
             content.items.push_back({utf8(w.text), button, enabled, 0, h, colors.background,
                                      colors.text, colors.border});
             auto& item = content.items.back();
+            if (w.type==Type::comboBox) {
+                item.combo.emplace();
+                for (const auto& option : w.options) item.combo->options.push_back(utf8(option));
+                item.combo->index=w.selectedIndex;
+                if (w.selectedIndex>=0 && size_t(w.selectedIndex)<w.options.size())
+                    item.text=item.combo->options[w.selectedIndex];
+                node.naturalWidth=px(64);
+                item.surface=p.raised; item.selection=p.selection; item.onSelection=p.onSelection;
+            }
             if (w.type==Type::toggleButton) {
                 item.toggle=true; item.selected=w.checked;
                 if (w.checked) {item.background=p.selection; item.foreground=p.onSelection; item.border=p.accent;}
@@ -357,7 +384,7 @@ bool supported(const Widget& w) {
     if (w.type==Type::toolbar) return std::all_of(w.children.begin(),w.children.end(),
         [](const Widget& button){return button.type==Type::button;});
     if (container(w.type)) return std::all_of(w.children.begin(),w.children.end(),supported);
-    return w.type==Type::space || w.type==Type::label || w.type==Type::button || w.type==Type::toggleButton || editable(w.type) ||
+    return w.type==Type::comboBox || w.type==Type::space || w.type==Type::label || w.type==Type::button || w.type==Type::toggleButton || editable(w.type) ||
            (w.type==Type::tiles && w.id>0);
 }
 }

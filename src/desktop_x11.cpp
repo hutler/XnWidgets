@@ -1,4 +1,6 @@
 #include "desktop_host.hpp"
+#include "popup_x11.hpp"
+#include "workspace_layout_x11.hpp"
 #include "tile_grid.hpp"
 #include <codecvt>
 #include <locale>
@@ -34,6 +36,7 @@ public:
                         PointerMotionMask|LeaveWindowMask|FocusChangeMask|PropertyChangeMask);
     }
     ~X11Window() {
+        if (comboPopup_) comboPopup_->close();
         nameEditor_.reset();
         if (font_) XftFontClose(display, font_);
         if (draw_) XftDrawDestroy(draw_);
@@ -62,8 +65,10 @@ public:
         XSendEvent(display, DefaultRootWindow(display), False,
                    SubstructureRedirectMask | SubstructureNotifyMask, &e);
     }
+    bool systemDark() override { return contrast_.dark(); }
     void present(const Content& content) override {
         if (!font_ || content.fontSize != content_.fontSize) {
+            if (comboPopup_) comboPopup_->close();
             if (font_) XftFontClose(display, font_);
             std::string name = "sans:pixelsize=" + std::to_string(content.fontSize);
             font_ = XftFontOpenName(display, DefaultScreen(display), name.c_str());
@@ -98,6 +103,8 @@ public:
             if (editingTile_>=0) presentNameEditor(nameEditor_->content_.items.front().text);
         }
         hover_ = hit(pointerX_, pointerY_);
+        if (comboPopup_ && (!canFocus(comboOwner_) || !content_.items[comboOwner_].combo ||
+            content_.items[comboOwner_].combo->index!=openedIndex_)) comboPopup_->close();
         if (!canFocus(focus_)) focus_ = -1;
         if (!canFocus(pressed_)) pressed_ = -1;
         XSetWindowBackground(display, handle, color(content.background).pixel);
@@ -145,13 +152,14 @@ public:
         if (!XGetWindowAttributes(display,handle,&attr) || attr.map_state!=IsViewable) return;
         pendingFocus_=false; focus(focus_);
     }
+    bool popupEvent(XEvent& e) override { return comboPopup_ && comboPopup_->dispatch(e); }
     void event(XEvent& e) override {
         if (nameEditor_ && nameEditor_->handle==e.xany.window) {
             if (editingTile_>=0) nameEvent(e);
             else if (e.type==SelectionRequest) nameEditor_->event(e);
             return;
         }
-        if (contrast_.changed(e)) { paint(); return; }
+        if (contrast_.changed(e)) { if (appearanceChanged) appearanceChanged(); paint(); return; }
         if (e.xany.window != handle) return;
         if (text_ && (e.type==SelectionNotify || e.type==SelectionRequest || e.type==PropertyNotify)) {
             std::string pasted;
@@ -171,7 +179,9 @@ public:
             if (!hasFocus_ && canFocus(pressed_) && content_.items[pressed_].slider) pressed_=-1;
             if (text_) text_->focus(hasFocus_ && canFocus(focus_) && content_.items[focus_].editable);
             paint(); break;
+        case UnmapNotify: if (comboPopup_) comboPopup_->close(); break;
         case ConfigureNotify:
+            if (comboPopup_) comboPopup_->close();
             width_=e.xconfigure.width; height_=e.xconfigure.height;
             arrange();
             if (editingTile_>=0) positionNameEditor(editorRect_);
@@ -283,6 +293,9 @@ public:
                     break;
                 }
                 paint();
+                if (canFocus(clicked) && content_.items[clicked].combo && hit(e.xbutton.x,e.xbutton.y)==clicked) {
+                    openCombo(clicked); break;
+                }
                 if (clicked >= 0 && hit(e.xbutton.x, e.xbutton.y) == clicked && content_.items[clicked].button && activate) activate(clicked);
             }
             break;
@@ -298,6 +311,15 @@ public:
             }
             if (canFocus(focus_)) {
                 const auto& item=content_.items[focus_];
+                if (item.combo && (key==XK_space || key==XK_Return || key==XK_KP_Enter || key==XK_F4 ||
+                    (key==XK_Down && (e.xkey.state&Mod1Mask)))) { openCombo(focus_); break; }
+                if (item.combo && !item.combo->options.empty() && (key==XK_Up || key==XK_Down || key==XK_Home || key==XK_End)) {
+                    const int last=int(item.combo->options.size())-1;
+                    const int next=key==XK_Home ? 0 : key==XK_End ? last :
+                        std::clamp(item.combo->index+(key==XK_Down ? 1 : -1),0,last);
+                    if (choose) choose(focus_,next);
+                    break;
+                }
                 if (item.slider && sliderKey(focus_,*item.slider,key)) break;
                 if (item.steppable && (key==XK_Up || key==XK_Down) && stepNumber) {
                     stepNumber(focus_,key==XK_Up ? 1 : -1); break;
@@ -341,6 +363,30 @@ public:
     }
 private:
     Content content_;
+    std::unique_ptr<dock::detail::X11Popup> comboPopup_;
+    int comboOwner_=-1, openedIndex_=-1;
+    void openCombo(int i) {
+        const auto& item=content_.items[i];
+        if (!item.combo || item.combo->options.empty()) return;
+        int x,y;
+        if (!menuAnchor(i,x,y)) return;
+        dock::detail::DesktopMenu rows;
+        std::wstring_convert<std::codecvt_utf8<wchar_t>> convert;
+        for (const auto& caption : item.combo->options) {
+            const int index=int(rows.size());
+            rows.push_back({{convert.from_bytes(caption),[this,i,index]{ if (choose) choose(i,index); }},
+                            index==item.combo->index});
+        }
+        auto palette=ui::lightPalette;
+        palette.raised=item.surface; palette.text=item.foreground;
+        palette.selection=item.selection; palette.onSelection=item.onSelection;
+        comboOwner_=i; openedIndex_=item.combo->index;
+        if (comboPopup_) comboPopup_->close();
+        comboPopup_=std::make_unique<dock::detail::X11Popup>(display,gc_,font_);
+        dock::detail::X11Placement placement(display);
+        comboPopup_->open(handle,{x,y},placement.workAt({x,y-1}),std::max(1,item.height),palette,
+                          std::move(rows),{},openedIndex_,item.width);
+    }
     int dragPort_=-1,dragInset_=0;
     FormRect clipFor(const Item& item) const {
         return item.port<0 ? FormRect{0,0,width_,height_} : content_.ports[item.port].clip;
@@ -501,7 +547,7 @@ private:
     }
     bool canFocus(int i) const {
         return i >= 0 && static_cast<size_t>(i) < content_.items.size() &&
-               (content_.items[i].button || content_.items[i].editable || content_.items[i].slider || content_.items[i].tiles) &&
+               (content_.items[i].button || content_.items[i].combo || content_.items[i].editable || content_.items[i].slider || content_.items[i].tiles) &&
                content_.items[i].visible && content_.items[i].enabled;
     }
     int hit(int x, int y) const {
@@ -787,15 +833,28 @@ private:
                     reinterpret_cast<const FcChar8*>(item.text.data()),int(item.text.size()));
                 continue;
             }
-            const auto* atlas = art && (item.button || item.editable) ? (item.editable ? &art->fields : item.tab ? &art->tabs : &art->buttons) : nullptr;
+            const auto* atlas = art && (item.button || item.editable || item.combo) ? (item.editable || item.combo ? &art->fields : item.tab ? &art->tabs : &art->buttons) : nullptr;
             const bool skinned = atlas && drawAtlas(display, handle, gc_, x, item.top, w, item.height,*atlas,row,content_.scale);
             if (!skinned) {
                 XSetForeground(display, gc_, color(background).pixel);
                 XFillRectangle(display, handle, gc_, x, item.top, w, item.height);
             }
-            if ((item.button || item.editable) && (!skinned || focused)) {
+            if ((item.button || item.editable || item.combo) && (!skinned || focused)) {
                 XSetForeground(display, gc_, color(focused ? content_.accent : item.border).pixel);
                 XDrawRectangle(display, handle, gc_, x, item.top, w-1, item.height-1);
+            }
+            if (item.combo) {
+                const auto ink=skinned ? atlas->text[row] : item.foreground;
+                const int arrow=std::max(2,content_.fontSize/4);
+                const int cx=x+w-3*arrow,cy=item.top+item.height/2;
+                XPoint points[]={{short(cx-arrow),short(cy-arrow/2)},{short(cx+arrow),short(cy-arrow/2)},
+                                 {short(cx),short(cy+arrow)}};
+                XSetForeground(display,gc_,color(ink).pixel);
+                XFillPolygon(display,handle,gc_,points,3,Convex,CoordModeOrigin);
+                setClip(visible.inside({x,item.top,std::max(0,w-5*arrow),item.height}));
+                if (font_ && draw_) XftDrawStringUtf8(draw_,&color(ink),font_,x+pad()*2,
+                    cy+(font_->ascent-font_->descent)/2,reinterpret_cast<const FcChar8*>(item.text.data()),int(item.text.size()));
+                continue;
             }
             if (item.editable) { paintText(i,w,skinned ? atlas->text[row] : item.foreground,content_.accent); continue; }
             int textInset = 0;
@@ -867,7 +926,7 @@ int open(const std::string& title, int width, int height, const std::function<vo
         if (event.type == ClientMessage && event.xclient.message_type == protocols &&
             static_cast<Atom>(event.xclient.data.l[0]) == deleteWindow) window.close();
         if (event.type == DestroyNotify && event.xdestroywindow.window == handle) { window.handle = 0; window.close(); }
-        if (!window.closed) window.event(event);
+        if (!window.closed && !window.popupEvent(event)) window.event(event);
     }
     return 0;
 }

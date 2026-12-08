@@ -28,7 +28,7 @@ int main() {
         Form f;
         f.content=tabs(1,{{L"A",scrollArea(groupBox(L"Group",textField(2,L"first")))},
                           {L"B",tabs(3,{{L"Outer",label(L"Empty")},{L"Inner",column({textField(4,L"second"),slider(5,-90000,90000,0),
-                            numberField(6,0,{-2,2,.25})})}})}});
+                            numberField(6,0,{-2,2,.25}),comboBox(7,{L"Same",L"Same",L"Third"},1),comboBox(8,{})})}})}});
         std::vector<Id> changes;
         f.onChange=[&](FormView&,Id id){changes.push_back(id);};
         require(supportsDesktopForm(f),"root and nested tabs are supported");
@@ -65,6 +65,20 @@ int main() {
         host.stepNumber(field,1);
         require(view->number(6)==2 && !host.content.items[field+2].enabled &&
                 changes==std::vector<Id>{5,6},"a bounded decimal step publishes the value exactly once");
+        changes.clear();
+        view->setSelectedIndex(1,0);
+        require(view->selectedIndex(7)==1 && view->selectedIndex(8)==-1,"combo initial selection");
+        view->setSelectedIndex(7,9);
+        require(view->selectedIndex(7)==-1 && changes.empty(),"invalid combo index clears silently");
+        view->setSelectedIndex(7,2);
+        view->focus(7);
+        const int combo=host.focused;
+        require(host.content.items[combo].text=="Third","hidden combo retains its selection");
+        host.choose(combo,1);
+        host.choose(combo,1);
+        view->setEnabled(7,false);
+        host.choose(combo,0);
+        require(view->selectedIndex(7)==1 && changes==std::vector<Id>{7},"one notification per committed choice");
         return 0;
     } catch (const std::exception& e) {std::cerr<<e.what()<<'\n'; return 1;}
 }

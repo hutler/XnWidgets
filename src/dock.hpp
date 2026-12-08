@@ -18,7 +18,9 @@ struct Point {
 
 struct Rect {
     int x, y, w, h;
-    bool contains(Point p) const;
+    bool contains(Point p) const {
+        return p.x >= x && p.y >= y && p.x < x + w && p.y < y + h;
+    }
 };
 
 using Zone = dock::Placement;

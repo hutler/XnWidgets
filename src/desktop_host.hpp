@@ -39,6 +39,10 @@ struct SliderState {
         return int(std::clamp<int64_t>(int64_t(value)+direction*step,minimum,maximum));
     }
 };
+struct ComboState {
+    std::vector<std::string> options;
+    int index;
+};
 struct Item {
     std::string text;
     bool button, enabled;
@@ -59,6 +63,7 @@ struct Item {
     bool visible=true,group=false,tab=false,toggle=false,selected=false;
     std::optional<SliderState> slider;
     bool steppable=false, stepButton=false;
+    std::optional<ComboState> combo;
     FormRect rect() const { return {left,top,width,height}; }
 };
 struct FormNode {
@@ -83,11 +88,15 @@ struct Content {
     std::uint32_t background = 0xffffff, accent = 0;
     std::shared_ptr<const ui::SkinArtwork> artwork;
     double scale = 1;
+    std::optional<bool> darkAppearance;
     template<class MeasureText>
     void measure(FormNode& node, const MeasureText& textWidth) {
         if (node.item >= 0 && node.kind!=FormNode::group) {
             const auto& item = items[node.item];
-            if (item.button) {
+            if (item.combo) {
+                for (const auto& option : item.combo->options)
+                    node.naturalWidth = std::max(node.naturalWidth, textWidth(option) + 2 * node.naturalHeight);
+            } else if (item.button) {
                 const int caption = textWidth(item.text) + fontSize * 2 + (item.icon ? item.iconSize + fontSize / 2 : 0);
                 node.naturalWidth = (item.iconOnly || item.stepButton) ? node.naturalHeight : std::max(node.naturalWidth, caption);
             } else if (!item.editable && !item.tiles && !item.slider) node.naturalWidth = textWidth(item.text);
@@ -194,16 +203,19 @@ public:
     virtual bool menuAnchor(int, int&, int&) const { return false; }
     virtual int focusedItem() const = 0;
     virtual void redrawItem(int index) = 0;
+    virtual bool systemDark() { return false; }
+    std::function<void()> appearanceChanged;
     virtual void resized() {}
     virtual void topmost(bool) = 0;
     std::function<void(int index)> activate;
     std::function<void(int index,int direction)> stepTab, stepNumber;
-    std::function<void(int index,int value)> slide;
+    std::function<void(int index,int value)> slide, choose;
     std::function<void(int index, const std::string& value)> edited;
     std::function<void()> closePanel;
     virtual void rememberFocus() {}
     virtual void resumeFocus() {}
 #ifdef __linux__
+    virtual bool popupEvent(_XEvent&) { return false; }
     virtual void event(_XEvent&) {}
 #endif
 };

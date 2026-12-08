@@ -5,6 +5,7 @@ shift
 export LC_ALL=C.UTF-8
 config=$(mktemp -d)
 export XDG_CONFIG_HOME="$config"
+export GTK_THEME=Adwaita:dark
 exe=$1
 start() {
     "$exe" &
@@ -24,6 +25,24 @@ expect_number() {
     local actual
     actual=$(timeout 2s xclip -selection clipboard -o)
     [[ $actual == "$1" ]] || { echo "Expected numeric field '$1', got '$actual'" >&2; exit 1; }
+}
+expect_background() {
+    local actual
+    for ((attempt=0;attempt<30;attempt++)); do
+        actual=$(import -window "$w" -crop 1x1+2+2 -depth 8 txt:- | awk '/^0,0:/ {print toupper(substr($3,2,6))}')
+        [[ $actual == "$1" ]] && return 0
+        sleep .03
+    done
+    echo "Expected background #$1, got #$actual" >&2; return 1
+}
+popup_id() {
+    local id
+    for id in $(xwininfo -root -children | awk '$1 ~ /^0x/ {print $1}'); do
+        if xprop -id "$id" _NET_WM_WINDOW_TYPE 2>/dev/null | grep -q '_NET_WM_WINDOW_TYPE_POPUP_MENU'; then
+            echo "$id"; return 0
+        fi
+    done
+    return 1
 }
 click() { xdotool mousemove --window "$w" "$1" "$2" click 1; }
 value() { xdotool key ctrl+a; xdotool type --clearmodifiers "$1"; }
@@ -51,7 +70,21 @@ expect_number 115.5
 value '112,5'
 [[ ! -e $config/XnWidgets/settings ]]
 click 150 35
-xdotool key Tab space space space Tab
+# The System theme follows GTK_THEME. Cancel a highlighted choice, then click Light.
+expect_background 1A1E23
+xdotool key Tab space Down Escape
+expect_background 1A1E23
+xdotool key space
+menu=$(popup_id)
+xdotool mousemove --window "$menu" 20 48 click 1
+expect_background F3F5F6
+# Select Dark, then Custom. Only Apply may write preferences.
+xdotool key space Down Return
+expect_background 1A1E23
+xdotool key space Down Return
+expect_background 231E2B
+[[ ! -e $config/XnWidgets/settings ]]
+xdotool key Tab
 value '#123ABC'
 # Return to General, then Appearance. The edits must survive both switches.
 click 50 35
@@ -80,3 +113,9 @@ xdotool key Tab Tab Tab Tab
 expect_number 112.5
 xdotool key shift+Tab Left Tab
 expect_number 112
+expect_background 231E2B
+click 160 36
+# Up from the restored Custom option must select Dark.
+xdotool key Tab space Up Return
+expect_background 1A1E23
+grep -Fx '112.5 1 3 1194684' "$file"

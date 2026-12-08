@@ -35,10 +35,6 @@ Node* Node::findPanel(PanelId panel) {
     return second->findPanel(panel);
 }
 
-bool Rect::contains(Point p) const {
-    return p.x >= x && p.y >= y && p.x < x + w && p.y < y + h;
-}
-
 static void divide(Rect bounds, Axis axis, ui::SplitRange range, double ratio, Rect& first, Rect& second) {
     first = second = bounds;
     if (axis == Axis::horizontal) {
