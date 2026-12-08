@@ -90,10 +90,56 @@ void marqueeSelection() {
     single.press({2,2}); single.move({300,150}); single.release({300,150});
     require(single.selectedId()==9,"single selection keeps its existing behavior");
 }
+void inlineRename() {
+    TileGrid grid;
+    TileItems items;
+    for (Id id : {11,22,33,44,55,66,77,88}) items.items.push_back({id,L"Tile",{}});
+    grid.resize(600,600,1);
+    grid.setItems(items);
+    grid.select(11);
+    TileRect bounds{};
+    int opened=0,closed=0,cancelled=0,attempts=0;
+    grid.openEditor=[&](TileRect r,const std::wstring& draft) {
+        require(draft==L"Initial","initial text reaches native host");
+        bounds=r; ++opened; return true;
+    };
+    grid.positionEditor=[&](TileRect r){bounds=r;};
+    grid.closeEditor=[&]{++closed;};
+    TileRename events{
+        [&](Id id,const std::wstring& value) {
+            require(id==33,"commit uses stable ID");
+            ++attempts;
+            if (value.empty()) return false;
+            // Studio can replace a temporary ID with a permanent one from inside the transaction.
+            grid.setItems({});
+            return true;
+        },
+        [&](Id){++cancelled;}
+    };
+    require(!grid.beginRename(9,L"Initial",events) && !grid.beginRename(11,L"two\nlines",events),"reject invalid request");
+    require(grid.beginRename(33,L"Initial",events) && !grid.beginRename(22,L"Initial",events),"only one editor");
+    require(grid.selectedId()==11 && bounds.x>200,"arbitrary ID without changing selection");
+    grid.submitRename(L"");
+    require(grid.editingId()==33 && attempts==1 && !closed,"rejection keeps editor mounted");
+    grid.resize(300,600,1);
+    require(bounds.x<40 && bounds.y>120,"reflow follows edited tile");
+    grid.resize(450,900,1.5);
+    require(bounds.h==27 && bounds.y>200,"label uses scaled layout geometry");
+    std::reverse(items.items.begin(),items.items.end());
+    grid.setItems(items);
+    require(opened==1 && grid.editingId()==33 && bounds.x>200,"snapshot reorder moves same editor");
+    grid.submitRename(L"Renamed");
+    require(!grid.editingId() && closed==1 && !cancelled && attempts==2,"successful replacement closes once");
+    grid.setItems(items);
+    grid.beginRename(44,L"Initial",events);
+    grid.setItems({});
+    require(cancelled==1 && closed==2 && !grid.editingId(),"removed target cancels once");
+}
 int main() {
     try {
         groupGestures();
         marqueeSelection();
+        inlineRename();
         TileGrid grid;
         TileItems rows;
         std::vector<Id> requested;

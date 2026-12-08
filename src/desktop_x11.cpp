@@ -122,6 +122,7 @@ public:
     void event(XEvent& e) override {
         if (nameEditor_ && nameEditor_->handle==e.xany.window) {
             if (editingTile_>=0) nameEvent(e);
+            else if (e.type==SelectionRequest) nameEditor_->event(e);
             return;
         }
         if (contrast_.changed(e)) { paint(); return; }
@@ -474,7 +475,9 @@ private:
         for (int i=1;i<rows && earliest;++i) earliest=lineStart(s,earliest-1);
         cur.firstLine=std::max(cur.firstLine,earliest);
         const int x=item.left+pad(), top=item.top+(item.multiline ? pad() : (item.height-lineHeight())/2);
-        XRectangle clip{short(x),short(top),static_cast<unsigned short>(inner),static_cast<unsigned short>(height)};
+        const int clipTop=item.multiline ? top : item.top;
+        const int clipHeight=item.multiline ? height : item.height;
+        XRectangle clip{short(x),short(clipTop),static_cast<unsigned short>(inner),static_cast<unsigned short>(clipHeight)};
         XftDrawSetClipRectangles(draw_,0,0,&clip,1);
         XSetClipRectangles(display,gc_,0,0,&clip,1,Unsorted);
         for (size_t pos=cur.firstLine, line=0; line<static_cast<size_t>(rows); ++line) {

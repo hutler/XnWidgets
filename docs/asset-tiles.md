@@ -52,6 +52,26 @@ auto widget = xn::ui::tileView(browser, std::move(assets), 128, std::move(option
 - Pressing a selected tile keeps its group together until release. Moving five logical pixels starts the drag. The begin and drop events carry the same source IDs in their original order, including across a refresh. The target is hit-tested on release. Zero means the pointer is over a gap or outside the source grid. Use the native screen coordinates when the application handles an external destination.
 - The application decides which drops to accept and updates its model once. Esc cancels the gesture. Removing a dragged asset during a refresh also sends `cancel`. The library highlights the hovered destination while dragging.
 
+## Edit a tile name in place
+
+Call `beginRename` on a mounted tile view with a stable item ID, initial text and application callbacks. The field opens under the icon with the initial text selected. It follows the ID when the grid wraps, the scale changes or the snapshot is reordered. The selection of assets is preserved.
+
+```cpp
+auto* tiles = workspace.form(panelId)->tiles(browser);
+bool opened = tiles->beginRename(id, initialName, {
+    [&, tiles](xn::ui::Id key, const std::wstring& draft) {
+        if (!catalog.tryRename(key, draft)) return false;
+        tiles->setItems(catalog.snapshot());
+        return true;
+    },
+    [&](xn::ui::Id key) { catalog.discardTemporaryItemIfPresent(key); }
+});
+```
+
+In this example `catalog` is the application's model. The commit callback runs on Enter. Return false to keep the draft, caret and selection for correction. Return true after applying the change. The callback may publish a snapshot that replaces a temporary ID with its permanent ID. Esc, focus loss or removal of the edited ID cancels the draft. The cancel callback is optional. Keep callback captures alive for the edit session.
+
+`beginRename` returns false for an unknown ID, an active edit, a missing commit callback, a multiline initial value or a field that cannot be mounted. The application owns the creation of temporary tiles, validation rules and file operations.
+
 ## Try it
 
 Run `XnContentBrowser` and select **Steel**. Narrow the host until the tile moves to another row. Press **Обновить список** or **Ctrl+R** (**⌘R** on macOS) to reverse the snapshot. The selection indicator and the status line still identify Steel, ID 309. Press Enter to show the activated asset in the window title. **Размер плиток** switches between two tile widths.
@@ -59,3 +79,5 @@ Run `XnContentBrowser` and select **Steel**. Narrow the host until the tile move
 Run `ctest --test-dir build -C Release -R "tile_grid|content_browser" --output-on-failure --no-tests=error` to check layout, selection, thumbnail requests and native input. Use `xvfb-run -a` with xdotool on headless Linux.
 
 From the initial order, click **Oak**, Shift-click **Crate**, then Ctrl-click **Steel** (⌘-click on macOS). Press **Обновить список**. The status shows **Crate, Oak** in the reversed order. Drag either selected tile onto **Arch** and release. The catalog now starts with **Crate, Oak, Arch**.
+
+Select **Crate** and click **Имя**, or press **Ctrl+E** (**⌘E** on macOS). Type **Oak** and press Enter. The demo flags the duplicate. Narrow the window, append **2**, then press Enter again to keep **Oak2**.
