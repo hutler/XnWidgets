@@ -14,6 +14,17 @@ int wmain(int argc,wchar_t** argv) {
         HWND bar=FindWindowExW(form,nullptr,L"ToolbarWindow32",nullptr);
         HWND refresh=FindWindowExW(bar,nullptr,L"Button",nullptr);
         require(grid && refresh,"mounted asset tiles and refresh command");
+        auto expectTitle=[&](const wchar_t* expected,const char* step) {
+            wchar_t actual[512]{};
+            GetWindowTextW(host,actual,512);
+            if (std::wstring(actual)==expected) return;
+            RECT client{};
+            GetClientRect(grid,&client);
+            char utf8[2048]{};
+            WideCharToMultiByte(CP_UTF8,0,actual,-1,utf8,sizeof(utf8),nullptr,nullptr);
+            std::fprintf(stderr,"%s: got '%s', tile viewport %ld x %ld\n",step,utf8,client.right,client.bottom);
+            require(false,step);
+        };
         auto px=[&](int n){return MulDiv(n,GetDpiForWindow(grid),96);};
         auto width=[&](int target) {
             RECT g{},h=bounds(host);
@@ -36,36 +47,35 @@ int wmain(int argc,wchar_t** argv) {
         width(570);
         clickSecondRow();
         SendMessageW(grid,WM_KEYDOWN,VK_RETURN,0);
-        require(demo.window(L"XnWidgets.Workspace",L"Ассеты — Sandstone — Content Browser")==host,"four columns");
+        expectTitle(L"Ассеты — Sandstone — Content Browser","four columns");
         width(300);
         clickSecondRow();
         SendMessageW(refresh,BM_CLICK,0,0);
         SendMessageW(grid,WM_KEYDOWN,VK_RETURN,0);
-        require(demo.window(L"XnWidgets.Workspace",L"Ассеты — Steel — Content Browser")==host,
-                "same hit now in two columns; Steel remains selected after reversing");
+        expectTitle(L"Ассеты — Steel — Content Browser","Steel remains selected after reversing");
         SendMessageW(grid,WM_KEYDOWN,VK_HOME,0);
         SendMessageW(grid,WM_LBUTTONDBLCLK,MK_LBUTTON,MAKELPARAM(px(20),px(20)));
-        require(demo.window(L"XnWidgets.Workspace",L"Ассеты — Arch — Content Browser")==host,
-                "double-click activates actual first asset of refreshed snapshot");
+        expectTitle(L"Ассеты — Arch — Content Browser","double-click activates refreshed first asset");
         SendMessageW(grid,WM_LBUTTONUP,0,MAKELPARAM(px(20),px(20)));
-        width(570);
+        width(850); // Six columns keep the selected group reachable on small virtual desktops.
         auto click=[&](int x,WPARAM modifiers) {
             auto at=MAKELPARAM(px(x),px(20));
             SendMessageW(grid,WM_LBUTTONDOWN,MK_LBUTTON|modifiers,at);
             SendMessageW(grid,WM_LBUTTONUP,modifiers,at);
         };
         SendMessageW(refresh,BM_CLICK,0,0);
+        SendMessageW(grid,WM_KEYDOWN,VK_HOME,0);
         click(160,0); click(430,MK_SHIFT); click(300,MK_CONTROL);
         SendMessageW(refresh,BM_CLICK,0,0);
-        auto source=MAKELPARAM(px(24),px(492)), target=MAKELPARAM(px(24),px(20));
+        SendMessageW(grid,WM_MOUSEWHEEL,MAKEWPARAM(0,20*WHEEL_DELTA),0);
+        auto source=MAKELPARAM(px(560),px(256)), target=MAKELPARAM(px(24),px(20));
         SendMessageW(grid,WM_LBUTTONDOWN,MK_LBUTTON,source);
         SendMessageW(grid,WM_MOUSEMOVE,MK_LBUTTON,target);
         SendMessageW(grid,WM_LBUTTONUP,0,target);
-        require(demo.window(L"XnWidgets.Workspace",L"Ассеты — Crate, Oak → Arch — Content Browser")==host,
-                "reordered snapshot supplies both selected assets for one drop");
+        expectTitle(L"Ассеты — Crate, Oak → Arch — Content Browser","reordered snapshot supplies both selected assets for one drop");
         SendMessageW(grid,WM_KEYDOWN,VK_HOME,0);
         SendMessageW(grid,WM_KEYDOWN,VK_RETURN,0);
-        require(demo.window(L"XnWidgets.Workspace",L"Ассеты — Crate — Content Browser")==host,"drop changed catalog order");
+        expectTitle(L"Ассеты — Crate — Content Browser","drop changed catalog order");
         SendMessageW(host,WM_CLOSE,0,0);
     });
 }
