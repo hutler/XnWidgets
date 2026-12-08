@@ -12,3 +12,32 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DXN_BUILD_SKINS=OFF
       - run: cmake --build build --parallel 4 --target xn_tile_grid_test xn_content_browser_test
       - run: ctest --test-dir build -R '^(tile_grid|content_browser_macos)$' --repeat until-fail:3 --no-tests=error --output-on-failure
+
+      - name: Configure Apple Silicon libraries with the macOS 15 SDK target
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '15.0'
+        run: |
+          brew list --versions nlohmann-json >/dev/null || brew install nlohmann-json
+          brew fetch --build-from-source libpng
+          mkdir png-src
+          tar -xf "$(brew --cache --build-from-source libpng)" -C png-src --strip-components 1
+          cmake -S png-src -B png-arm -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DPNG_SHARED=OFF -DPNG_STATIC=ON -DPNG_TESTS=OFF -DPNG_TOOLS=OFF -DCMAKE_INSTALL_PREFIX="$PWD/arm-libpng"
+          cmake --build png-arm --parallel 4 --target install
+          png="$PWD/arm-libpng/lib/libpng16.a"
+          lipo "$png" -verify_arch arm64
+          cmake -S . -B arm -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DBUILD_TESTING=OFF -DXN_BUILD_SKINS=ON -DXN_BUILD_I18N_JSON=ON "-DPNG_LIBRARY_RELEASE=$png" "-DPNG_PNG_INCLUDE_DIR=$PWD/arm-libpng/include"
+      - name: Build and verify Mach-O release executables
+        run: |
+          apps=(XnBasic XnToolbar XnContentBrowser XnPlatformDemo XnCurveStudio XnGizmo XnTools XnSkinPreview XnTextInspector XnNotes)
+          cmake --build arm --parallel 4 --target "${apps[@]}" xn_skin_check
+          for app in "${apps[@]}" extensions/skins/xn_skin_check; do
+            lipo "arm/$app" -verify_arch arm64
+            if otool -L "arm/$app" | tail -n +2 | grep -Eq '/(opt/homebrew|usr/local)/'; then echo "Non-system dependency in $app" >&2; exit 1; fi
+          done
+          mkdir dist
+          tar -czf dist/XnWidgets-0.29.0-macos-arm64.tar.gz LICENSE README.md AGENTS.md docs extensions/skins/README.md extensions/skins/packs -C arm "${apps[@]}" -C extensions/skins xn_skin_check
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64-cross
+          path: dist/*
+          if-no-files-found: error
