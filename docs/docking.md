@@ -42,6 +42,10 @@ In `XnTools` on all three platforms, **Вид → Секвенсер** hides or 
 
 To expose these commands in another application, call `workspace.setViewMenu(L"View", {20}, L"Reset layout")` after registering your panels and before `run()`. During the session, `setPanelVisible(id, visible)`, `isPanelVisible(id)` and `resetLayout()` provide the same operations through the API. An inactive tab still counts as visible. A hidden panel keeps its place in the saved layout and its form stays available for in-session updates. Layouts saved by version 0.7.0 are supported.
 
+On Windows, X11 and macOS, each panel listed in the View menu has a **×** at the right of its dock tab. Press and release on the same button to hide the panel. Drag the caption to move it. Closing the active tab selects its next visible neighbor, or its previous neighbor at the end of the strip. The primary host stays open when empty. Reopen the panel from the View menu to restore its position and current contents. Very narrow tabs reserve their remaining space for dragging.
+
+For a custom reopen command, call `workspace.setPanelClosable(id, true)` after `addPanel()` and before `run()`, then wire the command to `workspace.setPanelVisible(id, true)`. Use `setPanelClosable(id, false)` to omit the close button from a panel listed in the View menu.
+
 To try an independent CMake project, build the [Notes example](../examples/notes/main.cpp) directly from the repository root.
 
 ```sh

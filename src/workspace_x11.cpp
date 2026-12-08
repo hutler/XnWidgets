@@ -318,7 +318,11 @@ class X11Host final : public DesktopHost {
             const bool skinned = art && desktop::drawAtlas(display_, host.window, gc_, r.x, r.y, r.w, r.h, art->tabs, row, scale_);
             if (!skinned) canvas.fill(r.x, r.y, r.w, r.h, tab.active ? 0x356a70 : 0x36393e);
             const int inset = chromePixels(5);
-            canvas.text(r.x + inset, r.y, r.w - inset, r.h, tab.title, skinned ? art->tabs.text[row] : 0xffffff);
+            const auto ink=skinned ? art->tabs.text[row] : 0xffffff;
+            const int end=tab.close.w ? tab.close.x : r.x+r.w;
+            canvas.text(r.x+inset,r.y,end-r.x-inset,r.h,tab.title,ink);
+            drawCloseMark(tab.close,pressedClose==tab.panel,
+                [&](int x,int y,int xx,int yy){ canvas.line(x,y,xx,yy,ink); });
         }
     }
     bool shortcut(XKeyEvent& event) {
@@ -552,9 +556,12 @@ public:
         }
         XFlush(display_);
     }
-    void tabs(int id,const std::vector<DesktopTab>& tabs) override {
-        auto& host=hosts_.at(id); host.tabs=tabs;
+    void redrawTabs(int id) override {
+        auto& host=hosts_.at(id);
         XClearWindow(display_,host.window); paint(host);
+    }
+    void tabs(int id,const std::vector<DesktopTab>& tabs) override {
+        hosts_.at(id).tabs=tabs; redrawTabs(id);
     }
     bool createChild(PanelId panel,int host,Surface* surface,ui::Palette palette) override {
         if (children_.empty()) menuPalette_=palette;

@@ -63,6 +63,11 @@ public:
     // Call before run(). Captions are supplied by the application.
     bool setViewMenu(std::wstring title, std::vector<PanelId> panels, std::wstring resetCaption);
 
+    // Override the tab close button after addPanel() and before run(). By default
+    // View menu panels have a close button. Closing hides the panel in place.
+    // With a custom menu, use setPanelVisible(panel, true) to reopen it.
+    bool setPanelClosable(PanelId panel, bool closable);
+
     // One tab group per initial native window. The first is the persistent host.
     // An empty layout opens all panels in registration order in a single window.
     // An explicit layout must contain every registered ID exactly once.

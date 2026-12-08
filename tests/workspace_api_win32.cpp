@@ -41,6 +41,36 @@ void checkCommandPriority() {
     SetKeyboardState(before);
     require(rc==0 && global==1 && local==0,"workspace command wins with focus inside a form text field");
 }
+void checkClosable() {
+    dock::Workspace work(L"Close buttons");
+    ui::Form form;
+    form.content=ui::textField(1,L"Project");
+    require(!work.setPanelClosable(1,true) && work.addPanel({1,L"Project",form}) &&
+            work.addPanel({2,L"Pinned",form}) && work.setViewMenu(L"View",{2},L"Reset") &&
+            work.setPanelClosable(1,true) && work.setPanelClosable(2,false),"configure tab close overrides");
+    dock::WorkspaceEvents events;
+    bool passed=false;
+    events.onOpened=[&] {
+        HWND host=FindWindowW(L"XnWidgets.Workspace",L"Project — Close buttons");
+        if (host) {
+            const auto click=[&](int x){
+                const auto dpi=GetDpiForWindow(host);
+                const LPARAM point=MAKELPARAM(MulDiv(x,dpi,96),MulDiv(17,dpi,96));
+                SendMessageW(host,WM_LBUTTONDOWN,MK_LBUTTON,point);
+                SendMessageW(host,WM_LBUTTONUP,0,point);
+            };
+            const auto* original=work.form(1);
+            click(112+95);
+            const bool pinned=work.isPanelVisible(2);
+            work.setPanelVisible(2,false);
+            click(95);
+            passed=pinned && !work.setPanelClosable(1,false) && !work.isPanelVisible(1) &&
+                IsWindowVisible(host) && work.setPanelVisible(1,true) && work.form(1)==original;
+        }
+        work.requestClose();
+    };
+    require(work.run({},events)==0 && passed,"explicit close, pinned tab and empty primary recovery");
+}
 void check() {
     dock::Workspace workspace(L"API test");
     require(workspace.run() != 0 && !workspace.form(7), "empty workspace fails before opening windows");
@@ -95,4 +125,4 @@ void check() {
 }
 }
 
-int main() { return win32test::onDesktop([](std::wstring&) { check(); checkCommandPriority(); }); }
+int main() { return win32test::onDesktop([](std::wstring&) { check(); checkCommandPriority(); checkClosable(); }); }

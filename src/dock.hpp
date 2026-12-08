@@ -37,6 +37,7 @@ struct Node {
     std::set<PanelId> hidden;
     std::size_t visibleTabs() const { return tabs.size() - hidden.size(); }
     PanelId firstVisibleTab() const;
+    void setTabVisible(PanelId panel, bool visible);
     Node* findPanel(PanelId panel);
     bool hasVisiblePanels() const;
 };

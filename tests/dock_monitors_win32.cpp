@@ -411,7 +411,16 @@ void checkNotesView(const wchar_t* exe, std::wstring& desktop, const NotesProfil
                              initialTool.bottom - initialTool.top - 23, SWP_NOZORDER | SWP_NOACTIVATE), "move floating details");
         floating = bounds(tool);
         maximizeNotes(tool, true);
-        viewCommand(tool, true);
+        const auto dpi=GetDpiForWindow(tool);
+        const auto cross=toScreen(tool,MulDiv(95,dpi,96),MulDiv(17,dpi,96));
+        drag(tool,cross,toScreen(tool,10,10));
+        viewMenu(tool,true);
+        pointer(tool,WM_LBUTTONDOWN,cross);
+        SendMessageW(tool,WM_KEYDOWN,VK_ESCAPE,0);
+        pointer(tool,WM_LBUTTONUP,cross);
+        require(IsWindowVisible(tool),"cancelled tab close leaves floating host open");
+        pointer(tool,WM_LBUTTONDOWN,cross);
+        pointer(tool,WM_LBUTTONUP,cross);
         require(!IsWindowVisible(tool) && IsWindowVisible(main), "hide single-panel floating window");
         viewMenu(main, false);
         closeNotes(demo, main);
@@ -466,7 +475,11 @@ void checkNotesView(const wchar_t* exe, std::wstring& desktop, const NotesProfil
                 "right split restored at exact divider position");
         const auto tab = toScreen(main, 16, 12);
         drag(main, {bounds(info).left + 14, tab.y}, tab);
-        viewCommand(main, true);
+        const auto dpi=GetDpiForWindow(main);
+        const auto cross=toScreen(main,MulDiv(112+95,dpi,96),MulDiv(17,dpi,96));
+        pointer(main,WM_LBUTTONDOWN,cross);
+        pointer(main,WM_LBUTTONUP,cross);
+        viewMenu(main,false);
         closeNotes(demo, main);
     }
     {
@@ -483,7 +496,12 @@ void checkNotesView(const wchar_t* exe, std::wstring& desktop, const NotesProfil
         require(!IsWindowVisible(info), "first tab is still Draft");
         HWND title = FindWindowExW(info, nullptr, L"Edit", nullptr);
         SendMessageW(title, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"До сброса"));
-        viewCommand(main, true);
+        const auto dpi=GetDpiForWindow(main);
+        const auto cross=toScreen(main,MulDiv(112+95,dpi,96),MulDiv(17,dpi,96));
+        pointer(main,WM_LBUTTONDOWN,cross);
+        pointer(main,WM_LBUTTONUP,cross);
+        require(!IsWindowVisible(info),"closing an inactive tab keeps the draft selected");
+        viewMenu(main,false);
         viewCommand(main, false, 2);
         HWND tool = demo.window(hostClass, infoTitle);
         wchar_t value[32]{};

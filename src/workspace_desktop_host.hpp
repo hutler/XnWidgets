@@ -2,6 +2,7 @@
 
 #include "dock_layout_file.hpp"
 #include "dock_overlay_desktop.hpp"
+#include "dock_tab.hpp"
 #include "desktop_host.hpp"
 #include <optional>
 #include <map>
@@ -16,6 +17,7 @@ namespace xn::dock::detail {
 struct DesktopTab {
     Rect bounds; PanelId panel; std::wstring title; bool active;
     Rect strip{}; // The first visible tab carries the full header bounds for its group.
+    Rect close{};
 };
 struct DesktopMenuItem { SurfaceAction action; bool checked = false, separator = false; };
 using DesktopMenu = std::vector<DesktopMenuItem>;
@@ -33,6 +35,8 @@ struct DesktopEvents {
 class DesktopHost {
 public:
     DesktopEvents events;
+    PanelId pressedClose=0;
+    virtual void redrawTabs(int host)=0;
     std::map<PanelId,std::unique_ptr<desktop::Window>> formWindows;
     std::shared_ptr<const ui::SkinArtwork> artwork;
     std::wstring menuTitle;

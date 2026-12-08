@@ -172,6 +172,7 @@ int runExample() {
     auto& ws = editor.workspace;
     if (!ws.addPanel({scene, L"Сцена", editor.sceneView()}) ||
         !ws.addPanel({hierarchy, L"Иерархия", editor.hierarchyView()}) ||
-        !ws.addPanel({inspector, L"Инспектор", editor.inspectorFields()})) return 1;
+        !ws.addPanel({inspector, L"Инспектор", editor.inspectorFields()}) ||
+        !ws.setViewMenu(L"Вид",{scene,hierarchy,inspector},L"Сбросить раскладку")) return 1;
     return ws.run({{scene, hierarchy}, {inspector}});
 }

@@ -15,6 +15,20 @@ bool Node::hasVisiblePanels() const {
     return first ? first->hasVisiblePanels() || second->hasVisiblePanels() : visibleTabs() != 0;
 }
 
+void Node::setTabVisible(PanelId panel,bool visible) {
+    if (visible) { hidden.erase(panel); active=panel; return; }
+    hidden.insert(panel);
+    if (active!=panel) return;
+    active=0;
+    bool past=false;
+    for (auto id:tabs) {
+        if (id==panel) past=true;
+        if (hidden.count(id)) continue;
+        active=id; // Last visible predecessor, or the first visible successor.
+        if (past) break;
+    }
+}
+
 Node* Node::findPanel(PanelId panel) {
     if (!first) return std::find(tabs.begin(), tabs.end(), panel) != tabs.end() ? this : nullptr;
     if (Node* group = first->findPanel(panel)) return group;

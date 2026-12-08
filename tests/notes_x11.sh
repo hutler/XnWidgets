@@ -184,7 +184,11 @@ start_notes 2
 info=${windows[1]}
 same_frame() { [[ $(geometry "$info") == "$saved" ]]; }
 until_ok same_frame
-menu "$info" toggle
+xdotool windowactivate --sync "$info" mousemove --window "$info" 126 38 mousedown 1 mousemove --window "$info" 35 38 mouseup 1
+host_count 2
+xdotool mousemove --window "$info" 126 38 mousedown 1 key Escape mouseup 1
+host_count 2
+xdotool mousemove --window "$info" 126 38 click 1
 until_ok host_count 1
 close_notes
 
@@ -217,6 +221,16 @@ paste 'После сброса'
 field "$main" 430
 xdotool key ctrl+a
 paste 'Мой заголовок'
+# Close the docked split, then reopen it in place with the live edit intact.
+read -r mx my _ _ < <(geometry "$main")
+read -r rx ry _ _ < <(panes | tail -n1)
+xdotool mousemove --window "$main" "$((rx-mx+126))" 38 click 1
+one_pane() { [[ $(panes | wc -l) == 1 ]]; }
+until_ok one_pane
+menu "$main" toggle
+until_ok restored_split
+field "$main" 430
+[[ $(selected_text) == 'Мой заголовок' ]]
 menu "$main" reset
 until_ok host_count 2
 info=$(hosts | tail -n1)

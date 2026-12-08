@@ -1,4 +1,5 @@
 #include "dock.hpp"
+#include "dock_tab.hpp"
 #include "dock_overlay_win32.hpp"
 #include "divider_win32.hpp"
 #include "embedded_win32.hpp"
@@ -62,6 +63,7 @@ struct Drag {
     Rect guideBounds{};
     UINT guideDpi = 0;
     bool caption = false;
+    bool closing = false, closeInside = false;
 };
 
 struct RegisteredPanel {
@@ -97,6 +99,7 @@ struct Session {
     std::vector<std::vector<PanelId>> initialWindows;
     std::wstring menuTitle, resetCaption;
     std::vector<PanelId> menuPanels;
+    TabClosePolicy tabClose;
 
     void paint(Host& h, HDC dc);
     void mountPanels(Host& h, Node& node);
@@ -251,12 +254,6 @@ void label(HDC dc, Rect r, const wchar_t* value, ui::Color color, UINT align = D
     DrawTextW(dc, value, -1, &bounds, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX | align);
 }
 
-Rect tabRect(const Area& a, int index) {
-    const int count = static_cast<int>(a.group->visibleTabs());
-    const int width = std::min(112, a.bounds.w / std::max(1, count));
-    return {a.bounds.x + index * width, a.bounds.y, width, tabHeight};
-}
-
 class PanelCanvas final : public Canvas {
 public:
     PanelCanvas(HDC dc, Rect body) : dc_(dc), body_(body) {}
@@ -270,9 +267,6 @@ public:
         DrawTextW(dc_, value.data(), static_cast<int>(value.size()), &r,
                   DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
     }
-private:
-    HDC dc_;
-    Rect body_;
     void line(int x, int y, int endX, int endY, ui::Color color) override {
         auto previous = SelectObject(dc_, GetStockObject(DC_PEN));
         SetDCPenColor(dc_, ui::win32::native(color));
@@ -280,6 +274,9 @@ private:
         LineTo(dc_, body_.x + endX, body_.y + endY);
         SelectObject(dc_, previous);
     }
+private:
+    HDC dc_;
+    Rect body_;
 };
 
 void Session::paint(Host& h, HDC dc) {
@@ -307,7 +304,7 @@ void Session::paint(Host& h, HDC dc) {
         int index = 0;
         for (auto panel : a.group->tabs) {
             if (a.group->hidden.count(panel)) continue;
-            Rect tab = tabRect(a, index++);
+            Rect tab = tabBounds(a,index++,112,tabHeight);
             const bool active=panel==a.group->active;
             RECT bounds{tab.x,tab.y,tab.x+tab.w,tab.y+tab.h};
             const int row=active ? 2 : 0;
@@ -316,7 +313,14 @@ void Session::paint(Host& h, HDC dc) {
                 fill(dc, tab, palette.selection);
                 fill(dc, {tab.x, tab.y + tab.h - 2, tab.w, 2}, palette.accent);
             }
-            label(dc, tab, panels.at(panel).definition.title.c_str(), painted ? art->tabs.text[row] : active ? palette.onSelection : palette.text, DT_CENTER);
+            const auto& definition=panels.at(panel).definition;
+            const auto ink=painted ? art->tabs.text[row] : active ? palette.onSelection : palette.text;
+            const auto close=tabCloseBounds(tab,tabClose.enabled(panel,menuPanels));
+            if (close.w) tab.w=close.x-tab.x;
+            label(dc,tab,definition.title.c_str(),ink,DT_CENTER);
+            PanelCanvas canvas(dc,{});
+            drawCloseMark(close,drag.closing && drag.panel==panel && drag.closeInside,
+                [&](int x,int y,int xx,int yy){ canvas.line(x,y,xx,yy,ink); });
         }
         Rect body{r.x, r.y + tabHeight, r.w, r.h - tabHeight};
         const int contentClip = SaveDC(dc);
@@ -468,6 +472,7 @@ void Session::cancelDrag() {
         redrawFooter(*drag.over);
     }
     if (drag.canDetach) redrawFooter(*drag.from);
+    if (drag.closing) redraw(drag.from);
     const LONG_PTR dragStyles = drag.dragStyles;
     const bool capturedTab = !drag.caption;
     drag = {};
@@ -480,6 +485,13 @@ void Session::cancelDrag() {
 
 void Session::trackDrag(POINT screen) {
     if (!drag.from) return;
+    if (drag.closing) {
+        const auto p=local(*drag.from,screen);
+        const auto hit=hitTab(areas(*drag.from),p,112,tabHeight);
+        const bool inside=hit.panel==drag.panel && tabCloseBounds(hit.bounds,true).contains(p);
+        if (inside!=drag.closeInside) { drag.closeInside=inside; redraw(drag.from); }
+        return;
+    }
     if (!drag.moving) {
         UINT dpi = drag.from->dpi;
         if (std::abs(screen.x - drag.start.x) < GetSystemMetricsForDpi(SM_CXDRAG, dpi) &&
@@ -590,6 +602,10 @@ void Session::finishDrag(POINT screen) {
     if (!drag.caption) trackDrag(screen);
     const Drag done = drag;
     cancelDrag();
+    if (done.closing) {
+        if (done.closeInside) setVisible(done.panel,false);
+        return;
+    }
     if (done.target && movePanel(done.from->root, *done.source, done.panel, *done.target, done.zone)) {
         finishTransfer(*done.from, *done.over);
         SetForegroundWindow(done.over->hwnd);
@@ -653,7 +669,17 @@ void Session::press(Host& h, POINT screen, bool doubleClick) {
         int index = 0;
         for (const PanelId panel : a.group->tabs) {
             if (a.group->hidden.count(panel)) continue;
-            if (!tabRect(a, index++).contains(p)) continue;
+            const auto tab=tabBounds(a,index++,112,tabHeight);
+            if (!tab.contains(p)) continue;
+            if (tabCloseBounds(tab,tabClose.enabled(panel,menuPanels)).contains(p)) {
+                if (!doubleClick) {
+                    drag={&h,a.group,panel,screen};
+                    drag.closing=drag.closeInside=true;
+                    SetCapture(h.hwnd);
+                    redraw(&h);
+                }
+                return;
+            }
             a.group->active = panel;
             updateTitle(h);
             if (doubleClick) {
@@ -975,6 +1001,7 @@ LRESULT Session::message(Host* h, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_LBUTTONUP:
     case WM_MBUTTONUP:
     case WM_RBUTTONUP: {
+        if (drag.closing && msg!=WM_LBUTTONUP) return 0;
         SurfaceInput e{InputKind::up};
         e.button = msg == WM_MBUTTONUP ? MouseButton::middle : msg == WM_RBUTTONUP ? MouseButton::secondary : MouseButton::primary;
         if (!drag.from && surfaceInput(*h, e, screenPoint(hwnd, lp))) return 0;
@@ -1096,13 +1123,7 @@ bool Session::setVisible(PanelId id, bool visible) {
     cancelDrag();
     cancelInput(*host);
     host->focusPanel = 0;
-    if (visible) {
-        group->hidden.erase(id);
-        group->active = id;
-    } else {
-        group->hidden.insert(id);
-        if (group->active == id) group->active = group->firstVisibleTab();
-    }
+    group->setTabVisible(id,visible);
     updateTitle(*host);
     syncHostVisibility(*host);
     refreshMenus();
@@ -1322,6 +1343,11 @@ bool Workspace::setViewMenu(std::wstring title, std::vector<PanelId> panels, std
 }
 
 bool Workspace::isPanelVisible(PanelId panel) const { return session_->isVisible(panel); }
+bool Workspace::setPanelClosable(PanelId panel,bool closable) {
+    if (session_->running || !session_->panels.count(panel)) return false;
+    session_->tabClose.overrides[panel]=closable;
+    return true;
+}
 bool Workspace::setPanelVisible(PanelId panel, bool visible) { return session_->setVisible(panel, visible); }
 bool Workspace::resetLayout() { return session_->resetLayout(); }
 bool Workspace::requestClose() {

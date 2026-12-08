@@ -27,7 +27,10 @@ struct Session {
     WorkspaceCommands commands;
     std::wstring menuTitle, resetCaption;
     std::vector<PanelId> menuPanels;
+    TabClosePolicy tabClose;
     PanelId drag = 0;
+    PanelId closingTab = 0;
+    int closeOwner = 0;
     std::optional<ScreenPoint> dragScreen;
     int overlayHost = 0;
     DockOverlay drawn{};
@@ -82,14 +85,15 @@ struct Session {
         for (const auto& a : areas) {
             const auto count = static_cast<int>(a.group->visibleTabs());
             if (!count) continue;
-            const int w = std::min(platform->chromePixels(140),a.bounds.w/count);
             const int height = std::min(a.bounds.h, platform->chromePixels(28));
-            int x = a.bounds.x;
+            int index=0;
             const auto first = tabs.size();
             for (auto panel : a.group->tabs) {
                 if (a.group->hidden.count(panel)) continue;
-                tabs.push_back({{x,a.bounds.y,w,height},panel,panels.at(panel).title,panel == a.group->active});
-                x += w;
+                const auto tab=tabBounds(a,index++,platform->chromePixels(140),height);
+                const auto& definition=panels.at(panel);
+                tabs.push_back({tab,panel,definition.title,panel==a.group->active,{},
+                                tabCloseBounds(tab,tabClose.enabled(panel,menuPanels))});
             }
             tabs[first].strip = {a.bounds.x, a.bounds.y, a.bounds.w, height};
             auto panel = a.group->active;
@@ -162,17 +166,29 @@ struct Session {
             divider=DividerDrag{host,offset,firstId(bar.branch->first.get()),firstId(bar.branch->second.get()),bar.branch->ratio};
             return;
         }
-        for (const auto& a : areas) {
-            if (!a.bounds.contains(local) || local.y >= a.bounds.y+platform->chromePixels(28) || !a.group->visibleTabs()) continue;
-            const int w = std::min(platform->chromePixels(140),a.bounds.w/static_cast<int>(a.group->visibleTabs()));
-            int x = a.bounds.x;
-            for (auto id : a.group->tabs) {
-                if (a.group->hidden.count(id)) continue;
-                if (local.x >= x && local.x < x+w) {
-                    a.group->active = drag = id; down = local; refresh(); return;
-                }
-                x += w;
-            }
+        const auto hit=hitTab(areas,local,platform->chromePixels(140),platform->chromePixels(28));
+        if (!hit.panel) return;
+        if (onCloseButton(hit,local)) {
+            closeOwner=host; closingTab=hit.panel;
+            closeFeedback(closingTab);
+        } else {
+            hosts.at(host).findPanel(hit.panel)->active=drag=hit.panel;
+            down=local; refresh();
+        }
+    }
+    bool onCloseButton(TabHit hit, Point p) const {
+        return hit.panel && tabCloseBounds(hit.bounds,tabClose.enabled(hit.panel,menuPanels)).contains(p);
+    }
+    bool closeHit(int host,Point p) {
+        if (host!=closeOwner) return false;
+        const auto hit=hitTab(layout(hosts.at(host),platform->bounds(host)),p,
+                              platform->chromePixels(140),platform->chromePixels(28));
+        return hit.panel==closingTab && onCloseButton(hit,p);
+    }
+    void closeFeedback(PanelId panel) {
+        if (platform->pressedClose!=panel) {
+            platform->pressedClose=panel;
+            platform->redrawTabs(closeOwner);
         }
     }
     void showOverlay(int host, const DockOverlay& parts) {
@@ -183,6 +199,7 @@ struct Session {
         drawn=parts;
     }
     void clearDrag() {
+        if (closingTab) { closeFeedback(0); closingTab=0; closeOwner=0; }
         showOverlay(0,{});
         drag=0;
         dragScreen.reset();
@@ -255,6 +272,13 @@ struct Session {
         }
     }
     void release(int eventHost, Point local, ScreenPoint screen) {
+        if (closingTab) {
+            const auto panel=closingTab;
+            const bool hide=closeHit(eventHost,local);
+            clearDrag();
+            if (hide) setVisible(panel,false);
+            return;
+        }
         if (divider) {
             const int host=divider->host;
             if (hosts.count(host)) moveDivider(host,host==eventHost ? local : platform->fromScreen(host,screen));
@@ -272,6 +296,17 @@ struct Session {
                 platform->positionFloat(source,screen);
             else floatPanel(panel,screen);
         }
+    }
+    bool setVisible(PanelId id,bool visible) {
+        const int host=owner(id);
+        if (!running || !host) return false;
+        auto* group=hosts.at(host).findPanel(id);
+        if (visible == !group->hidden.count(id)) return true;
+        clearDrag();
+        group->setTabVisible(id,visible);
+        refresh();
+        if (platform->viewMenu) platform->syncViewMenu();
+        return true;
     }
     void close(int host) {
         auto it = hosts.find(host);
@@ -335,16 +370,11 @@ bool Workspace::isPanelVisible(PanelId id) const {
     return host && !s.hosts.at(host).findPanel(id)->hidden.count(id);
 }
 bool Workspace::setPanelVisible(PanelId id,bool visible) {
-    auto& s=*session_;
-    auto host=s.owner(id);
-    if (!s.running || !host) return false;
-    auto& group=*s.hosts.at(host).findPanel(id);
-    if (visible == !group.hidden.count(id)) return true;
-    s.clearDrag();
-    if (visible) { group.hidden.erase(id); group.active=id; }
-    else { group.hidden.insert(id); if (group.active==id) group.active=group.firstVisibleTab(); }
-    s.refresh();
-    if (s.platform->viewMenu) s.platform->syncViewMenu();
+    return session_->setVisible(id,visible);
+}
+bool Workspace::setPanelClosable(PanelId id,bool closable) {
+    if (session_->running || !session_->panels.count(id)) return false;
+    session_->tabClose.overrides[id]=closable;
     return true;
 }
 bool Workspace::resetLayout() {
@@ -447,14 +477,15 @@ int Workspace::run(std::vector<std::vector<PanelId>> windows,const WorkspaceEven
             s.arrange(h);
             if (s.dragScreen) s.track(*s.dragScreen);
         };
-        s.platform->events.press=[&](int h,Point p){ s.press(h,p); return s.drag!=0 || s.divider.has_value(); };
+        s.platform->events.press=[&](int h,Point p){ s.press(h,p); return s.closingTab || s.drag || s.divider.has_value(); };
         s.platform->events.motion=[&](int h,Point local,detail::ScreenPoint screen){
-            if (s.divider) s.moveDivider(h,local);
+            if (s.closingTab) s.closeFeedback(s.closeHit(h,local) ? s.closingTab : 0);
+            else if (s.divider) s.moveDivider(h,local);
             else if (s.drag) s.track(screen);
         };
         s.platform->events.release=[&](int h,Point local,detail::ScreenPoint screen){ s.release(h,local,screen); };
         s.platform->events.cancel=[&]{
-            const bool active = s.divider.has_value() || s.drag != 0;
+            const bool active = s.divider.has_value() || s.drag || s.closingTab;
             if (s.divider) s.moveDivider(s.divider->host,{},true);
             s.divider.reset(); s.clearDrag();
             return active;

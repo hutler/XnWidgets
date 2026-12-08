@@ -1,5 +1,6 @@
 #import <AppKit/AppKit.h>
 #include "skin_pixels_macos.hpp"
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <functional>
@@ -57,6 +58,12 @@ void dragTab(NSTextView* field,NSPoint destination) {
     auto* root=field.window.contentView;
     const auto x=NSMinX([field convertRect:field.bounds toView:root])+15;
     drag(field.window,NSMakePoint(x,12),destination);
+}
+void closeTab(NSWindow* window,CGFloat tabX,bool releaseOutside=false) {
+    const auto width=std::min<CGFloat>(140,NSWidth(window.contentView.bounds)-tabX);
+    const auto start=NSMakePoint(tabX+width-14,14);
+    auto end=releaseOutside ? NSMakePoint(tabX+20,14) : start;
+    drag(window,start,[window convertPointToScreen:[window.contentView convertPoint:end toView:nil]]);
 }
 NSRect pane(NSTextView* field) {
     NSView* v=field;
@@ -209,7 +216,9 @@ int exercise(const std::string& phase,const char* frameFile) {
             } else if (phase=="visible") {
                 require(info.visible,"floating details reopened");
                 verifyFrame(info,frameFile);
-                choose(info,@"Сведения",true);
+                closeTab(info,0,true);
+                require(info.visible,"release outside close button keeps details");
+                closeTab(info,0);
                 require(!info.visible,"hide floating details");
             } else if (phase=="hidden") {
                 verifyFrame(info,frameFile);
@@ -229,6 +238,11 @@ int exercise(const std::string& phase,const char* frameFile) {
                 require(bool(in>>bodyWidth>>titleX) && std::abs(NSWidth(pane(body))-bodyWidth)<1 &&
                         std::abs(NSMinX(pane(title))-titleX)<1,"restored split and divider");
                 replace(body,@"После сброса"); replace(title,@"Мой заголовок");
+                closeTab(main,NSMinX(pane(title)));
+                require(main.visible && title.hiddenOrHasHiddenAncestor,"close docked details");
+                choose(main,@"Сведения");
+                require(std::abs(NSMinX(pane(title))-titleX)<1 && [title.string isEqual:@"Мой заголовок"],
+                        "reopened split retains position and title");
                 choose(main,@"Сбросить раскладку");
                 require(title.window.visible && title.window!=body.window && [title.string isEqual:@"Мой заголовок"] &&
                         [body.string isEqual:@"После сброса"] && label(title.window.contentView,@"Слов в заметке: 2"),

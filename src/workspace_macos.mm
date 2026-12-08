@@ -224,6 +224,7 @@ void appendMenuItem(NSMenu* menu, SurfaceAction action, bool checked = false) {
 @public
     DesktopEvents* events;
     int host;
+    PanelId pressedClose;
     std::vector<DesktopTab> headers;
     XNDockOverlayPart* pieces[9];
     desktop::MacAtlas tabSkin, headerSkin;
@@ -256,7 +257,12 @@ void appendMenuItem(NSMenu* menu, SurfaceAction action, bool checked = false) {
             NSRectFill(rect);
         }
         NSColor* text = skinned ? surfaceColor(tabSkin.text(row)) : NSColor.labelColor;
+        if (tab.close.w) rect.size.width=tab.close.x-r.x;
         [nsText(tab.title) drawInRect:NSInsetRect(rect,5,4) withAttributes:@{NSForegroundColorAttributeName:text}];
+        [text setStroke];
+        drawCloseMark(tab.close,pressedClose==tab.panel,[](int x,int y,int xx,int yy){
+            [NSBezierPath strokeLineFromPoint:NSMakePoint(x+.5,y+.5) toPoint:NSMakePoint(xx+.5,yy+.5)];
+        });
     }
 }
 - (void)mouseDown:(NSEvent*)e {
@@ -433,11 +439,14 @@ public:
             view.needsDisplay=YES;
         }
     }
+    void redrawTabs(int id) override {
+        auto* view=root(id); view->pressedClose=pressedClose; view.needsDisplay=YES;
+    }
     void tabs(int id,const std::vector<DesktopTab>& tabs) override {
         auto* view=root(id);
         view->tabSkin.set(artwork, &ui::SkinArtwork::tabs);
         view->headerSkin.set(artwork, &ui::SkinArtwork::headers);
-        view->headers=tabs; view.needsDisplay=YES;
+        view->headers=tabs; redrawTabs(id);
     }
     bool createChild(PanelId panel,int host,Surface* surface,ui::Palette palette) override {
         NSView* view;
