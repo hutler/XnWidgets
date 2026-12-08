@@ -57,14 +57,19 @@ public:
     }
     bool enter() {
         if (selected<0 || rows[selected].children.empty()) return false;
-        auto next=rows[selected].children;
+        auto next=std::move(rows[selected].children);
         parents.push_back({std::move(rows),selected});
         rows=std::move(next); selected=-1; step(1); return true;
     }
     bool atRoot() const { return parents.empty(); }
     bool back() {
         if (parents.empty()) return false;
-        rows=std::move(parents.back().rows); selected=parents.back().selected; parents.pop_back(); return true;
+        auto& parent=parents.back();
+        parent.rows[parent.selected].children=std::move(rows);
+        selected=parent.selected;
+        rows=std::move(parent.rows);
+        parents.pop_back();
+        return true;
     }
 };
 }
