@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Reserve a private display even when this test is launched from an interactive shell.
-set -euo pipefail
+set -Eeuo pipefail
 if [[ ${1:-} != --private-display ]]; then
     exec xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' bash "$0" --private-display "$@"
 fi
@@ -184,10 +184,23 @@ start_notes 2
 info=${windows[1]}
 same_frame() { [[ $(geometry "$info") == "$saved" ]]; }
 until_ok same_frame
-xdotool windowactivate --sync "$info" mousemove --window "$info" 126 38 mousedown 1 mousemove --window "$info" 35 38 mouseup 1
-host_count 2
-xdotool mousemove --window "$info" 126 38 mousedown 1 key Escape mouseup 1
-host_count 2
+xdotool windowactivate --sync "$info"
+close_mark() { import -window "$info" -crop 22x22+115+27 +repage -depth 8 rgb:- | sha256sum; }
+released=$(close_mark)
+mark_pressed() { [[ $(close_mark) != "$released" ]]; }
+mark_released() { [[ $(close_mark) == "$released" ]]; }
+xdotool mousemove --window "$info" 126 38 mousedown 1
+until_ok mark_pressed
+xdotool mousemove --window "$info" 35 38
+until_ok mark_released
+xdotool mouseup 1
+until_ok host_count 2
+xdotool mousemove --window "$info" 126 38 mousedown 1
+until_ok mark_pressed
+xdotool key Escape
+until_ok mark_released
+xdotool mouseup 1
+until_ok host_count 2
 xdotool mousemove --window "$info" 126 38 click 1
 until_ok host_count 1
 close_notes
