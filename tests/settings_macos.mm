@@ -19,31 +19,35 @@ bool trackTheme(NSPopUpButton* combo, NSString* target) {
     if (!combo) return false;
     [combo scrollRectToVisible:combo.bounds];
     [combo.window makeFirstResponder:combo];
-    __block bool sent=false, tracking=false;
-    id observer=[NSNotificationCenter.defaultCenter addObserverForName:NSMenuDidBeginTrackingNotification
-        object:combo.menu queue:nil usingBlock:^(NSNotification*) { tracking=true; }];
+    __block bool sent=false, expired=false;
     __block int attempts=0;
-    auto* timer=[NSTimer timerWithTimeInterval:.1 repeats:YES block:^(NSTimer* t) {
-        if (++attempts>9) {
-            [t invalidate]; [combo.menu cancelTrackingWithoutAnimation]; return;
+    __block NSMenu* menu=nil;
+    id observer=[NSNotificationCenter.defaultCenter addObserverForName:NSMenuDidBeginTrackingNotification
+        object:nil queue:nil usingBlock:^(NSNotification* note) { if (!menu) menu=note.object; }];
+    auto* timer=[NSTimer timerWithTimeInterval:.15 repeats:YES block:^(NSTimer* t) {
+        ++attempts;
+        NSMenu* active=menu ?: combo.menu;
+        if (attempts>14) {
+            expired=true; [t invalidate]; [active cancelTrackingWithoutAnimation]; return;
         }
-        if (!tracking) return;
-        const bool commit=target && [combo.menu.highlightedItem.title isEqual:target];
+        if (sent) return;
+        NSString* highlighted=active.highlightedItem.title;
+        const bool commit=target && [highlighted isEqual:target];
         const unichar ch=!target ? 27 : commit ? 13 : NSDownArrowFunctionKey;
+        NSLog(@"Menu key %u target=%@ highlighted=%@",unsigned(ch),target,highlighted);
         NSString* chars=[NSString stringWithCharacters:&ch length:1];
         [NSApp postEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0
             timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:combo.window.windowNumber context:nil
             characters:chars charactersIgnoringModifiers:chars isARepeat:NO keyCode:!target ? 53 : commit ? 36 : 125] atStart:NO];
-        // AppKit still pumps timers during the dismissal animation.
-        if (!target || commit) { sent=true; [t invalidate]; }
+        if (!target || commit) sent=true;
     }];
     [NSRunLoop.currentRunLoop addTimer:timer forMode:NSEventTrackingRunLoopMode];
     [NSRunLoop.currentRunLoop addTimer:timer forMode:NSRunLoopCommonModes];
     [combo performClick:nil];
     [timer invalidate];
     [NSNotificationCenter.defaultCenter removeObserver:observer];
-    if (!sent) NSLog(@"Could not select %@, tracked=%d highlighted=%@",target,tracking,combo.menu.highlightedItem.title);
-    return sent;
+    NSLog(@"Menu ended after %d ticks, choice=%@, timeout=%d",attempts,combo.titleOfSelectedItem,expired);
+    return sent && !expired;
 }
 bool background(NSView* root, unsigned rgb) {
     NSColor* fill=[[root valueForKey:@"fill"] colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
