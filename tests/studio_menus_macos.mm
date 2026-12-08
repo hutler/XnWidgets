@@ -68,7 +68,7 @@ bool check(NSWindow* w) {
         ![w.title isEqual:initial]) return false;
     auto* tools=[bar itemAtIndex:i+2].submenu;
     [tools update]; [tools performActionForItemAtIndex:0]; [tools update];
-    if ([tools itemAtIndex:0].state!=NSControlStateValueOn) return false;
+    if ([tools itemAtIndex:0].state!=NSControlStateValueOn) { NSLog(@"Missing Tools checkmark"); return false; }
     [tools performActionForItemAtIndex:1];
     if (tile.window==w) { NSLog(@"Browser still attached"); return false; }
     [tile.window makeKeyAndOrderFront:nil];
