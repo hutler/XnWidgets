@@ -1,0 +1,75 @@
+#include "win32_demo.hpp"
+#include <vector>
+
+using namespace win32test;
+template<class F> void waitFor(F done,const char* why) {
+    for (int i=0;i<100;++i) { if (done()) return; Sleep(15); }
+    require(false,why);
+}
+std::wstring caption(HWND w) { wchar_t s[256]{}; GetWindowTextW(w,s,256); return s; }
+int wmain(int argc,wchar_t** argv) {
+    if (argc!=2) return 2;
+    return onDesktop([&](std::wstring& desktop) {
+        DemoProcess demo; demo.start(argv[1],desktop);
+        HWND host=demo.window(L"XnWidgets.Workspace");
+        auto bar=GetMenu(host);
+        std::vector<std::wstring> headings;
+        for (int i=0;i<GetMenuItemCount(bar);++i) {
+            wchar_t name[80]{};
+            MENUITEMINFOW info{sizeof(info)}; info.fMask=MIIM_STRING; info.dwTypeData=name; info.cch=80;
+            require(GetMenuItemInfoW(bar,i,TRUE,&info),"native bar caption"); headings.emplace_back(name);
+        }
+        require(headings==std::vector<std::wstring>{L"File",L"Edit",L"Tools",L"View"},"File/Edit/Tools next to View");
+        auto view=GetSubMenu(bar,3);
+        auto toggle=GetMenuItemID(view,0);
+        require(GetMenuState(view,0,MF_BYPOSITION)&MF_CHECKED,"Details initially visible");
+        SendMessageW(host,WM_COMMAND,toggle,0);
+        require(!(GetMenuState(view,0,MF_BYPOSITION)&MF_CHECKED),"View hides Details");
+        SendMessageW(host,WM_COMMAND,toggle,0);
+        // Activate the browser again via View -> Reset Layout.
+        SendMessageW(host,WM_COMMAND,GetMenuItemID(view,2),0);
+        auto form=FindWindowExW(host,nullptr,L"#32770",L"Content Browser");
+        if (!form) form=FindWindowExW(host,nullptr,L"#32770",nullptr);
+        HWND grid=nullptr;
+        while ((grid=FindWindowExW(form,grid,L"Static",nullptr)))
+            if (GetWindowLongPtrW(grid,GWL_STYLE)&WS_TABSTOP) break;
+        auto button=FindWindowExW(form,nullptr,L"Button",L"Tools");
+        require(grid && button && IsWindowVisible(grid),"mounted browser");
+        auto edit=GetSubMenu(bar,1),tools=GetSubMenu(bar,2);
+        SendMessageW(host,WM_INITMENUPOPUP,reinterpret_cast<WPARAM>(edit),0);
+        require(GetMenuState(edit,0,MF_BYPOSITION)&MF_GRAYED,"Delete disabled without selection");
+        auto menuMode=[&] {
+            GUITHREADINFO g{sizeof(g)};
+            return GetGUIThreadInfo(GetWindowThreadProcessId(host,nullptr),&g) && (g.flags&GUI_INMENUMODE);
+        };
+        auto key=[&](UINT k){PostMessageW(host,WM_KEYDOWN,k,1); PostMessageW(host,WM_KEYUP,k,0xc0000001); Sleep(30);};
+        auto openTiles=[&] {
+            PostMessageW(grid,WM_RBUTTONUP,0,MAKELPARAM(12,12));
+            waitFor(menuMode,"tile popup tracking");
+        };
+        const auto initial=caption(host);
+        openTiles(); key(VK_DOWN); key(VK_RIGHT); key(VK_ESCAPE);
+        if (menuMode()) key(VK_ESCAPE);
+        waitFor([&]{return !menuMode();},"Escape closes popup");
+        require(caption(host)==initial,"Escape makes no asset");
+        openTiles(); key(VK_DOWN); key(VK_RIGHT); key(VK_DOWN); key(VK_RETURN);
+        waitFor([&]{return caption(host).find(L"Texture 301")!=std::wstring::npos;},"nested keyboard command with ID > 65535");
+        SendMessageW(host,WM_INITMENUPOPUP,reinterpret_cast<WPARAM>(edit),0);
+        require(!(GetMenuState(edit,0,MF_BYPOSITION)&MF_GRAYED),"Delete enabled with selection");
+        SendMessageW(host,WM_MENUCOMMAND,0,reinterpret_cast<LPARAM>(tools));
+        SendMessageW(host,WM_INITMENUPOPUP,reinterpret_cast<WPARAM>(tools),0);
+        require(GetMenuState(tools,0,MF_BYPOSITION)&MF_CHECKED,"dynamic Tools checkmark");
+        SendMessageW(host,WM_MENUCOMMAND,1,reinterpret_cast<LPARAM>(tools));
+        auto floated=GetAncestor(button,GA_ROOT);
+        require(floated && floated!=host,"browser floated");
+        host=floated;
+        PostMessageW(button,BM_CLICK,0,0);
+        waitFor(menuMode,"button popup on floated browser");
+        HWND popup=FindWindowW(L"#32768",nullptr);
+        require(popup!=nullptr,"native popup");
+        auto anchor=bounds(button),p=bounds(popup);
+        require(std::abs(p.left-anchor.left)<8 && std::abs(p.top-anchor.bottom)<8,"button anchor tracks floating window");
+        key(VK_ESCAPE);
+        waitFor([&]{return !menuMode();},"cancel floating menu");
+    });
+}
