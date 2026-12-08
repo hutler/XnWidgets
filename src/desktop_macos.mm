@@ -612,10 +612,13 @@ public:
                     ctrl=[NSBox new];
                 } else if (item.combo) {
                     auto* combo=[[XNFormCombo alloc] initWithFrame:NSZeroRect pullsDown:NO];
-                    for (const auto& option : item.combo->options) {
-                        auto* title=[NSString stringWithUTF8String:option.c_str()];
-                        [combo.menu addItem:[[NSMenuItem alloc] initWithTitle:title action:nil keyEquivalent:@""]];
-                    }
+                    combo.autoenablesItems=NO;
+                    // NSPopUpButton installs the selection action and de-duplicates matching titles.
+                    // Give each item a distinct title during insertion, then set the display labels.
+                    for (size_t j=0;j<item.combo->options.size();++j)
+                        [combo addItemWithTitle:[NSString stringWithFormat:@"%zu",j]];
+                    for (size_t j=0;j<item.combo->options.size();++j)
+                        [combo itemAtIndex:j].title=[NSString stringWithUTF8String:item.combo->options[j].c_str()];
                     combo.target=content; combo.action=@selector(comboChanged:);
                     ctrl=combo;
                 } else if (item.slider) {

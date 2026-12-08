@@ -15,39 +15,28 @@ NSView* find(NSView* v,Class type,NSString* value=nil) {
     for (NSView* c in v.subviews) if (auto* found=find(c,type,value)) return found;
     return nil;
 }
-bool trackTheme(NSPopUpButton* combo, NSString* target) {
+// Exercise AppKit's own menu tracking with the same keys as an interactive user.
+bool trackTheme(NSPopUpButton* combo, bool cancel) {
     if (!combo) return false;
     [combo scrollRectToVisible:combo.bounds];
     [combo.window makeFirstResponder:combo];
-    __block bool sent=false, expired=false;
-    __block int attempts=0;
-    __block NSMenu* menu=nil;
-    id observer=[NSNotificationCenter.defaultCenter addObserverForName:NSMenuDidBeginTrackingNotification
-        object:nil queue:nil usingBlock:^(NSNotification* note) { if (!menu) menu=note.object; }];
-    auto* timer=[NSTimer timerWithTimeInterval:.15 repeats:YES block:^(NSTimer* t) {
-        ++attempts;
-        NSMenu* active=menu ?: combo.menu;
-        if (attempts>14) {
-            expired=true; [t invalidate]; [active cancelTrackingWithoutAnimation]; return;
-        }
-        if (sent) return;
-        NSString* highlighted=active.highlightedItem.title;
-        const bool commit=target && [highlighted isEqual:target];
-        const unichar ch=!target ? 27 : commit ? 13 : NSDownArrowFunctionKey;
-        NSLog(@"Menu key %u target=%@ highlighted=%@",unsigned(ch),target,highlighted);
+    __block NSUInteger step=0;
+    NSArray<NSNumber*>* keys=cancel ? @[@27] : @[@(NSDownArrowFunctionKey),@13];
+    auto* timer=[NSTimer timerWithTimeInterval:.20 repeats:YES block:^(NSTimer* t) {
+        const NSUInteger i=step++;
+        if (i>=keys.count && i<keys.count+6) return;
+        const unichar ch=i<keys.count ? keys[i].unsignedShortValue : 27;
         NSString* chars=[NSString stringWithCharacters:&ch length:1];
-        [NSApp postEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0
+        [NSApp postEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+            modifierFlags:ch==NSDownArrowFunctionKey ? NSEventModifierFlagFunction|NSEventModifierFlagNumericPad : 0
             timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:combo.window.windowNumber context:nil
-            characters:chars charactersIgnoringModifiers:chars isARepeat:NO keyCode:!target ? 53 : commit ? 36 : 125] atStart:NO];
-        if (!target || commit) sent=true;
+            characters:chars charactersIgnoringModifiers:chars isARepeat:NO keyCode:ch==27 ? 53 : ch==13 ? 36 : 125] atStart:NO];
     }];
     [NSRunLoop.currentRunLoop addTimer:timer forMode:NSEventTrackingRunLoopMode];
     [NSRunLoop.currentRunLoop addTimer:timer forMode:NSRunLoopCommonModes];
     [combo performClick:nil];
     [timer invalidate];
-    [NSNotificationCenter.defaultCenter removeObserver:observer];
-    NSLog(@"Menu ended after %d ticks, choice=%@, timeout=%d",attempts,combo.titleOfSelectedItem,expired);
-    return sent && !expired;
+    return step>=keys.count && step<=keys.count+6;
 }
 bool background(NSView* root, unsigned rgb) {
     NSColor* fill=[[root valueForKey:@"fill"] colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
@@ -127,8 +116,8 @@ int main(int argc,char**) {
                     [combo selectItemAtIndex:index];
                     [combo sendAction:combo.action to:combo.target];
                 };
-                const bool canceled=trackTheme(combo,nil) && combo.indexOfSelectedItem==0;
-                const bool picked=trackTheme(combo,@"Светлая") && combo.indexOfSelectedItem==1;
+                const bool picked=trackTheme(combo,false) && combo.indexOfSelectedItem==1;
+                const bool canceled=trackTheme(combo,true) && combo.indexOfSelectedItem==1;
                 if (!canceled || !picked) NSLog(@"Menu canceled=%d picked=%d selected=%@",canceled,picked,combo.titleOfSelectedItem);
                 themes=themes && canceled && picked && background(root,0xf3f5f6);
                 select(2);
