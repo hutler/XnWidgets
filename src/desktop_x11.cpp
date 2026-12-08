@@ -842,7 +842,7 @@ private:
                 XSetForeground(display, gc_, color(background).pixel);
                 XFillRectangle(display, handle, gc_, x, item.top, w, item.height);
             }
-            if ((item.button || item.editable || item.combo) && (!skinned || focused)) {
+            if ((item.button || item.editable || item.combo || item.swatch) && (!skinned || focused)) {
                 XSetForeground(display, gc_, color(focused ? content_.accent : item.border).pixel);
                 XDrawRectangle(display, handle, gc_, x, item.top, w-1, item.height-1);
             }

@@ -612,8 +612,14 @@ public:
             if (i < controls.count) {
                 ctrl = controls[i];
             } else {
-                if (item.group) {
-                    ctrl=[NSBox new];
+                if (item.group || item.swatch) {
+                    auto* box=[NSBox new];
+                    if (item.swatch) {
+                        box.boxType=NSBoxCustom;
+                        box.titlePosition=NSNoTitle;
+                        box.borderWidth=1;
+                    }
+                    ctrl=box;
                 } else if (item.combo) {
                     auto* combo=[[XNFormCombo alloc] initWithFrame:NSZeroRect pullsDown:NO];
                     combo.autoenablesItems=NO;
@@ -667,6 +673,10 @@ public:
             ctrl.frame=NSMakeRect(item.left,item.top,item.width,item.height);
             if (item.group) {
                 NSBox* box=(NSBox*)ctrl; box.title=caption; box.titleFont=font;
+            } else if (item.swatch) {
+                auto* box=(NSBox*)ctrl;
+                box.fillColor=color(item.background);
+                box.borderColor=color(item.border);
             } else if (item.combo) {
                 auto* combo=(NSPopUpButton*)ctrl;
                 if (item.combo->index<0) [combo selectItem:nil];

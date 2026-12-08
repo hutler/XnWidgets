@@ -96,6 +96,16 @@ expect_background 231E2B
 xdotool key Tab
 value '#1039BB'
 expect_header_accent 1039BB
+# Drag the red thumb all the way right. Observe the independent tab border while the mouse is still down.
+xdotool key Tab
+read -r thumb_x thumb_y < <(import -window "$w" -depth 8 txt:- | awk '
+    !seen && toupper($3)=="#D45050" { split($1,p,"[,:]"); x=p[1]; y=p[2]; seen=1 }
+    END { if (seen) print x,y; else exit 1 }')
+xdotool mousemove --window "$w" "$thumb_x" "$thumb_y" mousedown 1 mousemove --window "$w" 368 "$thumb_y"
+expect_header_accent FF39BB
+xdotool mouseup 1 key shift+Tab
+expect_number '#FF39BB'
+value '#1039BB'
 xdotool key Tab Right Right Tab Right Tab Right
 expect_header_accent 123ABC
 xdotool key shift+Tab shift+Tab shift+Tab

@@ -50,6 +50,13 @@ NSSlider* channel(NSView* v,NSString* label) {
     for (NSView* child in v.subviews) if (auto* found=channel(child,label)) return found;
     return nil;
 }
+bool swatch(NSView* v,unsigned rgb) {
+    if (v.hiddenOrHasHiddenAncestor) return false;
+    if ([v isKindOfClass:NSBox.class] && ((NSBox*)v).boxType==NSBoxCustom)
+        return matchesRGB(((NSBox*)v).fillColor,rgb);
+    for (NSView* child in v.subviews) if (swatch(child,rgb)) return true;
+    return false;
+}
 void replace(NSTextView* editor,NSString* s) {
     [editor.window makeFirstResponder:editor];
     [editor insertText:s replacementRange:NSMakeRange(0,editor.string.length)];
@@ -83,7 +90,7 @@ int main(int argc,char**) {
                     [button(@"Оформление") performClick:nil];
                     auto* combo=(NSPopUpButton*)find(root,NSPopUpButton.class);
                     passed=passed && [combo.titleOfSelectedItem isEqual:@"Своя"] && background(root,0x231e2b) &&
-                        field(@"#123ABC") && channel(root,@"R").integerValue==0x12 && channel(root,@"G").integerValue==0x3a &&
+                        field(@"#123ABC") && swatch(root,0x123abc) && channel(root,@"R").integerValue==0x12 && channel(root,@"G").integerValue==0x3a &&
                         channel(root,@"B").integerValue==0xbc && matchesRGB(slider.trackFillColor,0x123abc);
                     [w performClose:nil]; break;
                 }
@@ -142,7 +149,7 @@ int main(int argc,char**) {
                     green.integerValue==0x39 && blue.integerValue==0xbb && matchesRGB(slider.trackFillColor,0x1039bb);
                 key(red,124,NSRightArrowFunctionKey); key(red,124,NSRightArrowFunctionKey);
                 key(green,124,NSRightArrowFunctionKey); key(blue,124,NSRightArrowFunctionKey);
-                live=live && field(@"#123ABC")==accent && matchesRGB(slider.trackFillColor,0x123abc) &&
+                live=live && field(@"#123ABC")==accent && swatch(root,0x123abc) && matchesRGB(slider.trackFillColor,0x123abc) &&
                     demo::loadSettings().accent==0xe7a5ed;
                 replace(accent,@"#F");
                 [w makeFirstResponder:red];
