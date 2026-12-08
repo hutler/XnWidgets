@@ -6,7 +6,7 @@
 namespace xn::ui::win32 {
 class TileControl {
 public:
-    explicit TileControl(Control& control) : control_(control) {}
+    explicit TileControl(Control& control) : grid(control.widget->tileOptions), control_(control) {}
     bool attach();
     detail::TileGrid grid;
 private:

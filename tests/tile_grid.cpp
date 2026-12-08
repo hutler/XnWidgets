@@ -5,8 +5,53 @@
 using namespace xn::ui;
 using namespace xn::ui::detail;
 void require(bool ok,const char* why){ if (!ok) throw std::runtime_error(why); }
+void groupGestures() {
+    auto options=std::make_shared<TileOptions>();
+    options->multiple=true;
+    std::vector<TileDragPhase> phases;
+    TileEvent last,menu;
+    options->onDrag=[&](TileDragPhase phase,const TileEvent& event){phases.push_back(phase);last=event;};
+    options->onContext=[&](const TileEvent& event){menu=event;};
+    TileGrid grid(options);
+    grid.resize(850,240,1);
+    TileItems rows;
+    for (Id id : {11,22,33,44,55,66}) rows.items.push_back({id,L"Asset",{}});
+    grid.setItems(rows);
+    auto click=[&](int x,bool toggle=false,bool range=false) {
+        grid.press({x,20},toggle,range);
+        grid.release({x,20});
+    };
+    click(150); click(420,false,true); click(284,true);
+    require(grid.selectedIds()==std::vector<Id>{22,44} && grid.anchorId()==33,"toggle out of Shift range");
+    grid.context({150,20,800,400});
+    require(menu.ids==grid.selectedIds() && menu.target==22 && menu.pointer.screenX==800,"context keeps group");
+    grid.press({150,20}); grid.move({152,20});
+    require(phases.empty(),"click jitter does not start drag");
+    grid.move({570,20});
+    require(phases==std::vector<TileDragPhase>{TileDragPhase::begin} && last.ids==menu.ids,"drag captures whole group");
+    std::reverse(rows.items.begin(),rows.items.end());
+    grid.setItems(rows);
+    require(grid.selectedIds()==std::vector<Id>{44,22} && grid.anchorId()==33,"reorder preserves anchor and members");
+    grid.release({20,20});
+    require(phases.back()==TileDragPhase::drop && last.ids==menu.ids && last.target==66,"release uses original IDs and current target");
+    grid.press({284,20}); grid.move({20,20}); grid.cancel(); grid.release({20,20});
+    require(phases.size()==4 && phases.back()==TileDragPhase::cancel && grid.selectedIds().size()==2,"cancel suppresses drop");
+    grid.press({284,20}); grid.move({20,20});
+    rows.items.erase(rows.items.begin()+2); // 44, the pressed asset.
+    rows.items.erase(rows.items.begin()+2); // 33, the range anchor.
+    grid.setItems(rows);
+    require(phases.back()==TileDragPhase::cancel && grid.selectedIds()==std::vector<Id>{22}
+            && grid.selectedId()==22 && grid.anchorId()==22,"removal cancels stale drag and repairs selection");
+    grid.context({150,20});
+    require(menu.ids==std::vector<Id>{55} && grid.selectedId()==55,"context on unselected asset replaces selection");
+    grid.key(TileKey::end,true);
+    require(grid.anchorId()==55 && grid.selectedIds()==std::vector<Id>{55,22,11},"Shift+End extends from anchor");
+    click(150);
+    require(grid.selectedIds()==std::vector<Id>{55},"plain click on group member collapses on release");
+}
 int main() {
     try {
+        groupGestures();
         TileGrid grid;
         TileItems rows;
         std::vector<Id> requested;
@@ -22,7 +67,8 @@ int main() {
         TilePainter p{[](auto,auto){},[](auto,const auto&,auto){},[](auto,const auto&,auto){}};
         grid.paint(p,lightPalette,false);
         require(requested.size()==6 && requested.front()==7,"only visible rows request images");
-        grid.click(145,20,false);
+        grid.press({145,20});
+        grid.release({145,20});
         require(grid.selectedId()==14 && changes==1 && !opens,"click selects second asset");
         grid.key(TileKey::down);
         require(grid.selectedId()==35,"three columns at wide width");
@@ -35,7 +81,8 @@ int main() {
         require(opens==1,"Enter activates selection");
         require(!grid.setItems({{{1,L"A",{}},{1,L"B",{}}},{}}) && grid.selectedId()==49,"reject duplicate IDs atomically");
         grid.key(TileKey::home);
-        grid.click(15,15,true);
+        grid.press({15,15},false,false,true);
+        grid.release({15,15});
         require(opens==2 && grid.selectedId()==1400,"double click activates");
         grid.scroll(1000);
         require(grid.hit(15,15)!=1400,"wheel scrolls");

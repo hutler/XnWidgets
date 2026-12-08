@@ -133,7 +133,11 @@ static NSBitmapImageRep* rasterRep(const xn::ui::IconRaster& raster) {
 - (BOOL)isFlipped { return YES; }
 - (BOOL)acceptsFirstResponder { return enabled; }
 - (BOOL)becomeFirstResponder { self.needsDisplay=YES; return [super becomeFirstResponder]; }
-- (BOOL)resignFirstResponder { self.needsDisplay=YES; return [super resignFirstResponder]; }
+- (BOOL)resignFirstResponder {
+    if (grid) grid->cancel();
+    self.needsDisplay=YES;
+    return [super resignFirstResponder];
+}
 - (void)drawRect:(NSRect)dirty {
     if (!grid) return;
     using namespace xn::ui::detail;
@@ -159,12 +163,28 @@ static NSBitmapImageRep* rasterRep(const xn::ui::IconRaster& raster) {
     };
     grid->paint(painter,palette,self.window.firstResponder==self,self.window.backingScaleFactor);
 }
+- (xn::ui::TilePointer)pointerForEvent:(NSEvent*)e {
+    NSPoint local=[self convertPoint:e.locationInWindow fromView:nil];
+    NSPoint screen=[self.window convertPointToScreen:e.locationInWindow];
+    return {int(local.x),int(local.y),int(screen.x),int(screen.y)};
+}
 - (void)mouseDown:(NSEvent*)e {
     if (!enabled) return;
     [self.window makeFirstResponder:self];
-    NSPoint p=[self convertPoint:e.locationInWindow fromView:nil];
     grid->resize(int(NSWidth(self.bounds)),int(NSHeight(self.bounds)),scale);
-    grid->click(int(p.x),int(p.y),e.clickCount==2);
+    if (e.modifierFlags & NSEventModifierFlagControl) {
+        grid->context([self pointerForEvent:e]);
+        return;
+    }
+    grid->press([self pointerForEvent:e],e.modifierFlags & NSEventModifierFlagCommand,
+                e.modifierFlags & NSEventModifierFlagShift,e.clickCount==2);
+}
+- (void)mouseDragged:(NSEvent*)e { if (enabled) grid->move([self pointerForEvent:e]); }
+- (void)mouseUp:(NSEvent*)e { if (enabled) grid->release([self pointerForEvent:e]); }
+- (void)rightMouseDown:(NSEvent*)e {
+    if (!enabled) return;
+    [self.window makeFirstResponder:self];
+    grid->context([self pointerForEvent:e]);
 }
 - (void)scrollWheel:(NSEvent*)e {
     if (enabled) grid->scroll(-e.scrollingDeltaY/(e.hasPreciseScrollingDeltas ? 32. : 1.));
@@ -173,15 +193,17 @@ static NSBitmapImageRep* rasterRep(const xn::ui::IconRaster& raster) {
     using K=xn::ui::detail::TileKey;
     NSString* chars=e.charactersIgnoringModifiers;
     if (!enabled || chars.length!=1) { [super keyDown:e]; return; }
+    const bool range=e.modifierFlags & NSEventModifierFlagShift;
     switch([chars characterAtIndex:0]) {
-    case NSLeftArrowFunctionKey: grid->key(K::left); break;
-    case NSRightArrowFunctionKey: grid->key(K::right); break;
-    case NSUpArrowFunctionKey: grid->key(K::up); break;
-    case NSDownArrowFunctionKey: grid->key(K::down); break;
-    case NSHomeFunctionKey: grid->key(K::home); break;
-    case NSEndFunctionKey: grid->key(K::end); break;
-    case NSPageUpFunctionKey: grid->key(K::pageUp); break;
-    case NSPageDownFunctionKey: grid->key(K::pageDown); break;
+    case 0x1b: grid->cancel(); break;
+    case NSLeftArrowFunctionKey: grid->key(K::left,range); break;
+    case NSRightArrowFunctionKey: grid->key(K::right,range); break;
+    case NSUpArrowFunctionKey: grid->key(K::up,range); break;
+    case NSDownArrowFunctionKey: grid->key(K::down,range); break;
+    case NSHomeFunctionKey: grid->key(K::home,range); break;
+    case NSEndFunctionKey: grid->key(K::end,range); break;
+    case NSPageUpFunctionKey: grid->key(K::pageUp,range); break;
+    case NSPageDownFunctionKey: grid->key(K::pageDown,range); break;
     case NSCarriageReturnCharacter: case NSEnterCharacter: grid->key(K::enter); break;
     default: [super keyDown:e]; break;
     }

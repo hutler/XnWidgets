@@ -121,12 +121,21 @@ public:
         case Expose: if (!e.xexpose.count) { resumeFocus(); paint(); } break;
         case FocusIn: case FocusOut:
             hasFocus_ = e.type==FocusIn;
+            if (!hasFocus_ && canFocus(pressed_) && content_.items[pressed_].tiles) {
+                content_.items[pressed_].tiles->cancel();
+                releaseTilePointer();
+            }
             if (text_) text_->focus(hasFocus_ && canFocus(focus_) && content_.items[focus_].editable);
             paint(); break;
         case ConfigureNotify: width_ = e.xconfigure.width; height_=e.xconfigure.height; hover_ = hit(pointerX_, pointerY_); paint(); break;
         case MotionNotify: {
             pointerX_ = e.xmotion.x; pointerY_ = e.xmotion.y;
             int hovered = hit(pointerX_, pointerY_);
+            if (canFocus(pressed_) && content_.items[pressed_].tiles) {
+                const auto& item=content_.items[pressed_];
+                item.tiles->move({pointerX_-item.left,pointerY_-item.top,e.xmotion.x_root,e.xmotion.y_root});
+                break;
+            }
             if (dragging_ && canFocus(focus_)) {
                 cursors_[focus_].move(position(pointerX_,pointerY_),true);
                 paint(); break;
@@ -136,6 +145,15 @@ public:
         }
         case LeaveNotify: pointerX_ = pointerY_ = hover_ = -1; paint(); break;
         case ButtonPress:
+            if (e.xbutton.button==Button3) {
+                const int i=hit(e.xbutton.x,e.xbutton.y);
+                if (canFocus(i) && content_.items[i].tiles) {
+                    focus(i);
+                    const auto& item=content_.items[i];
+                    item.tiles->context({e.xbutton.x-item.left,e.xbutton.y-item.top,e.xbutton.x_root,e.xbutton.y_root});
+                }
+                break;
+            }
             if (e.xbutton.button==Button4 || e.xbutton.button==Button5) {
                 const int i=hit(e.xbutton.x,e.xbutton.y);
                 if (i>=0 && content_.items[i].tiles) content_.items[i].tiles->scroll(e.xbutton.button==Button4 ? -1 : 1);
@@ -144,13 +162,18 @@ public:
             if (e.xbutton.button == Button1) {
                 pressed_ = hit(e.xbutton.x, e.xbutton.y);
                 focus(pressed_);
-                if (pressed_>=0 && content_.items[pressed_].tiles) {
+                if (canFocus(pressed_) && content_.items[pressed_].tiles) {
                     const auto& item=content_.items[pressed_];
                     const int x=e.xbutton.x-item.left,y=e.xbutton.y-item.top;
                     const auto id=item.tiles->hit(x,y);
                     const bool twice=id && id==lastTile_ && pressed_==lastTileControl_ && e.xbutton.time-lastClick_<400;
                     lastTileControl_=pressed_; lastTile_=twice ? 0 : id; lastClick_=e.xbutton.time;
-                    item.tiles->click(x,y,twice);
+                    auto grid=item.tiles; // A selection callback can present a new copy of the form content.
+                    grid->press({x,y,e.xbutton.x_root,e.xbutton.y_root},
+                                      e.xbutton.state&ControlMask,e.xbutton.state&ShiftMask,twice);
+                    if (grid->tracking() && grid->acceptsDrag())
+                        tileGrab_=XGrabPointer(display,handle,False,PointerMotionMask|ButtonReleaseMask,
+                            GrabModeAsync,GrabModeAsync,None,None,e.xbutton.time)==GrabSuccess;
                     break;
                 }
                 lastTile_=0;
@@ -164,15 +187,25 @@ public:
         case ButtonRelease:
             if (e.xbutton.button == Button1) {
                 int clicked = pressed_;
+                releaseTilePointer();
                 dragging_=false;
                 pressed_ = -1;
+                if (canFocus(clicked) && content_.items[clicked].tiles) {
+                    const auto& item=content_.items[clicked];
+                    item.tiles->release({e.xbutton.x-item.left,e.xbutton.y-item.top,e.xbutton.x_root,e.xbutton.y_root});
+                    break;
+                }
                 paint();
                 if (clicked >= 0 && hit(e.xbutton.x, e.xbutton.y) == clicked && content_.items[clicked].button && activate) activate(clicked);
             }
             break;
         case KeyPress: {
             KeySym key = XLookupKeysym(&e.xkey, 0);
-            if (key == XK_Tab || key == XK_ISO_Left_Tab) {
+            if (key==XK_Escape && canFocus(pressed_) && content_.items[pressed_].tiles) {
+                content_.items[pressed_].tiles->cancel();
+                releaseTilePointer();
+                pressed_=-1;
+            } else if (key == XK_Tab || key == XK_ISO_Left_Tab) {
                 int count = static_cast<int>(content_.items.size());
                 bool back = e.xkey.state & ShiftMask;
                 int i = focus_ < 0 && back ? 0 : focus_;
@@ -181,7 +214,7 @@ public:
                     if (canFocus(i)) { focus(i); break; }
                 }
             } else if (canFocus(focus_) && content_.items[focus_].tiles && tileKey(key)) {
-                content_.items[focus_].tiles->key(*tileKey(key));
+                content_.items[focus_].tiles->key(*tileKey(key),e.xkey.state&ShiftMask);
             } else if (canFocus(focus_) && content_.items[focus_].editable && editKey(e.xkey,key)) {
                 break;
             } else if ((key == XK_space || key == XK_Return || key == XK_KP_Enter) && canFocus(focus_) && content_.items[focus_].button && activate) {
@@ -202,6 +235,11 @@ private:
     Content content_;
     int width_,height_;
     int lastTileControl_=-1;
+    bool tileGrab_=false;
+    void releaseTilePointer() {
+        if (tileGrab_) XUngrabPointer(display,CurrentTime);
+        tileGrab_=false;
+    }
     ui::Id lastTile_=0;
     Time lastClick_=0;
     int focus_ = -1, pressed_ = -1, hover_ = -1;

@@ -70,6 +70,12 @@ static std::optional<TileKey> keyFor(WPARAM key) {
     default: return {};
     }
 }
+static TilePointer pointer(HWND window,LPARAM coordinates) {
+    const int x=GET_X_LPARAM(coordinates),y=GET_Y_LPARAM(coordinates);
+    POINT screen{x,y};
+    ClientToScreen(window,&screen);
+    return {x,y,screen.x,screen.y};
+}
 LRESULT CALLBACK TileControl::procedure(HWND w,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR id,DWORD_PTR data) {
     auto& tile=*reinterpret_cast<TileControl*>(data);
     switch(msg) {
@@ -83,14 +89,37 @@ LRESULT CALLBACK TileControl::procedure(HWND w,UINT msg,WPARAM wp,LPARAM lp,UINT
     }
     case WM_PRINTCLIENT: tile.paint(reinterpret_cast<HDC>(wp)); return 0;
     case WM_SIZE: tile.resize(); tile.grid.refresh(); break;
-    case WM_SETFOCUS: case WM_KILLFOCUS: tile.grid.refresh(); break;
-    case WM_GETDLGCODE: return DLGC_WANTARROWS | (lp && keyFor(wp) ? DLGC_WANTMESSAGE : 0);
+    case WM_KILLFOCUS: case WM_CANCELMODE:
+        tile.grid.cancel();
+        if (GetCapture()==w) ReleaseCapture();
+        tile.grid.refresh(); break;
+    case WM_CAPTURECHANGED: tile.grid.cancel(); break;
+    case WM_SETFOCUS: tile.grid.refresh(); break;
+    case WM_GETDLGCODE: return DLGC_WANTARROWS | (lp && (keyFor(wp) || (wp==VK_ESCAPE && tile.grid.tracking())) ? DLGC_WANTMESSAGE : 0);
     case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK:
         SetFocus(w);
-        tile.grid.click(GET_X_LPARAM(lp),GET_Y_LPARAM(lp),msg==WM_LBUTTONDBLCLK);
+        tile.grid.press(pointer(w,lp),wp&MK_CONTROL,wp&MK_SHIFT,msg==WM_LBUTTONDBLCLK);
+        if (tile.grid.tracking()) SetCapture(w);
+        return 0;
+    case WM_MOUSEMOVE: tile.grid.move(pointer(w,lp)); break;
+    case WM_LBUTTONUP:
+        tile.grid.release(pointer(w,lp));
+        if (GetCapture()==w) ReleaseCapture();
+        return 0;
+    case WM_RBUTTONUP:
+        if (!tile.control_.widget->tileOptions || !tile.control_.widget->tileOptions->onContext) break;
+        SetFocus(w);
+        tile.grid.context(pointer(w,lp));
         return 0;
     case WM_MOUSEWHEEL: tile.grid.scroll(-double(GET_WHEEL_DELTA_WPARAM(wp))/WHEEL_DELTA); return 0;
-    case WM_KEYDOWN: if (auto key=keyFor(wp)) { tile.grid.key(*key); return 0; } break;
+    case WM_KEYDOWN:
+        if (wp==VK_ESCAPE && tile.grid.tracking()) {
+            tile.grid.cancel();
+            if (GetCapture()==w) ReleaseCapture();
+            return 0;
+        }
+        if (auto key=keyFor(wp)) { tile.grid.key(*key,GetKeyState(VK_SHIFT)<0); return 0; }
+        break;
     case WM_NCDESTROY: RemoveWindowSubclass(w,procedure,id); break;
     }
     return DefSubclassProc(w,msg,wp,lp);

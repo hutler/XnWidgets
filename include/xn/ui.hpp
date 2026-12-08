@@ -67,12 +67,32 @@ struct TileItems {
     // UI thread, during painting of visible tiles. Return a cached icon or nullptr for a placeholder.
     std::function<std::shared_ptr<const Icon>(Id, int requestedPixels)> thumbnail;
 };
+struct TilePointer {
+    int x = 0, y = 0; // Relative to the tile viewport.
+    int screenX = 0, screenY = 0; // Native desktop coordinates (AppKit screen points on macOS).
+};
+struct TileEvent {
+    std::vector<Id> ids; // Owned snapshot in display order at the start of the gesture.
+    Id source = 0, target = 0; // Pressed asset and asset under the pointer. Zero denotes empty space.
+    TilePointer pointer;
+};
+enum class TileDragPhase { begin, drop, cancel };
+struct TileOptions {
+    bool multiple = false;
+    std::function<void(TileDragPhase, const TileEvent&)> onDrag;
+    std::function<void(const TileEvent&)> onContext;
+};
 class TileView {
 public:
     virtual ~TileView() = default;
     // Programmatic operations are silent. Invalid snapshots leave the collection intact.
     virtual bool setItems(TileItems items) = 0;
-    virtual Id selectedId() const = 0; // Zero if the asset was removed or selection cleared.
+    virtual Id selectedId() const = 0; // Primary selected asset, or zero.
+    virtual std::vector<Id> selectedIds() const { // In current display order.
+        const Id id=selectedId();
+        return id ? std::vector<Id>{id} : std::vector<Id>{};
+    }
+    virtual Id anchorId() const { return selectedId(); } // Fixed end of the Shift range.
     virtual bool select(Id id) = 0;
     virtual void setTileWidth(int logicalPixels) = 0;
     virtual void refresh() = 0; // Requery visible thumbnails, e.g. after an asynchronous load.
@@ -124,6 +144,7 @@ struct Widget {
     bool iconOnly = false;
     std::shared_ptr<const TileItems> tileItems;
     int tileWidth = 128;
+    std::shared_ptr<const TileOptions> tileOptions;
     bool showsIconOnly() const { return iconOnly && icon && icon->rasterFor(1); }
 };
 
@@ -180,6 +201,7 @@ Widget treeView(Id id, std::vector<TreeNode> nodes, int selected = -1);
 Widget tableView(Id id, TableModel model, int selected = -1);
 // User selection fires onChange; double-click and Enter fire onAction with the widget ID.
 Widget tileView(Id id, TileItems items, int tileWidth = 128);
+Widget tileView(Id id, TileItems items, int tileWidth, TileOptions options);
 Widget progressBar(Id id, int percent = 0);
 Widget space();
 

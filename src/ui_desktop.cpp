@@ -27,7 +27,7 @@ public:
                 for (auto& button : row.children) controls.push_back(&button);
             } else controls.push_back(&row);
             if (row.type==Type::tiles) {
-                auto grid=std::make_shared<detail::TileGrid>();
+                auto grid=std::make_shared<detail::TileGrid>(row.tileOptions);
                 grid->setTileWidth(row.tileWidth);
                 if (row.tileItems) grid->setItems(*row.tileItems);
                 grid->changed=[this,id=row.id]{ if (form.onChange) form.onChange(*this,id); };

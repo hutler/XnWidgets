@@ -22,7 +22,7 @@ wait_title() {
     return 1
 }
 resize() {
-    xdotool windowsize --sync "$w" "$1" 600
+    xdotool windowsize --sync "$w" "$1" 850
     for ((attempt=0;attempt<80;++attempt)); do
         xwininfo -id "$w" -children | grep -Eq "[[:space:]]${1}x[0-9]+[+]" && return 0
         sleep .04
@@ -39,3 +39,12 @@ xdotool mousemove --window "$w" 44 260 click 1 key ctrl+r Return
 wait_title Steel
 xdotool key Home Return
 wait_title Arch
+resize 610
+xdotool key ctrl+r
+# Select Oak..Crate, then toggle Steel out. Refresh reverses the order.
+xdotool mousemove --window "$w" 180 140 click 1 keydown Shift mousemove --window "$w" 450 140 click 1 keyup Shift
+xdotool keydown ctrl mousemove --window "$w" 320 140 click 1 keyup ctrl key ctrl+r
+xdotool mousemove --window "$w" 44 610 mousedown 1 mousemove --window "$w" 44 140 mouseup 1
+wait_title 'Crate, Oak → Arch'
+xdotool key Home Return
+wait_title Crate

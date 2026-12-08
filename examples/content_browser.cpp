@@ -41,12 +41,19 @@ std::shared_ptr<const ui::Icon> preview(ui::Id id,int) {
     cached=image;
     return cached;
 }
-ui::TileItems snapshot(bool reversed) {
+ui::TileItems initialItems() {
     ui::TileItems result;
     for (auto& a : assets) result.items.push_back({a.id,a.name,a.type});
-    if (reversed) std::reverse(result.items.begin(),result.items.end());
     result.thumbnail=preview;
     return result;
+}
+std::wstring assetNames(const std::vector<ui::Id>& ids) {
+    std::wstring names;
+    for (auto id : ids) {
+        if (!names.empty()) names+=L", ";
+        names+=asset(id)->name;
+    }
+    return names;
 }
 }
 
@@ -54,25 +61,61 @@ int runExample() {
     using namespace xn;
     enum : ui::Id { collection=1, refreshList, changeSize, status };
     dock::Workspace work(L"Content Browser");
-    bool reversed=false,large=false;
+    auto catalog=initialItems();
+    bool large=false;
     ui::Form form;
-    form.content=ui::column({
-        ui::toolbar({{refreshList,L"Обновить список",{},L"Изменить порядок ассетов"},
-                     {changeSize,L"Размер плиток",{},L"Изменить ширину плиток"}}),
-        ui::label(L"Выберите ассет",status),
-        ui::tileView(collection,snapshot(false))
-    });
     auto showSelection=[&](ui::FormView& view) {
+        const auto ids=view.tiles(collection)->selectedIds();
+        if (ids.size()>1) {
+            view.setText(status,L"Выбрано: "+std::to_wstring(ids.size())+L" · "+assetNames(ids));
+            return;
+        }
         auto id=view.tiles(collection)->selectedId();
         auto* a=asset(id);
         view.setText(status,a ? std::wstring(a->name)+L" · "+a->type+L" · ID "+std::to_wstring(id) : L"Выберите ассет");
     };
     form.onChange=[&](ui::FormView& view,ui::Id id){ if (id==collection) showSelection(view); };
     auto refresh=[&](ui::FormView& view) {
-        reversed=!reversed;
-        view.tiles(collection)->setItems(snapshot(reversed));
+        std::reverse(catalog.items.begin(),catalog.items.end());
+        view.tiles(collection)->setItems(catalog);
         showSelection(view);
     };
+    ui::TileOptions options;
+    options.multiple=true;
+    options.onDrag=[&](ui::TileDragPhase phase,const ui::TileEvent& event) {
+        auto& view=*work.form(1);
+        if (phase==ui::TileDragPhase::begin) {
+            view.setText(status,L"Перенос: "+assetNames(event.ids)+L" · Отпустите на плитке, чтобы вставить перед ней");
+            return;
+        }
+        if (phase==ui::TileDragPhase::drop && event.target &&
+            std::find(event.ids.begin(),event.ids.end(),event.target)==event.ids.end()) {
+            std::vector<ui::TileItem> group;
+            auto& items=catalog.items;
+            auto moved=std::remove_if(items.begin(),items.end(),[&](const ui::TileItem& item) {
+                if (std::find(event.ids.begin(),event.ids.end(),item.id)==event.ids.end()) return false;
+                group.push_back(item);
+                return true;
+            });
+            items.erase(moved,items.end());
+            auto destination=std::find_if(items.begin(),items.end(),[&](const auto& item){return item.id==event.target;});
+            items.insert(destination,group.begin(),group.end());
+            view.tiles(collection)->setItems(catalog);
+            work.setCaptions({assetNames(event.ids)+L" → "+asset(event.target)->name+L" — Content Browser",{},{},{}});
+        }
+        showSelection(view);
+    };
+#ifdef __APPLE__
+    const wchar_t* hint=L"⌘/Shift — выбор группы · Перетащите её на плитку, чтобы вставить перед ней";
+#else
+    const wchar_t* hint=L"Ctrl/Shift — выбор группы · Перетащите её на плитку, чтобы вставить перед ней";
+#endif
+    form.content=ui::column({
+        ui::toolbar({{refreshList,L"Обновить список",{},L"Изменить порядок ассетов"},
+                     {changeSize,L"Размер плиток",{},L"Изменить ширину плиток"}}),
+        ui::label(hint,status),
+        ui::tileView(collection,catalog,128,std::move(options))
+    });
     form.onAction=[&](ui::FormView& view,ui::Id id) {
         auto* tiles=view.tiles(collection);
         if (id==refreshList) {

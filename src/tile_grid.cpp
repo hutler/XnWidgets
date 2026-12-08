@@ -36,15 +36,30 @@ bool TileGrid::setItems(TileItems items) {
     }
     model_=std::move(items);
     index_=std::move(next);
-    if (!index_.count(selected_)) selected_=0;
+    for (auto it=selection_.begin();it!=selection_.end();) {
+        if (!index_.count(*it)) it=selection_.erase(it);
+        else ++it;
+    }
+    if (!index_.count(selected_)) selected_=selection_.empty() ? 0 : selectedIds().front();
+    if (!index_.count(anchor_)) anchor_=selected_;
     firstRow_=std::clamp(firstRow_,0,maxFirst());
     if (visible) reveal();
+    if (tracking() && (!index_.count(pressed_) || std::any_of(dragged_.begin(),dragged_.end(),
+            [&](Id id){ return !index_.count(id); }))) cancel();
     refresh();
     return true;
 }
+std::vector<Id> TileGrid::selectedIds() const {
+    std::vector<Id> ids(selection_.begin(),selection_.end());
+    std::sort(ids.begin(),ids.end(),[&](Id a,Id b){return index_.at(a)<index_.at(b);});
+    return ids;
+}
 bool TileGrid::select(Id id) {
     if (id && !index_.count(id)) return false;
-    selected_=id;
+    selection_.clear();
+    if (id) selection_.insert(id);
+    selected_=anchor_=id;
+    cancel();
     reveal();
     refresh();
     return true;
@@ -80,14 +95,41 @@ Id TileGrid::hit(int x,int y) const {
     const size_t index=(size_t(firstRow_)+y/rowStep_)*columns_+col;
     return index<model_.items.size() ? model_.items[index].id : 0;
 }
-void TileGrid::userSelect(Id id,bool ensureVisible) {
-    const bool notify=id!=selected_;
-    selected_=id;
+void TileGrid::userSelect(Id id,bool toggle,bool range,bool ensureVisible) {
+    const Id previous=selected_, previousAnchor=anchor_;
+    const bool multiple=options_ && options_->multiple;
+    bool modified=false;
+    if (multiple && range && anchor_) {
+        auto first=index_.at(anchor_), last=index_.at(id);
+        if (first>last) std::swap(first,last);
+        std::unordered_set<Id> next;
+        if (toggle) next=selection_;
+        for (auto i=first;i<=last;++i) next.insert(model_.items[i].id);
+        modified=selection_!=next;
+        selection_=std::move(next);
+        selected_=id;
+    } else if (multiple && toggle) {
+        if (!selection_.erase(id)) {
+            selection_.insert(id);
+            selected_=id;
+        } else if (selected_==id) {
+            selected_=selection_.empty() ? 0 : selectedIds().front();
+        }
+        anchor_=selection_.empty() ? 0 : id;
+        modified=true;
+    } else {
+        modified=selection_.size()!=1 || !selection_.count(id);
+        selection_.clear();
+        selection_.insert(id);
+        selected_=anchor_=id;
+    }
     if (ensureVisible) reveal();
     refresh();
-    if (notify && changed) changed();
+    if ((modified || previous!=selected_ || previousAnchor!=anchor_) && changed) changed();
 }
-void TileGrid::click(int x,int y,bool twice) {
+void TileGrid::press(TilePointer point,bool toggle,bool range,bool twice) {
+    cancel();
+    const int x=point.x,y=point.y;
     if (x>=width_-px(8) && maxFirst()>0) {
         firstRow_=int(double(std::clamp(y,0,std::max(0,height_-1)))/std::max(1,height_-1)*maxFirst());
         refresh();
@@ -95,8 +137,58 @@ void TileGrid::click(int x,int y,bool twice) {
     }
     auto id=hit(x,y);
     if (!id) return;
-    userSelect(id,false);
-    if (twice && selected_==id && activated) activated();
+    pressed_=id;
+    origin_=last_=point;
+    collapseOnRelease_=!toggle && !range && !twice && selection_.count(id) && selection_.size()>1;
+    if (!collapseOnRelease_) userSelect(id,toggle,range,false);
+    if (twice && !range && !toggle && selected_==id && activated) activated();
+}
+void TileGrid::move(TilePointer point) {
+    if (!tracking() || !acceptsDrag()) return;
+    last_=point;
+    const auto target=hit(point.x,point.y);
+    if (dragged_.empty()) {
+        if (!selection_.count(pressed_) ||
+            (std::abs(point.x-origin_.x)<px(5) && std::abs(point.y-origin_.y)<px(5))) return;
+        dragged_=selectedIds();
+        collapseOnRelease_=false;
+        hoverTarget_=target;
+        refresh();
+        options_->onDrag(TileDragPhase::begin,{dragged_,pressed_,target,point});
+    } else if (target!=hoverTarget_) {
+        hoverTarget_=target;
+        refresh();
+    }
+}
+void TileGrid::release(TilePointer point) {
+    const Id source=pressed_, target=hit(point.x,point.y);
+    const bool collapse=collapseOnRelease_ && source && source==target;
+    auto ids=std::move(dragged_);
+    dragged_.clear();
+    pressed_=hoverTarget_=0;
+    collapseOnRelease_=false;
+    if (!ids.empty()) {
+        refresh();
+        options_->onDrag(TileDragPhase::drop,{std::move(ids),source,target,point});
+    } else if (collapse) userSelect(source,false,false,false);
+}
+void TileGrid::cancel() {
+    const Id source=pressed_;
+    auto ids=std::move(dragged_);
+    dragged_.clear();
+    pressed_=hoverTarget_=0;
+    collapseOnRelease_=false;
+    if (!ids.empty()) {
+        refresh();
+        options_->onDrag(TileDragPhase::cancel,{std::move(ids),source,0,last_});
+    }
+}
+void TileGrid::context(TilePointer point) {
+    if (!options_ || !options_->onContext) return;
+    cancel();
+    const Id target=hit(point.x,point.y);
+    if (target && !selection_.count(target)) userSelect(target,false,false,false);
+    options_->onContext({selectedIds(),target,target,point});
 }
 void TileGrid::scroll(double rows) {
     wheelRemainder_+=std::clamp(rows,-1000.,1000.);
@@ -105,7 +197,8 @@ void TileGrid::scroll(double rows) {
     const int next=static_cast<int>(std::clamp<long long>(static_cast<long long>(firstRow_)+step,0,maxFirst()));
     if (firstRow_!=next) { firstRow_=next; refresh(); }
 }
-void TileGrid::key(TileKey key) {
+void TileGrid::key(TileKey key,bool range) {
+    if (tracking()) cancel();
     if (key==TileKey::enter) { if (selected_ && activated) activated(); return; }
     if (model_.items.empty()) return;
     long long i=selected_ ? index_.at(selected_) : 0;
@@ -123,7 +216,7 @@ void TileGrid::key(TileKey key) {
         default: break;
         }
     }
-    userSelect(model_.items[size_t(std::clamp(i,0LL,last))].id,true);
+    userSelect(model_.items[size_t(std::clamp(i,0LL,last))].id,false,range,true);
 }
 void TileGrid::paint(const TilePainter& p,const Palette& colors,bool focused,double density) const {
     if (!width_ || !height_) return;
@@ -132,7 +225,7 @@ void TileGrid::paint(const TilePainter& p,const Palette& colors,bool focused,dou
     for (int y=gap_;y<height_ && i<model_.items.size();y+=rowStep_) {
         for (int col=0;col<columns_ && i<model_.items.size();++col,++i) {
             const auto& item=model_.items[i];
-            const bool selected=item.id==selected_;
+            const bool selected=selection_.count(item.id)!=0;
             const int x=gap_+col*(cardWidth_+gap_);
             const int height=std::min(cardHeight_,height_-y);
             p.fill({x,y,cardWidth_,height},selected ? colors.selection : colors.surface);
@@ -159,6 +252,7 @@ void TileGrid::paint(const TilePainter& p,const Palette& colors,bool focused,dou
             if (nameY<height_) p.text({x+inset,nameY,inner,line},item.name,selected ? colors.onSelection : colors.text);
             if (nameY+line<height_) p.text({x+inset,nameY+line,inner,line},item.caption,selected ? colors.onSelection : colors.muted);
             if (selected) p.fill({x,y,focused ? px(3) : px(2),height},colors.accent);
+            if (item.id==hoverTarget_ && !selected) p.fill({x,y,cardWidth_,std::min(height,px(4))},colors.accent);
         }
     }
     const int last=maxFirst();
