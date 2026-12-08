@@ -17,12 +17,15 @@ NSView* find(NSView* v,Class type,NSString* value=nil) {
 }
 bool trackTheme(NSPopUpButton* combo, NSString* target) {
     if (!combo) return false;
+    [combo scrollRectToVisible:combo.bounds];
+    [combo.window makeFirstResponder:combo];
     __block bool sent=false;
     __block int attempts=0;
     auto* timer=[NSTimer timerWithTimeInterval:.1 repeats:YES block:^(NSTimer* t) {
         if (++attempts>9) {
             [t invalidate]; [combo.menu cancelTrackingWithoutAnimation]; return;
         }
+        NSLog(@"Popup target=%@ highlighted=%@ selected=%ld",target,combo.menu.highlightedItem.title,(long)combo.indexOfSelectedItem);
         const bool commit=target && [combo.menu.highlightedItem.title isEqual:target];
         const unichar ch=!target ? 27 : commit ? 13 : NSDownArrowFunctionKey;
         NSString* chars=[NSString stringWithCharacters:&ch length:1];
@@ -35,6 +38,7 @@ bool trackTheme(NSPopUpButton* combo, NSString* target) {
     [NSRunLoop.currentRunLoop addTimer:timer forMode:NSRunLoopCommonModes];
     [combo performClick:nil];
     [timer invalidate];
+    NSLog(@"Popup closed after %d events, selected=%@",attempts,combo.titleOfSelectedItem);
     return sent;
 }
 bool background(NSView* root, unsigned rgb) {
@@ -115,8 +119,11 @@ int main(int argc,char**) {
                     [combo selectItemAtIndex:index];
                     [combo sendAction:combo.action to:combo.target];
                 };
-                themes=themes && trackTheme(combo,nil) && combo.indexOfSelectedItem==0;
-                themes=themes && trackTheme(combo,@"Светлая") && combo.indexOfSelectedItem==1 && background(root,0xf3f5f6);
+                NSLog(@"Initial choices=%@ selected=%@ enabled=%d",combo.itemTitles,combo.titleOfSelectedItem,combo.enabled);
+                const bool canceled=trackTheme(combo,nil) && combo.indexOfSelectedItem==0;
+                const bool picked=trackTheme(combo,@"Светлая") && combo.indexOfSelectedItem==1;
+                NSLog(@"Theme actions canceled=%d picked=%d light=%d",canceled,picked,background(root,0xf3f5f6));
+                themes=themes && canceled && picked && background(root,0xf3f5f6);
                 select(2);
                 themes=themes && background(root,0x1a1e23);
                 select(3);
