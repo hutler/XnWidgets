@@ -32,10 +32,12 @@ jobs:
           diff -u previous-build/colors.txt native/colors.txt
       - name: Build the release executables for Apple Silicon
         run: |
-          brew fetch --bottle-tag=arm64_sequoia libpng
-          mkdir arm-libpng
-          tar -xf "$(brew --cache --bottle-tag=arm64_sequoia libpng)" -C arm-libpng
-          png=$(find "$PWD/arm-libpng" -name libpng16.a -type f | head -n 1)
+          brew fetch --build-from-source libpng
+          mkdir png-src
+          tar -xf "$(brew --cache --build-from-source libpng)" -C png-src --strip-components 1
+          cmake -S png-src -B png-arm -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DPNG_SHARED=OFF -DPNG_STATIC=ON -DPNG_TESTS=OFF -DPNG_TOOLS=OFF -DCMAKE_INSTALL_PREFIX="$PWD/arm-libpng"
+          cmake --build png-arm --parallel 4 --target install
+          png="$PWD/arm-libpng/lib/libpng16.a"
           test -f "$png"
           lipo -verify_arch arm64 "$png"
           cmake -S . -B arm -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DBUILD_TESTING=OFF -DXN_BUILD_SKINS=ON -DXN_BUILD_I18N_JSON=ON "-DPNG_LIBRARY_RELEASE=$png"
