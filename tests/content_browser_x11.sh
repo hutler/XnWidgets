@@ -52,3 +52,30 @@ wait_title Crate
 xdotool mousemove --window "$w" 156 140 mousedown 1 mousemove --window "$w" 320 165 mouseup 1
 xdotool mousemove --window "$w" 180 140 mousedown 1 mousemove --window "$w" 44 140 mouseup 1
 wait_title 'Oak, Arch → Crate'
+# Crate is the third tile. Its editor follows it to row two during reflow.
+xdotool mousemove --window "$w" 320 140 click 1 key ctrl+e
+xdotool type Oak
+xdotool key Return
+edit=$(xdotool getwindowfocus)
+geometry=$(xdotool getwindowgeometry --shell "$edit")
+old_y=$(sed -n 's/^Y=//p' <<<"$geometry")
+resize 340
+for ((attempt=0;attempt<80;++attempt)); do
+    new_y=$(xdotool getwindowgeometry --shell "$edit" | sed -n 's/^Y=//p')
+    if ((new_y>old_y)); then break; fi
+    sleep .04
+done
+[[ $(xdotool getwindowfocus) == "$edit" && $new_y -gt $old_y ]]
+xdotool type 2
+xdotool key Return Return
+wait_title Oak2
+xdotool key ctrl+e
+xdotool type discard
+xdotool key Escape Return
+wait_title Oak2
+xdotool key ctrl+e
+xdotool type discard
+xdotool mousemove --window "$w" 180 140 click 1 key Return
+wait_title Arch
+xdotool mousemove --window "$w" 44 260 click 1 key Return
+wait_title Oak2

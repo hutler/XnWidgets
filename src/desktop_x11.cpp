@@ -33,6 +33,7 @@ public:
                         PointerMotionMask|LeaveWindowMask|FocusChangeMask|PropertyChangeMask);
     }
     ~X11Window() {
+        nameEditor_.reset();
         if (font_) XftFontClose(display, font_);
         if (draw_) XftDrawDestroy(draw_);
         XFreeGC(display, gc_);
@@ -74,6 +75,17 @@ public:
         }
         content_ = content;
         content_.layout([this](const std::string& text) { return textWidth(text); });
+        for (size_t i=0;i<content_.items.size();++i) {
+            auto grid=content_.items[i].tiles;
+            if (!grid || grid->openEditor) continue;
+            grid->openEditor=[this,i](ui::detail::TileRect r,const std::wstring& text){return openNameEditor(i,r,text);};
+            grid->positionEditor=[this](ui::detail::TileRect r){positionNameEditor(r);};
+            grid->closeEditor=[this]{closeNameEditor();};
+        }
+        if (editingTile_>=0) {
+            positionNameEditor(editorRect_);
+            presentNameEditor(nameEditor_->content_.items.front().text);
+        }
         hover_ = hit(pointerX_, pointerY_);
         if (!canFocus(focus_)) focus_ = -1;
         if (!canFocus(pressed_)) pressed_ = -1;
@@ -108,6 +120,10 @@ public:
         pendingFocus_=false; focus(focus_);
     }
     void event(XEvent& e) override {
+        if (nameEditor_ && nameEditor_->handle==e.xany.window) {
+            if (editingTile_>=0) nameEvent(e);
+            return;
+        }
         if (contrast_.changed(e)) { paint(); return; }
         if (e.xany.window != handle) return;
         if (text_ && (e.type==SelectionNotify || e.type==SelectionRequest || e.type==PropertyNotify)) {
@@ -233,6 +249,74 @@ public:
     }
 private:
     Content content_;
+    std::unique_ptr<X11Window> nameEditor_;
+    int editingTile_=-1;
+    ui::detail::TileRect editorRect_{};
+    void positionNameEditor(ui::detail::TileRect r) {
+        editorRect_=r;
+        const auto& item=content_.items[editingTile_];
+        XMoveResizeWindow(display,nameEditor_->handle,item.left+r.x,item.top+r.y,r.w,r.h);
+        if (!nameEditor_->content_.items.empty()) nameEditor_->content_.items.front().height=r.h;
+    }
+    void presentNameEditor(const std::string& draft) {
+        const auto& tile=content_.items[editingTile_];
+        Content form;
+        form.fontSize=content_.fontSize; form.background=tile.background; form.accent=content_.accent;
+        Item field{};
+        field.text=draft; field.editable=true; field.enabled=true; field.height=editorRect_.h;
+        field.background=tile.background; field.foreground=tile.foreground; field.border=tile.border;
+        form.items.push_back(std::move(field));
+        nameEditor_->present(form);
+    }
+    bool openNameEditor(size_t i,ui::detail::TileRect r,const std::wstring& draft) {
+        XWindowAttributes attr{};
+        if (!canFocus(static_cast<int>(i)) || !XGetWindowAttributes(display,handle,&attr) || attr.map_state!=IsViewable) return false;
+        if (editingTile_>=0) content_.items[editingTile_].tiles->cancelRename();
+        if (editingTile_>=0) return false;
+        if (!nameEditor_) {
+            auto child=XCreateSimpleWindow(display,handle,0,0,r.w,r.h,0,0,0);
+            nameEditor_=std::make_unique<X11Window>(display,child,r.w,r.h);
+        }
+        focus_=editingTile_=static_cast<int>(i);
+        positionNameEditor(r);
+        const auto bytes=std::wstring_convert<std::codecvt_utf8<wchar_t>>{}.to_bytes(draft);
+        presentNameEditor(bytes);
+        nameEditor_->cursors_[0]={0,bytes.size()};
+        XMapRaised(display,nameEditor_->handle);
+        nameEditor_->focus(0);
+        return true;
+    }
+    void closeNameEditor() {
+        editingTile_=-1;
+        nameEditor_->text_->cancelPaste();
+        nameEditor_->text_->focus(false);
+        ::Window current; int revert;
+        XGetInputFocus(display,&current,&revert);
+        if (current==nameEditor_->handle) {
+            XWindowAttributes attr{};
+            if (XGetWindowAttributes(display,handle,&attr) && attr.map_state==IsViewable)
+                XSetInputFocus(display,handle,RevertToParent,CurrentTime);
+        }
+        XUnmapWindow(display,nameEditor_->handle);
+    }
+    void nameEvent(XEvent& e) {
+        auto grid=content_.items[editingTile_].tiles;
+        if (e.type==FocusOut) {
+            ::Window current; int revert;
+            XGetInputFocus(display,&current,&revert);
+            if (current!=nameEditor_->handle) { grid->cancelRename(); return; }
+        }
+        if (e.type==KeyPress) {
+            const auto key=XLookupKeysym(&e.xkey,0);
+            if (key==XK_Escape || key==XK_Tab || key==XK_ISO_Left_Tab) { grid->cancelRename(); return; }
+            if (key==XK_Return || key==XK_KP_Enter) {
+                auto draft=std::wstring_convert<std::codecvt_utf8<wchar_t>>{}.from_bytes(nameEditor_->content_.items.front().text);
+                grid->submitRename(draft);
+                return;
+            }
+        }
+        nameEditor_->event(e);
+    }
     int width_,height_;
     int lastTileControl_=-1;
     bool tileGrab_=false;

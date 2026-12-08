@@ -7,10 +7,10 @@ NSView* tiles(NSView* parent) {
     for (NSView* child in parent.subviews) if (auto* tile=tiles(child)) return tile;
     return nil;
 }
-NSButton* refresh(NSView* parent) {
-    if ([parent isKindOfClass:NSButton.class] && [((NSButton*)parent).title isEqual:@"Обновить список"])
+NSButton* command(NSView* parent,NSString* title) {
+    if ([parent isKindOfClass:NSButton.class] && [((NSButton*)parent).title isEqual:title])
         return (NSButton*)parent;
-    for (NSView* child in parent.subviews) if (auto* button=refresh(child)) return button;
+    for (NSView* child in parent.subviews) if (auto* button=command(child,title)) return button;
     return nil;
 }
 NSString* selectionStatus(NSView* parent) {
@@ -50,7 +50,7 @@ int main() {
                 if (![w.title isEqual:@"Content Browser"] || !w.visible) continue;
                 [t invalidate];
                 auto* tile=tiles(w.contentView);
-                auto* button=refresh(w.contentView);
+                auto* button=command(w.contentView,@"Обновить список");
                 [w setContentSize:NSMakeSize(610,600)];
                 [w displayIfNeeded];
                 click(tile,148,1); key(tile,NSCarriageReturnCharacter);
@@ -87,6 +87,33 @@ int main() {
                 mouse(tile,NSEventTypeLeftMouseDragged,24,20);
                 mouse(tile,NSEventTypeLeftMouseUp,24,20);
                 passed=passed && [w.title isEqual:@"Crate, Basalt → Oak — Content Browser"];
+                // Third tile is Oak. Reject an existing name, reflow, resume the same field editor.
+                click(tile,20,1,300);
+                auto* rename=command(w.contentView,@"Имя");
+                [rename performClick:nil];
+                auto* field=(NSTextField*)tile.subviews.firstObject;
+                auto* editor=(NSTextView*)field.currentEditor;
+                passed=passed && editor && [editor.string isEqual:@"Oak"];
+                [editor insertText:@"Crate" replacementRange:editor.selectedRange];
+                [editor doCommandBySelector:@selector(insertNewline:)];
+                passed=passed && field.currentEditor==editor && [editor.string isEqual:@"Crate"] && editor.selectedRange.location==5;
+                auto oldY=NSMinY(field.frame);
+                [w setContentSize:NSMakeSize(340,600)]; [w displayIfNeeded];
+                passed=passed && NSMinY(field.frame)>oldY;
+                [editor insertText:@"2" replacementRange:editor.selectedRange];
+                [editor doCommandBySelector:@selector(insertNewline:)];
+                key(tile,NSCarriageReturnCharacter);
+                passed=passed && [w.title isEqual:@"Crate2 — Content Browser"] && !tile.subviews.count;
+                [rename performClick:nil];
+                field=(NSTextField*)tile.subviews.firstObject;
+                editor=(NSTextView*)field.currentEditor;
+                [editor insertText:@"discard" replacementRange:editor.selectedRange];
+                [editor doCommandBySelector:@selector(cancelOperation:)];
+                [rename performClick:nil];
+                field=(NSTextField*)tile.subviews.firstObject;
+                passed=passed && [field.currentEditor.string isEqual:@"Crate2"];
+                [w makeFirstResponder:tile];
+                passed=passed && !tile.subviews.count;
                 if (!passed) NSLog(@"Tiles wide=%d kept=%d reversed=%@ drop=%@ title=%@ bounds=%@",
                                     wide,kept,reversed,dropped,w.title,NSStringFromRect(tile.bounds));
                 [w performClose:nil]; break;

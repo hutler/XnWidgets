@@ -121,15 +121,73 @@ static NSBitmapImageRep* rasterRep(const xn::ui::IconRaster& raster) {
     return rep;
 }
 
-@interface XNTileView : NSView {
+@interface XNTileView : NSView <NSTextFieldDelegate> {
 @public std::shared_ptr<xn::ui::detail::TileGrid> grid;
     xn::ui::Palette palette;
     double scale;
     NSFont* font;
     BOOL enabled;
+    NSTextField* nameField;
+    BOOL endingFocus;
 }
+- (void)bindRename;
 @end
 @implementation XNTileView
+- (void)bindRename {
+    __weak XNTileView* weakView=self;
+    grid->openEditor=[weakView](xn::ui::detail::TileRect r,const std::wstring& value) {
+        XNTileView* view=weakView;
+        if (!view || !view->enabled || !view.window || view.isHiddenOrHasHiddenAncestor) return false;
+        auto* field=[[NSTextField alloc] initWithFrame:NSMakeRect(r.x,r.y,r.w,r.h)];
+        field.stringValue=[[NSString alloc] initWithBytes:value.data() length:value.size()*sizeof(wchar_t)
+                                                  encoding:NSUTF32LittleEndianStringEncoding];
+        field.font=view->font;
+        field.bezeled=NO;
+        field.cell.usesSingleLineMode=YES;
+        field.textColor=color(view->palette.text);
+        field.backgroundColor=color(view->palette.background);
+        field.drawsBackground=YES;
+        view->nameField=field;
+        [view addSubview:field];
+        if (![view.window makeFirstResponder:field]) {
+            [field removeFromSuperview]; view->nameField=nil; return false;
+        }
+        [field selectText:nil];
+        field.delegate=view;
+        [NSNotificationCenter.defaultCenter addObserver:view selector:@selector(nameWindowResigned:)
+            name:NSWindowDidResignKeyNotification object:view.window];
+        return true;
+    };
+    grid->positionEditor=[weakView](xn::ui::detail::TileRect r) {
+        XNTileView* view=weakView;
+        if (view) view->nameField.frame=NSMakeRect(r.x,r.y,r.w,r.h);
+    };
+    grid->closeEditor=[weakView] {
+        XNTileView* view=weakView;
+        if (!view) return;
+        [NSNotificationCenter.defaultCenter removeObserver:view name:NSWindowDidResignKeyNotification object:nil];
+        auto* field=view->nameField;
+        field.delegate=nil;
+        if (!view->endingFocus && field.currentEditor && view.window.firstResponder==field.currentEditor)
+            [view.window makeFirstResponder:view];
+        [field removeFromSuperview];
+        view->nameField=nil;
+    };
+}
+- (void)nameWindowResigned:(NSNotification*)note { grid->cancelRename(); }
+- (void)controlTextDidEndEditing:(NSNotification*)note {
+    endingFocus=YES; grid->cancelRename(); endingFocus=NO;
+}
+- (BOOL)control:(NSControl*)control textView:(NSTextView*)editor doCommandBySelector:(SEL)command {
+    if (editor.hasMarkedText) return NO;
+    if (command==@selector(cancelOperation:)) { grid->cancelRename(); return YES; }
+    if (command!=@selector(insertNewline:)) return NO;
+    NSData* bytes=[editor.string dataUsingEncoding:NSUTF32LittleEndianStringEncoding];
+    std::wstring value(bytes.length/sizeof(wchar_t),L'\0');
+    [bytes getBytes:value.data() length:bytes.length];
+    grid->submitRename(value);
+    return YES;
+}
 - (BOOL)isFlipped { return YES; }
 - (BOOL)acceptsFirstResponder { return enabled; }
 - (BOOL)becomeFirstResponder { self.needsDisplay=YES; return [super becomeFirstResponder]; }
@@ -418,21 +476,24 @@ public:
                 ((NSControl*)ctrl).font = font;
             }
             ctrl.autoresizingMask = item.tool ? NSViewMaxXMargin : NSViewWidthSizable;
+            CGFloat height=item.fillHeight ? std::max<CGFloat>(0,NSHeight(content.bounds)-item.top-model.padding) : item.height;
             ctrl.frame = NSMakeRect(item.left, item.top, item.tool ? item.width :
-                std::max<CGFloat>(1, content.bounds.size.width - 2 * model.padding), item.height);
+                std::max<CGFloat>(1, content.bounds.size.width - 2 * model.padding), height);
             if (item.tiles) {
                 auto* tile=(XNTileView*)ctrl;
-                tile->grid=item.tiles;
+                if (tile->grid!=item.tiles) {
+                    tile->grid=item.tiles;
+                    [tile bindRename];
+                }
                 tile->scale=model.scale; tile->font=font; tile->enabled=item.enabled;
                 tile->palette={item.background,item.surface,item.surface,item.selection,item.foreground,item.muted,
                                item.border,model.accent,item.foreground,item.onSelection};
                 if (item.fillHeight) {
                     tile.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
-                    NSRect frame=tile.frame;
-                    frame.size.height=std::max<CGFloat>(0,NSHeight(content.bounds)-frame.origin.y-model.padding);
-                    tile.frame=frame;
                 }
                 tile.needsDisplay=YES;
+                tile->grid->resize(int(NSWidth(tile.bounds)),int(NSHeight(tile.bounds)),model.scale);
+                tile->nameField.font=font;
             } else if (item.button) {
                 XNSkinButton* button = (XNSkinButton*)ctrl;
                 button->skin.set(model.artwork, &ui::SkinArtwork::buttons);
