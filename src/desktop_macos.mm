@@ -362,7 +362,7 @@ static bool routeFormTab(NSView* sender,NSEvent* event) {
 }
 - (void)contrastChanged:(NSNotification*)note { self.needsDisplay = YES; }
 - (void)drawRect:(NSRect)dirty {
-    int row = !self.enabled ? 3 : [self.cell isHighlighted] ? 2 : hovering ? 1 : 0;
+    int row = !self.enabled ? 3 : ([self.cell isHighlighted] || self.state==NSControlStateValueOn) ? 2 : hovering ? 1 : 0;
     if (!skin.draw(self.bounds, row, skinScale)) { [super drawRect:dirty]; return; }
     NSRect body = NSInsetRect(self.bounds, 4*skinScale, 0);
     if (self.image) {
@@ -481,6 +481,13 @@ public:
     void redrawItem(int i) override {
         if (i>=0 && size_t(i)<controls.count) [controls[i] setNeedsDisplay:YES];
     }
+    int focusedItem() const override {
+        auto* responder=content.window.firstResponder;
+        if (![responder isKindOfClass:NSView.class]) return -1;
+        for (size_t i=0;i<controls.count;++i)
+            if (controls[i]==responder || [(NSView*)responder isDescendantOf:controls[i]]) return int(i);
+        return -1;
+    }
     void focus(int i) override {
         if (i < 0 || static_cast<size_t>(i) >= controls.count || !model.items[i].visible) return;
         NSView* v = controls[i];
@@ -576,7 +583,7 @@ public:
                     [button setButtonType:item.toggle ? NSButtonTypePushOnPushOff : NSButtonTypeOnOff];
                     button.state=item.selected ? NSControlStateValueOn : NSControlStateValueOff;
                 }
-                button->skin.set(model.artwork, &ui::SkinArtwork::buttons);
+                button->skin.set(model.artwork, item.tab ? &ui::SkinArtwork::tabs : &ui::SkinArtwork::buttons);
                 button->skinScale = model.scale;
                 button.needsDisplay = YES;
                 button.bezelColor = color(item.background);

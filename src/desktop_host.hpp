@@ -173,6 +173,7 @@ public:
     virtual void close() = 0;
     virtual void present(const Content&) = 0;
     virtual void focus(int index) = 0;
+    virtual int focusedItem() const = 0;
     virtual void redrawItem(int index) = 0;
     virtual void resized() {}
     virtual void topmost(bool) = 0;

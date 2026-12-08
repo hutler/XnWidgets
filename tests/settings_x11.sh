@@ -8,10 +8,21 @@ export XDG_CONFIG_HOME="$config"
 "$1" &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true; rm -rf "$config"' EXIT
-w=$(xdotool search --onlyvisible --sync --name 'Настройки' | head -n1)
+w=
+for ((i=0;i<80;i++)); do
+    w=$(xwininfo -root -children | awk '/XnWidgets/ {print $1; exit}')
+    [[ -n $w ]] && break
+    kill -0 "$pid" || { echo "Settings exited during startup" >&2; exit 1; }
+    sleep .05
+done
+[[ -n $w ]] || { xwininfo -root -tree >&2; exit 1; }
 click() { xdotool mousemove --window "$w" "$1" "$2" click 1; }
 value() { xdotool key ctrl+a; xdotool type --clearmodifiers "$1"; }
-xdotool windowfocus --sync "$w" windowsize --sync "$w" 370 200
+xdotool windowfocus "$w" windowsize "$w" 370 200
+for ((i=0;i<80;i++)); do
+    [[ $(xwininfo -id "$w" | awk '/Height:/ {print $2; exit}') == 200 ]] && break
+    sleep .03
+done
 # With a 200px client the viewport is 48px tall. Tab reveals each field.
 click 50 35
 xdotool key Tab
@@ -34,6 +45,7 @@ for ((i=0;i<80;i++)); do
 done
 if [[ $(xdotool getwindowname "$w") != Compact ]]; then
     echo "Expected Apply to commit Compact at 370x200; title=$(xdotool getwindowname "$w")" >&2
+    if [[ -f $config/XnWidgets/settings ]]; then cat "$config/XnWidgets/settings" >&2; fi
     exit 1
 fi
 file="$config/XnWidgets/settings"
