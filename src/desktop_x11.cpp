@@ -183,7 +183,9 @@ public:
                     const auto& item=content_.items[pressed_];
                     const int x=e.xbutton.x-item.left,y=e.xbutton.y-item.top;
                     const auto id=item.tiles->hit(x,y);
-                    const bool twice=id && id==lastTile_ && pressed_==lastTileControl_ && e.xbutton.time-lastClick_<400;
+                    const bool twice=id && id==lastTile_ && pressed_==lastTileControl_ && e.xbutton.time-lastClick_<400 &&
+                        std::abs(e.xbutton.x_root-lastClickX_)<=4 && std::abs(e.xbutton.y_root-lastClickY_)<=4;
+                    lastClickX_=e.xbutton.x_root; lastClickY_=e.xbutton.y_root;
                     lastTileControl_=pressed_; lastTile_=twice ? 0 : id; lastClick_=e.xbutton.time;
                     auto grid=item.tiles; // A selection callback can present a new copy of the form content.
                     grid->press({x,y,e.xbutton.x_root,e.xbutton.y_root},
@@ -326,6 +328,7 @@ private:
         tileGrab_=false;
     }
     ui::Id lastTile_=0;
+    int lastClickX_=0,lastClickY_=0;
     Time lastClick_=0;
     int focus_ = -1, pressed_ = -1, hover_ = -1;
     int pointerX_ = -1, pointerY_ = -1;

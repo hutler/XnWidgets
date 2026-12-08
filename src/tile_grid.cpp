@@ -70,8 +70,8 @@ TileRect TileGrid::nameRect(int x,int y) const {
     const int inset=px(6),line=px(18);
     return {x+inset,y+cardHeight_-2*line-inset,cardWidth_-2*inset,line};
 }
-TileRect TileGrid::editRect() const {
-    const auto index=index_.at(editId_);
+TileRect TileGrid::visibleNameRect(Id id) const {
+    const auto index=index_.at(id);
     const int x=gap_+(index%columns_)*(cardWidth_+gap_);
     const int y=gap_+(index/columns_-firstRow_)*rowStep_;
     auto rect=nameRect(x,y);
@@ -85,7 +85,7 @@ bool TileGrid::beginRename(Id id,const std::wstring& initial,TileRename handlers
     reveal(id);
     editId_=id;
     rename_=std::move(handlers);
-    editorBounds_=editRect();
+    editorBounds_=visibleNameRect(id);
     if (editorBounds_.w<=0 || editorBounds_.h<=0 || !openEditor(editorBounds_,initial)) {
         rename_={};
         editId_=0;
@@ -99,7 +99,7 @@ void TileGrid::updateEditor() {
     if (!editId_) return;
     if (!index_.count(editId_)) { cancelRename(); return; }
     reveal(editId_);
-    auto rect=editRect();
+    auto rect=visibleNameRect(editId_);
     if (rect.w<=0 || rect.h<=0) { cancelRename(); return; }
     if (rect.x==editorBounds_.x && rect.y==editorBounds_.y &&
         rect.w==editorBounds_.w && rect.h==editorBounds_.h) return;
@@ -210,10 +210,20 @@ void TileGrid::press(TilePointer point,bool toggle,bool range,bool twice) {
         }
         return;
     }
+    bool requestRename=false;
+    if (twice && !range && !toggle && options_ && options_->onRenameRequest) {
+        const auto label=visibleNameRect(id);
+        requestRename=x>=label.x && x<label.x+label.w && y>=label.y && y<label.y+label.h;
+    }
     pressed_=id;
     collapseOnRelease_=!toggle && !range && !twice && selection_.count(id) && selection_.size()>1;
     if (!collapseOnRelease_) userSelect(id,toggle,range,false);
-    if (twice && !range && !toggle && selected_==id && activated) activated();
+    if (twice && !range && !toggle && selected_==id) {
+        if (requestRename) {
+            cancel();
+            options_->onRenameRequest(id);
+        } else if (activated) activated();
+    }
 }
 bool TileGrid::pastThreshold(TilePointer point) const {
     return std::abs(static_cast<long long>(point.x)-origin_.x)>=px(5) ||

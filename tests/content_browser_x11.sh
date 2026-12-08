@@ -54,6 +54,15 @@ xdotool mousemove --window "$w" 180 140 mousedown 1 mousemove --window "$w" 44 1
 wait_title 'Oak, Arch → Crate'
 # Crate is the third tile. Its editor follows it to row two during reflow.
 xdotool mousemove --window "$w" 320 140 click 1 key ctrl+e
+# Locate the rendered name from the native field, then open it again with real pointer events.
+field=$(xdotool getwindowfocus -f)
+field_bounds=$(xwininfo -id "$field")
+label_x=$(awk '/Absolute upper-left X:/ {print $NF+8}' <<<"$field_bounds")
+label_y=$(awk '/Absolute upper-left Y:/ {print $NF+8}' <<<"$field_bounds")
+xdotool key Escape
+xdotool mousemove "$label_x" "$label_y" click --repeat 2 --delay 80 1
+[[ $(xdotool getwindowfocus -f) == "$field" ]]
+wait_title 'Oak, Arch → Crate'
 xdotool type Oak
 xdotool key Return
 edit=$(xdotool getwindowfocus -f)

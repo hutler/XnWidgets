@@ -76,7 +76,7 @@ private:
     void reveal(Id id);
     void reveal() { reveal(selected_); }
     TileRect nameRect(int x,int y) const;
-    TileRect editRect() const;
+    TileRect visibleNameRect(Id id) const;
     void updateEditor();
     void finishRename(bool cancelled);
     void userSelect(Id id,bool toggle,bool range,bool ensureVisible);

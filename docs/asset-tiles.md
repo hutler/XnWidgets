@@ -56,6 +56,8 @@ auto widget = xn::ui::tileView(browser, std::move(assets), 128, std::move(option
 
 Call `beginRename` on a mounted tile view with a stable item ID, initial text and application callbacks. The field opens under the icon with the initial text selected. It follows the ID when the grid wraps, the scale changes or the snapshot is reordered. The selection of assets is preserved.
 
+To start an edit by double-clicking the name, set `options.onRenameRequest` before constructing the tile view. The callback receives the clicked ID and can use the same rename command as your toolbar. For example, assign `options.onRenameRequest = editName;` where `editName(Id id)` starts the edit shown below. Double-clicking the preview or pressing Enter on the grid activates the asset. When the callback is omitted, double-clicking the name also activates it.
+
 ```cpp
 auto* tiles = workspace.form(panelId)->tiles(browser);
 bool opened = tiles->beginRename(id, initialName, {
@@ -80,4 +82,4 @@ Run `ctest --test-dir build -C Release -R "tile_grid|content_browser" --output-o
 
 From the initial order, click **Oak**, Shift-click **Crate**, then Ctrl-click **Steel** (⌘-click on macOS). Press **Обновить список**. The status shows **Crate, Oak** in the reversed order. Drag either selected tile onto **Arch** and release. The catalog now starts with **Crate, Oak, Arch**.
 
-Select **Crate** and click **Имя**, or press **Ctrl+E** (**⌘E** on macOS). Type **Oak** and press Enter. The demo flags the duplicate. Narrow the window, append **2**, then press Enter again to keep **Oak2**.
+Double-click the name **Crate** under its thumbnail. You can also select the tile and click **Имя** or press **Ctrl+E** (**⌘E** on macOS). Type **Oak** and press Enter. The demo flags the duplicate. Narrow the window, append **2**, then press Enter again to keep **Oak2**.

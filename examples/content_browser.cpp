@@ -84,9 +84,9 @@ int runExample() {
         showSelection(view);
     };
     ui::TileOptions options;
-    auto editName=[&](ui::FormView& view) {
-        auto* tiles=view.tiles(collection);
-        auto item=findItem(catalog,tiles->selectedId());
+    auto editName=[&](ui::Id target) {
+        auto* tiles=work.form(1)->tiles(collection);
+        auto item=findItem(catalog,target);
         if (item==catalog.items.end()) return;
         tiles->beginRename(item->id,item->name,{
             [&](ui::Id id,const std::wstring& draft) {
@@ -107,6 +107,7 @@ int runExample() {
         });
     };
     options.multiple=true;
+    options.onRenameRequest=editName;
     options.onDrag=[&](ui::TileDragPhase phase,const ui::TileEvent& event) {
         auto& view=*work.form(1);
         if (phase==ui::TileDragPhase::begin) {
@@ -144,7 +145,7 @@ int runExample() {
     });
     form.onAction=[&](ui::FormView& view,ui::Id id) {
         auto* tiles=view.tiles(collection);
-        if (id==rename) editName(view);
+        if (id==rename) editName(tiles->selectedId());
         if (id==refreshList) {
             refresh(view);
             view.focus(collection);
@@ -161,6 +162,6 @@ int runExample() {
         }
     };
     if (!work.addPanel({1,L"Ассеты",std::move(form)})) return 1;
-    if (!work.setCommands({{{L'R'},[&]{refresh(*work.form(1));}},{{L'E'},[&]{editName(*work.form(1));}}})) return 1;
+    if (!work.setCommands({{{L'R'},[&]{refresh(*work.form(1));}},{{L'E'},[&]{editName(work.form(1)->tiles(collection)->selectedId());}}})) return 1;
     return work.run({{1}});
 }

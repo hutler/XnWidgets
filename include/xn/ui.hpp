@@ -81,6 +81,9 @@ struct TileOptions {
     bool multiple = false; // Enables modifier clicks and drag-to-select from the grid background.
     std::function<void(TileDragPhase, const TileEvent&)> onDrag;
     std::function<void(const TileEvent&)> onContext;
+    // Plain double-click on the name. Call beginRename for this ID to edit it.
+    // Without a handler, the name activates the asset like the rest of the tile.
+    std::function<void(Id)> onRenameRequest;
 };
 struct TileRename {
     // Apply the transaction in commit. Returning false leaves the draft and caret in place.

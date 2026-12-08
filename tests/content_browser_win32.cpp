@@ -84,10 +84,17 @@ int wmain(int argc,wchar_t** argv) {
         SendMessageW(grid,WM_MOUSEMOVE,MK_LBUTTON,point(24,20));
         SendMessageW(grid,WM_LBUTTONUP,0,point(24,20));
         expectTitle(L"Ассеты — Oak, Arch → Crate — Content Browser","dragging the box-selected group");
-        click(300,0); // Crate, third tile. Its label moves to another row at the narrower width.
+        // Crate is the third tile. A single label click selects it and the second opens its name.
+        auto label=point(300,84);
+        SendMessageW(grid,WM_LBUTTONDOWN,MK_LBUTTON,label);
+        SendMessageW(grid,WM_LBUTTONUP,0,label);
+        require(!IsWindowVisible(FindWindowExW(grid,nullptr,L"Edit",nullptr)),"single click only selects");
+        require(GetClassLongPtrW(grid,GCL_STYLE)&CS_DBLCLKS,"native tile class receives double-clicks");
+        SendMessageW(grid,WM_LBUTTONDBLCLK,MK_LBUTTON,label);
+        SendMessageW(grid,WM_LBUTTONUP,0,label);
+        expectTitle(L"Ассеты — Oak, Arch → Crate — Content Browser","label double-click does not activate");
         HWND rename=FindWindowExW(bar,nullptr,L"Button",L"Имя");
         require(rename!=nullptr,"rename command");
-        SendMessageW(rename,BM_CLICK,0,0);
         HWND edit=FindWindowExW(grid,nullptr,L"Edit",nullptr);
         require(edit && IsWindowVisible(edit),"native inline editor opened");
         auto draft=[&] {

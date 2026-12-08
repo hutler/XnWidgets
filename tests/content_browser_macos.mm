@@ -88,9 +88,10 @@ int main() {
                 mouse(tile,NSEventTypeLeftMouseUp,24,20);
                 passed=passed && [w.title isEqual:@"Crate, Basalt → Oak — Content Browser"];
                 // Third tile is Oak. Reject an existing name, reflow, resume the same field editor.
-                click(tile,20,1,300);
+                click(tile,84,1,300);
+                bool selectedOnly=!tile.subviews.count;
+                click(tile,84,2,300);
                 auto* rename=command(w.contentView,@"Имя");
-                [rename performClick:nil];
                 auto* field=(NSTextField*)tile.subviews.firstObject;
                 auto* editor=(NSTextView*)field.currentEditor;
                 void (^check)(BOOL,NSString*)=^(BOOL ok,NSString* step) {
@@ -99,7 +100,8 @@ int main() {
                         passed=false;
                     }
                 };
-                check(editor && [editor.string isEqual:@"Oak"],@"initial draft");
+                check(selectedOnly && editor && [editor.string isEqual:@"Oak"] &&
+                      [w.title isEqual:@"Crate, Basalt → Oak — Content Browser"],@"label double-click starts only rename");
                 [editor insertText:@"Crate" replacementRange:editor.selectedRange];
                 [editor doCommandBySelector:@selector(insertNewline:)];
                 check(field.currentEditor==editor && [editor.string isEqual:@"Crate"] && editor.selectedRange.location==5,@"rejection and caret");

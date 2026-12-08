@@ -135,11 +135,43 @@ void inlineRename() {
     grid.setItems({});
     require(cancelled==1 && closed==2 && !grid.editingId(),"removed target cancels once");
 }
+void nameDoubleClick() {
+    auto options=std::make_shared<TileOptions>();
+    options->multiple=true;
+    TileGrid grid(options);
+    grid.resize(300,240,1);
+    grid.setItems({{{11,L"One",{}},{22,L"Two",{}},{33,L"Three",{}}},{}});
+    std::vector<Id> requests;
+    int activations=0;
+    grid.activated=[&]{++activations;};
+    auto twice=[&](TilePointer point,bool toggle=false,bool range=false) {
+        grid.press(point,toggle,range,true);
+        grid.release(point);
+    };
+    twice({160,84});
+    require(activations==1,"name activates by default");
+    options->onRenameRequest=[&](Id id) {
+        require(grid.selectedId()==id && !grid.tracking(),"request gets clicked selection without mouse capture");
+        requests.push_back(id);
+    };
+    twice({160,84}); // Name of second tile.
+    twice({160,20}); // Preview.
+    twice({160,100}); // Type caption below the name.
+    twice({136,84}); // Gap.
+    twice({160,84},true);
+    twice({160,84},false,true);
+    grid.key(TileKey::enter);
+    require(requests==std::vector<Id>{22} && activations==4,"only plain label double-click requests edit");
+    grid.resize(390,600,1.5); // One column. The second name is now on row two.
+    twice({30,298});
+    require(requests==std::vector<Id>{22,22},"scaled and wrapped label targets stable ID");
+}
 int main() {
     try {
         groupGestures();
         marqueeSelection();
         inlineRename();
+        nameDoubleClick();
         TileGrid grid;
         TileItems rows;
         std::vector<Id> requested;
