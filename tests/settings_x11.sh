@@ -46,7 +46,8 @@ value '112,5'
 xdotool key shift+Tab Right Tab
 expect_number 114
 xdotool key Up
-expect_number 115
+xdotool type '.5'
+expect_number 115.5
 value '112,5'
 [[ ! -e $config/XnWidgets/settings ]]
 click 150 35

@@ -33,7 +33,7 @@ int main(int argc,char**) {
         [NSApplication sharedApplication];
         __block bool passed=false;
         auto* timer=[NSTimer scheduledTimerWithTimeInterval:.05 repeats:YES block:^(NSTimer* t) {
-            for (NSWindow* w in NSApp.windows) if ([w.title isEqual:(reopened ? @"Compact" : @"Настройки — XnWidgets")] && w.visible) {
+            for (NSWindow* w in NSApp.windows) if ([w.contentView isKindOfClass:NSClassFromString(@"XNContentView")] && w.visible) {
                 [t invalidate];
                 [w setContentSize:NSMakeSize(370,200)];
                 auto* root=w.contentView;
@@ -41,7 +41,7 @@ int main(int argc,char**) {
                 auto field=[&](NSString* s){return (NSTextView*)find(root,NSTextView.class,s);};
                 auto* slider=(NSSlider*)find(root,NSSlider.class);
                 if (reopened) {
-                    passed=field(@"112.5") && slider && slider.integerValue==113;
+                    passed=[w.title isEqual:@"Compact"] && field(@"112.5") && slider && slider.integerValue==113;
                     key(slider,123,NSLeftArrowFunctionKey);
                     passed=passed && field(@"112") && slider.integerValue==112;
                     [w performClose:nil]; break;
@@ -63,8 +63,16 @@ int main(int argc,char**) {
                 synced=synced && slider.integerValue==113;
                 key(slider,124,NSRightArrowFunctionKey);
                 synced=synced && field(@"114")==scale;
+                replace(scale,@"151");
+                [button(@"Применить") performClick:nil];
+                synced=synced && slider.integerValue==114 && demo::loadSettings().scale==100;
+                replace(scale,@"114");
                 [button(@"+") performClick:nil];
                 synced=synced && field(@"115")==scale && slider.integerValue==115;
+                [button(@"−") performClick:nil];
+                synced=synced && slider.integerValue==114 && w.firstResponder==scale && NSMaxRange(scale.selectedRange)==3;
+                [scale insertText:@".5" replacementRange:scale.selectedRange];
+                synced=synced && field(@"114.5")==scale && slider.integerValue==115;
                 replace(scale,@"112,5");
                 synced=synced && demo::loadSettings().scale==100;
                 [appearance performClick:nil];

@@ -190,6 +190,7 @@ public:
     virtual void close() = 0;
     virtual void present(const Content&) = 0;
     virtual void focus(int index) = 0;
+    virtual void focusTextEnd(int index) { focus(index); }
     virtual bool menuAnchor(int, int&, int&) const { return false; }
     virtual int focusedItem() const = 0;
     virtual void redrawItem(int index) = 0;

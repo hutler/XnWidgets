@@ -27,7 +27,8 @@ int main() {
         Host host;
         Form f;
         f.content=tabs(1,{{L"A",scrollArea(groupBox(L"Group",textField(2,L"first")))},
-                          {L"B",tabs(3,{{L"Outer",label(L"Empty")},{L"Inner",textField(4,L"second")}})}});
+                          {L"B",tabs(3,{{L"Outer",label(L"Empty")},{L"Inner",column({textField(4,L"second"),slider(5,-90000,90000,0),
+                            numberField(6,0,{-2,2,.25})})}})}});
         std::vector<Id> changes;
         f.onChange=[&](FormView&,Id id){changes.push_back(id);};
         require(supportsDesktopForm(f),"root and nested tabs are supported");
@@ -45,6 +46,25 @@ int main() {
         host.activate(0);
         require(changes==std::vector<Id>{1} && view->selectedIndex(1)==0 && view->text(2)==L"draft",
                 "user selection notifies once and preserves the draft");
+        changes.clear();
+        view->setSliderValue(5,100000);
+        view->setTextSilently(6,L"-");
+        require(changes.empty() && view->sliderValue(5)==90000 && !view->number(6) &&
+                !view->sliderValue(4),"hidden numeric drafts and silent slider clamping");
+        view->focus(5);
+        const auto slider=host.focused;
+        host.slide(slider,80001);
+        host.slide(slider,80001);
+        require(view->sliderValue(5)==80001 && changes==std::vector<Id>{5},"one change per distinct integer");
+        view->focus(6);
+        const auto field=host.focused;
+        require(!host.content.items[field+1].enabled && !host.content.items[field+2].enabled,
+                "incomplete numeric drafts disable both step buttons");
+        host.stepNumber(field,1);
+        view->setTextSilently(6,L"1,75");
+        host.stepNumber(field,1);
+        require(view->number(6)==2 && !host.content.items[field+2].enabled &&
+                changes==std::vector<Id>{5,6},"a bounded decimal step publishes the value exactly once");
         return 0;
     } catch (const std::exception& e) {std::cerr<<e.what()<<'\n'; return 1;}
 }
