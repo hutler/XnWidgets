@@ -21,6 +21,13 @@ public:
     std::vector<Id> selectedIds() const override;
     Id anchorId() const override { return anchor_; }
     bool select(Id id) override;
+    bool beginRename(Id id,const std::wstring& initial,TileRename handlers) override;
+    Id editingId() const { return editId_; }
+    void submitRename(const std::wstring& value);
+    void cancelRename();
+    std::function<bool(TileRect,const std::wstring&)> openEditor;
+    std::function<void(TileRect)> positionEditor;
+    std::function<void()> closeEditor;
     void setTileWidth(int logicalPixels) override;
     void refresh() override { if (invalidate) invalidate(); }
     void resize(int width,int height,double scale);
@@ -48,6 +55,10 @@ private:
         long long top,bottom; // Inclusive content pixels, independent of scrolling.
     };
     std::optional<Marquee> marquee_;
+    Id editId_=0;
+    TileRename rename_;
+    bool submitting_=false, cancelPending_=false;
+    TileRect editorBounds_{};
     TileItems model_;
     std::unordered_map<Id,int> index_;
     std::shared_ptr<const TileOptions> options_;
@@ -62,7 +73,12 @@ private:
     int px(int logical) const;
     int maxFirst() const;
     bool selectionInView() const;
-    void reveal();
+    void reveal(Id id);
+    void reveal() { reveal(selected_); }
+    TileRect nameRect(int x,int y) const;
+    TileRect editRect() const;
+    void updateEditor();
+    void finishRename(bool cancelled);
     void userSelect(Id id,bool toggle,bool range,bool ensureVisible);
     bool pastThreshold(TilePointer point) const;
     BoxBounds boxBounds(TilePointer point) const;

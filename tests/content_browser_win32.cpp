@@ -84,6 +84,37 @@ int wmain(int argc,wchar_t** argv) {
         SendMessageW(grid,WM_MOUSEMOVE,MK_LBUTTON,point(24,20));
         SendMessageW(grid,WM_LBUTTONUP,0,point(24,20));
         expectTitle(L"Ассеты — Oak, Arch → Crate — Content Browser","dragging the box-selected group");
+        click(300,0); // Crate, third tile. Its label moves to another row at the narrower width.
+        HWND rename=FindWindowExW(bar,nullptr,L"Button",L"Имя");
+        require(rename!=nullptr,"rename command");
+        SendMessageW(rename,BM_CLICK,0,0);
+        HWND edit=FindWindowExW(grid,nullptr,L"Edit",nullptr);
+        require(edit && IsWindowVisible(edit),"native inline editor opened");
+        auto draft=[&] {
+            wchar_t value[128]{};
+            SendMessageW(edit,WM_GETTEXT,128,reinterpret_cast<LPARAM>(value));
+            return std::wstring(value);
+        };
+        require(draft()==L"Crate","editor seeded by asset ID");
+        for (auto c : std::wstring(L"Oak")) SendMessageW(edit,WM_CHAR,c,0);
+        SendMessageW(edit,WM_KEYDOWN,VK_RETURN,0);
+        require(IsWindowVisible(edit) && draft()==L"Oak" && LOWORD(SendMessageW(edit,EM_GETSEL,0,0))==3,
+                "rejected name keeps text and caret");
+        auto before=bounds(edit);
+        width(300);
+        require(bounds(edit).top>before.top && draft()==L"Oak","native editor follows reflow");
+        SendMessageW(edit,WM_CHAR,L'2',0);
+        SendMessageW(edit,WM_KEYDOWN,VK_RETURN,0);
+        require(!IsWindowVisible(edit),"accepted rename ends editing");
+        SendMessageW(grid,WM_KEYDOWN,VK_RETURN,0);
+        expectTitle(L"Ассеты — Oak2 — Content Browser","accepted rename updates catalog");
+        SendMessageW(rename,BM_CLICK,0,0); SendMessageW(edit,WM_CHAR,L'X',0);
+        SendMessageW(edit,WM_KEYDOWN,VK_ESCAPE,0);
+        SendMessageW(rename,BM_CLICK,0,0);
+        require(draft()==L"Oak2","Escape discards draft");
+        SendMessageW(edit,WM_CHAR,L'Y',0);
+        click(160,0);
+        require(!IsWindowVisible(edit),"focus loss closes editor");
         SendMessageW(host,WM_CLOSE,0,0);
     });
 }

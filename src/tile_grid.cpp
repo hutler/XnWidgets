@@ -15,9 +15,9 @@ bool TileGrid::selectionInView() const {
     const int row=index_.at(selected_)/columns_;
     return row>=firstRow_ && row-firstRow_<page_;
 }
-void TileGrid::reveal() {
-    if (selected_) {
-        const int row=index_.at(selected_)/columns_;
+void TileGrid::reveal(Id id) {
+    if (id) {
+        const int row=index_.at(id)/columns_;
         firstRow_=std::clamp(firstRow_,std::max(0,row-page_+1),row);
     }
     firstRow_=std::clamp(firstRow_,0,maxFirst());
@@ -45,6 +45,7 @@ bool TileGrid::setItems(TileItems items) {
     if (!index_.count(anchor_)) anchor_=selected_;
     firstRow_=std::clamp(firstRow_,0,maxFirst());
     if (visible) reveal();
+    updateEditor();
     if (tracking() && (!index_.count(pressed_) || std::any_of(dragged_.begin(),dragged_.end(),
             [&](Id id){ return !index_.count(id); }))) cancel();
     refresh();
@@ -64,6 +65,67 @@ bool TileGrid::select(Id id) {
     reveal();
     refresh();
     return true;
+}
+TileRect TileGrid::nameRect(int x,int y) const {
+    const int inset=px(6),line=px(18);
+    return {x+inset,y+cardHeight_-2*line-inset,cardWidth_-2*inset,line};
+}
+TileRect TileGrid::editRect() const {
+    const auto index=index_.at(editId_);
+    const int x=gap_+(index%columns_)*(cardWidth_+gap_);
+    const int y=gap_+(index/columns_-firstRow_)*rowStep_;
+    auto rect=nameRect(x,y);
+    rect.h=std::min(rect.h,height_-rect.y);
+    return rect;
+}
+bool TileGrid::beginRename(Id id,const std::wstring& initial,TileRename handlers) {
+    if (editId_ || !openEditor || !handlers.commit || !index_.count(id) ||
+        initial.find_first_of(L"\r\n")!=std::wstring::npos || initial.find(L'\0')!=std::wstring::npos) return false;
+    cancel();
+    reveal(id);
+    editId_=id;
+    rename_=std::move(handlers);
+    editorBounds_=editRect();
+    if (editorBounds_.w<=0 || editorBounds_.h<=0 || !openEditor(editorBounds_,initial)) {
+        rename_={};
+        editId_=0;
+        refresh();
+        return false;
+    }
+    refresh();
+    return true;
+}
+void TileGrid::updateEditor() {
+    if (!editId_) return;
+    if (!index_.count(editId_)) { cancelRename(); return; }
+    reveal(editId_);
+    auto rect=editRect();
+    if (rect.w<=0 || rect.h<=0) { cancelRename(); return; }
+    if (rect.x==editorBounds_.x && rect.y==editorBounds_.y &&
+        rect.w==editorBounds_.w && rect.h==editorBounds_.h) return;
+    editorBounds_=rect;
+    if (positionEditor) positionEditor(rect);
+}
+void TileGrid::submitRename(const std::wstring& value) {
+    if (!editId_ || submitting_) return;
+    submitting_=true;
+    const bool accepted=rename_.commit(editId_,value);
+    submitting_=false;
+    if (accepted || cancelPending_) finishRename(!accepted);
+}
+void TileGrid::cancelRename() {
+    if (!editId_) return;
+    if (submitting_) { cancelPending_=true; return; }
+    finishRename(true);
+}
+void TileGrid::finishRename(bool cancelled) {
+    const auto id=editId_;
+    auto handlers=std::move(rename_);
+    editId_=0;
+    cancelPending_=false;
+    if (closeEditor) closeEditor();
+    refresh();
+    if (cancelled && handlers.cancel) handlers.cancel(id);
 }
 void TileGrid::setTileWidth(int value) {
     if (marquee_) cancel();
@@ -89,6 +151,7 @@ void TileGrid::resize(int width,int height,double scale) {
     page_=std::max(1,(height_-gap_)/rowStep_);
     firstRow_=std::min(static_cast<int>(anchor/columns_),maxFirst());
     if (visible) reveal();
+    updateEditor();
 }
 Id TileGrid::hit(int x,int y) const {
     if (x<gap_ || y<gap_ || x>=width_-px(8) || y>=height_) return 0;
@@ -255,6 +318,7 @@ void TileGrid::context(TilePointer point) {
     options_->onContext({selectedIds(),target,target,point});
 }
 void TileGrid::scroll(double rows) {
+    if (editId_) return;
     wheelRemainder_+=std::clamp(rows,-1000.,1000.);
     const int step=static_cast<int>(wheelRemainder_);
     wheelRemainder_-=step;
@@ -304,7 +368,8 @@ void TileGrid::paint(const TilePainter& p,const Palette& colors,bool focused,dou
             p.fill({x,y,cardWidth_,height},selected ? colors.selection : colors.surface);
             const int inset=px(6),inner=cardWidth_-2*inset,line=px(18);
             if (inner<=0) continue;
-            const int nameY=y+cardHeight_-2*line-inset;
+            const auto name=nameRect(x,y);
+            const int nameY=name.y;
             const int side=std::min(inner,nameY-y-2*inset);
             if (side>0 && y+inset<height_) {
                 TileRect preview{x+(cardWidth_-side)/2,y+inset,side,side};
@@ -322,7 +387,7 @@ void TileGrid::paint(const TilePainter& p,const Palette& colors,bool focused,dou
                     p.fill({preview.x+side/3,preview.y+side/2,std::max(1,side/3),px(2)},colors.surface);
                 }
             }
-            if (nameY<height_) p.text({x+inset,nameY,inner,line},item.name,selected ? colors.onSelection : colors.text);
+            if (nameY<height_ && item.id!=editId_) p.text(name,item.name,selected ? colors.onSelection : colors.text);
             if (nameY+line<height_) p.text({x+inset,nameY+line,inner,line},item.caption,selected ? colors.onSelection : colors.muted);
             if (selected) p.fill({x,y,focused ? px(3) : px(2),height},colors.accent);
             if (item.id==hoverTarget_ && !selected) p.fill({x,y,cardWidth_,std::min(height,px(4))},colors.accent);

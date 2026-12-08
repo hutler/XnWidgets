@@ -82,6 +82,11 @@ struct TileOptions {
     std::function<void(TileDragPhase, const TileEvent&)> onDrag;
     std::function<void(const TileEvent&)> onContext;
 };
+struct TileRename {
+    // Apply the transaction in commit. Returning false leaves the draft and caret in place.
+    std::function<bool(Id, const std::wstring&)> commit;
+    std::function<void(Id)> cancel;
+};
 class TileView {
 public:
     virtual ~TileView() = default;
@@ -94,6 +99,7 @@ public:
     }
     virtual Id anchorId() const { return selectedId(); } // Fixed end of the Shift range.
     virtual bool select(Id id) = 0;
+    virtual bool beginRename(Id, const std::wstring&, TileRename) { return false; }
     virtual void setTileWidth(int logicalPixels) = 0;
     virtual void refresh() = 0; // Requery visible thumbnails, e.g. after an asynchronous load.
 };

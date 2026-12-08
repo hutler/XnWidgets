@@ -11,7 +11,66 @@ bool TileControl::attach() {
         control_.widget->tileItems.reset();
     }
     grid.invalidate=[this]{ InvalidateRect(control_.window,nullptr,FALSE); };
+    grid.openEditor=[this](TileRect r,const std::wstring& s){return openNameEditor(r,s);};
+    grid.positionEditor=[this](TileRect r) {
+        SetWindowPos(editor_,nullptr,r.x,r.y,r.w,r.h,SWP_NOACTIVATE|SWP_NOZORDER);
+    };
+    grid.closeEditor=[this] {
+        if (!losingFocus_ && GetFocus()==editor_) SetFocus(control_.window);
+        ShowWindow(editor_,SW_HIDE);
+    };
     return SetWindowSubclass(control_.window,procedure,1,reinterpret_cast<DWORD_PTR>(this))!=FALSE;
+}
+bool TileControl::openNameEditor(TileRect r,const std::wstring& initial) {
+    auto parent=control_.window;
+    if (!IsWindowVisible(parent) || !IsWindowEnabled(parent)) return false;
+    if (!editor_) {
+        editor_=CreateWindowExW(0,L"EDIT",L"",WS_CHILD|WS_BORDER|ES_AUTOHSCROLL,
+            0,0,1,1,parent,nullptr,GetModuleHandleW(nullptr),nullptr);
+        if (!editor_) return false;
+        if (!SetWindowSubclass(editor_,editProcedure,1,reinterpret_cast<DWORD_PTR>(this))) {
+            DestroyWindow(editor_);
+            editor_=nullptr;
+            return false;
+        }
+        SetWindowLongPtrW(parent,GWL_STYLE,GetWindowLongPtrW(parent,GWL_STYLE)|WS_CLIPCHILDREN);
+    }
+    composing_=false;
+    SetWindowTextW(editor_,initial.c_str());
+    SendMessageW(editor_,WM_SETFONT,SendMessageW(parent,WM_GETFONT,0,0),FALSE);
+    SetWindowPos(editor_,HWND_TOP,r.x,r.y,r.w,r.h,SWP_SHOWWINDOW|SWP_NOACTIVATE);
+    SetFocus(editor_);
+    if (GetFocus()!=editor_) { ShowWindow(editor_,SW_HIDE); return false; }
+    SendMessageW(editor_,EM_SETSEL,0,-1);
+    return true;
+}
+LRESULT CALLBACK TileControl::editProcedure(HWND w,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR id,DWORD_PTR data) {
+    auto& tile=*reinterpret_cast<TileControl*>(data);
+    switch (msg) {
+    case WM_GETDLGCODE:
+        if (lp && (wp==VK_RETURN || wp==VK_ESCAPE)) return DLGC_WANTMESSAGE;
+        break;
+    case WM_IME_STARTCOMPOSITION: tile.composing_=true; break;
+    case WM_IME_ENDCOMPOSITION: tile.composing_=false; break;
+    case WM_KEYDOWN:
+        if (tile.composing_) break;
+        if (wp==VK_ESCAPE) { tile.grid.cancelRename(); return 0; }
+        if (wp==VK_RETURN) {
+            std::wstring value(GetWindowTextLengthW(w)+1,L'\0');
+            value.resize(GetWindowTextW(w,value.data(),static_cast<int>(value.size())));
+            tile.grid.submitRename(value);
+            return 0;
+        }
+        break;
+    case WM_CHAR: if (!tile.composing_ && (wp==VK_RETURN || wp==VK_ESCAPE)) return 0; break;
+    case WM_KILLFOCUS:
+        tile.losingFocus_=true;
+        tile.grid.cancelRename();
+        tile.losingFocus_=false;
+        break;
+    case WM_NCDESTROY: RemoveWindowSubclass(w,editProcedure,id); break;
+    }
+    return DefSubclassProc(w,msg,wp,lp);
 }
 void TileControl::resize() {
     RECT r{};
@@ -89,6 +148,7 @@ LRESULT CALLBACK TileControl::procedure(HWND w,UINT msg,WPARAM wp,LPARAM lp,UINT
     }
     case WM_PRINTCLIENT: tile.paint(reinterpret_cast<HDC>(wp)); return 0;
     case WM_SIZE: tile.resize(); tile.grid.refresh(); break;
+    case WM_SETFONT: if (tile.editor_) SendMessageW(tile.editor_,WM_SETFONT,wp,lp); break;
     case WM_KILLFOCUS: case WM_CANCELMODE:
         tile.grid.cancel();
         if (GetCapture()==w) ReleaseCapture();
