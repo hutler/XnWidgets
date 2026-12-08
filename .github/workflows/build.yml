@@ -8,7 +8,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 8a17c54b7a2a05bf002bae278771e0a050244173
+          ref: 90f7920809058458538dcd7ca06468a6f3a13714
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DXN_BUILD_SKINS=OFF
       - run: cmake --build build --parallel 4 --target xn_tile_grid_test xn_content_browser_test
       - run: ctest --test-dir build -R '^(tile_grid|content_browser_macos)$' --repeat until-fail:3 --no-tests=error --output-on-failure

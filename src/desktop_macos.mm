@@ -133,6 +133,10 @@ static NSBitmapImageRep* rasterRep(const xn::ui::IconRaster& raster) {
 - (void)bindRename;
 @end
 @implementation XNTileView
+- (void)setFrameSize:(NSSize)size {
+    [super setFrameSize:size];
+    if (grid && scale>0) grid->resize(int(size.width),int(size.height),scale);
+}
 - (void)bindRename {
     __weak XNTileView* weakView=self;
     grid->openEditor=[weakView](xn::ui::detail::TileRect r,const std::wstring& value) {
