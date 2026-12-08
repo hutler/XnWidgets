@@ -52,20 +52,23 @@ wait_title Crate
 xdotool mousemove --window "$w" 156 140 mousedown 1 mousemove --window "$w" 320 165 mouseup 1
 xdotool mousemove --window "$w" 180 140 mousedown 1 mousemove --window "$w" 44 140 mouseup 1
 wait_title 'Oak, Arch → Crate'
-# Crate is the third tile. Its editor follows it to row two during reflow.
-xdotool mousemove --window "$w" 320 140 click 1 key ctrl+e
-# Locate the rendered name from the native field, then open it again with real pointer events.
-field=$(xdotool getwindowfocus -f)
-field_bounds=$(xwininfo -id "$field")
-label_x=$(awk '/Absolute upper-left X:/ {print $NF+8}' <<<"$field_bounds")
-label_y=$(awk '/Absolute upper-left Y:/ {print $NF+8}' <<<"$field_bounds")
-xdotool key Escape
-xdotool mousemove "$label_x" "$label_y" click --repeat 2 --delay 80 1
-[[ $(xdotool getwindowfocus -f) == "$field" ]]
+# The tile viewport begins at (20,92) in the form. Click Crate's first-row name.
+form=$(xdotool getwindowfocus -f)
+xdotool mousemove --window "$form" 320 176 click --repeat 2 --delay 80 1
+for ((attempt=0;attempt<80;++attempt)); do
+    edit=$(xdotool getwindowfocus -f)
+    if [[ $edit != "$form" ]]; then break; fi
+    sleep .04
+done
+if [[ $edit == "$form" ]]; then
+    echo "Double-click on Crate's name left focus on the form $form" >&2
+    xdotool getmouselocation >&2
+    xwininfo -id "$w" -tree >&2
+    exit 1
+fi
 wait_title 'Oak, Arch → Crate'
 xdotool type Oak
 xdotool key Return
-edit=$(xdotool getwindowfocus -f)
 geometry=$(xdotool getwindowgeometry --shell "$edit")
 old_y=$(sed -n 's/^Y=//p' <<<"$geometry")
 resize 340
