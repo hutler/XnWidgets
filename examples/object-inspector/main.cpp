@@ -52,8 +52,7 @@ void reportError(const wchar_t* message) {
 #endif
 }
 }
-int runExample() {
-    const auto directory = inspector::profileDirectory();
+int runInspector(xn::dock::Workspace& workspace,const std::filesystem::path& directory,xn::dock::WorkspaceEvents events) {
     if (directory.empty()) {
         reportError(L"Could not locate the local user profile.");
         return 1;
@@ -65,7 +64,6 @@ int runExample() {
     bool propertiesChanged = false;
     const ui::Id saved = inspector::loadSelection(viewFile, cameraId);
     ui::Id selected = saved == 0 || saved == rootId || objects.count(saved) ? saved : cameraId;
-    dock::Workspace workspace(L"Object Inspector");
     if (!workspace.setLayoutFile(directory / L"layout.xndock")) return 1;
 
     std::optional<inspector::TreeLocation> beforeSearch;
@@ -205,7 +203,6 @@ int runExample() {
         !workspace.addPanel({inspectorPanel, L"Inspector", std::move(inspector)})) return 1;
     const auto savedViewport = inspector::loadViewport(viewFile);
     std::optional<ui::TreeViewport> finalViewport;
-    dock::WorkspaceEvents events;
     events.onOpened = [&] {
         if (auto* view = workspace.form(hierarchyPanel)) {
             if (savedViewport) view->setTreeViewport(tree,*savedViewport);
@@ -239,6 +236,10 @@ int runExample() {
 }
 
 #ifndef XN_INSPECTOR_TEST_ENTRY
+int runExample() {
+    xn::dock::Workspace workspace(L"Object Inspector");
+    return runInspector(workspace,inspector::profileDirectory(),{});
+}
 #ifdef _WIN32
 int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int) { return runExample(); }
 #else
