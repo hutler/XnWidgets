@@ -1,5 +1,13 @@
 name: Build and test
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      intel:
+        description: Run the suite on Intel macOS 15
+        type: boolean
+        default: false
 permissions:
   contents: read
 
@@ -10,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, ubuntu-24.04, macos-15]
+        os: ${{ fromJSON(inputs.intel && '["macos-15-intel"]' || '["windows-2022","ubuntu-24.04","macos-15"]') }}
     steps:
       - uses: actions/checkout@v4
       - name: Install X11 test environment
