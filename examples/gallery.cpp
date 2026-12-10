@@ -2,7 +2,6 @@
 #include "preferences.hpp"
 #include "object_properties.hpp"
 #include "toolbar_icons.hpp"
-#include <windows.h>
 #include <algorithm>
 #include <limits>
 #include <map>
@@ -237,4 +236,4 @@ Form gallery() {
 }
 }
 
-int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) { return xn::ui::run(gallery()); }
+int runExample() { return xn::ui::run(gallery()); }

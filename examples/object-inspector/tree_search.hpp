@@ -1,7 +1,13 @@
 #pragma once
 
 #include "xn/ui.hpp"
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <algorithm>
+#include <locale.h>
+#include <wctype.h>
+#endif
 #include <utility>
 
 namespace inspector {
@@ -16,6 +22,22 @@ struct TreeMatches {
     xn::ui::Id selected = 0;
 };
 
+inline bool containsName(const std::wstring& text,const std::wstring& query) {
+#ifdef _WIN32
+    return FindStringOrdinal(FIND_FROMSTART,text.data(),int(text.size()),query.data(),int(query.size()),TRUE)>=0;
+#else
+    struct CaseLocale {
+        locale_t locale=newlocale(LC_CTYPE_MASK,"en_US.UTF-8",nullptr);
+        CaseLocale() { if (!locale) locale=newlocale(LC_CTYPE_MASK,"C.UTF-8",nullptr); }
+        ~CaseLocale() { if (locale) freelocale(locale); }
+    };
+    static const CaseLocale unicode;
+    auto fold=[](wchar_t c){ return unicode.locale ? towlower_l(c,unicode.locale) : towlower(c); };
+    return query.empty() || std::search(text.begin(),text.end(),query.begin(),query.end(),
+        [&](wchar_t a,wchar_t b){return fold(a)==fold(b);})!=text.end();
+#endif
+}
+
 // Input rows are parent-first. Keep each matching row and its path to the root.
 inline TreeMatches findByName(std::vector<xn::ui::TreeNode> rows, const std::wstring& query,
                               xn::ui::Id preferred, bool keepEditedRow = false) {
@@ -23,8 +45,7 @@ inline TreeMatches findByName(std::vector<xn::ui::TreeNode> rows, const std::wst
     std::vector<bool> included(rows.size()), expanded(rows.size());
     for (size_t i = 0; i < rows.size(); ++i) {
         const auto& row = rows[i];
-        const bool matches = FindStringOrdinal(FIND_FROMSTART, row.text.c_str(), static_cast<int>(row.text.size()),
-                                               query.c_str(), static_cast<int>(query.size()), TRUE) >= 0;
+        const bool matches = containsName(row.text,query);
         included[i] = matches || (keepEditedRow && row.id == preferred);
         if (included[i] && (!result.selected || row.id == preferred)) result.selected = row.id;
     }

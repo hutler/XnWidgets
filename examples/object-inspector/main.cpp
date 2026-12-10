@@ -4,6 +4,7 @@
 #include "object_store.hpp"
 #include "tree_search.hpp"
 #include <algorithm>
+#include <cstdio>
 #include <string>
 #include <utility>
 #include <vector>
@@ -42,10 +43,19 @@ std::vector<ui::TreeNode> treeNodes(const Objects& objects) {
 }
 }
 
-int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+namespace {
+void reportError(const wchar_t* message) {
+#ifdef _WIN32
+    MessageBoxW(nullptr,message,L"Object Inspector",MB_ICONERROR);
+#else
+    std::fwprintf(stderr,L"Object Inspector: %ls\n",message);
+#endif
+}
+}
+int runExample() {
     const auto directory = inspector::profileDirectory();
     if (directory.empty()) {
-        MessageBoxW(nullptr, L"Could not locate the local user profile.", L"Object Inspector", MB_ICONERROR);
+        reportError(L"Could not locate the local user profile.");
         return 1;
     }
     const auto propertiesFile = directory / L"objects.ini";
@@ -219,12 +229,19 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         finalViewport->horizontalOffset != savedViewport->horizontalOffset);
     const bool viewSaved = !viewChanged || inspector::saveTreeView(viewFile,selected,*finalViewport);
     if (!propertiesSaved || !viewSaved) {
-        MessageBoxW(nullptr, !propertiesSaved ? L"Could not save object properties." : L"Could not save the tree view.",
-                    L"Object Inspector", MB_ICONERROR);
+        reportError(!propertiesSaved ? L"Could not save object properties." : L"Could not save the tree view.");
         return 1;
     }
     if (result != 0) {
-        MessageBoxW(nullptr, L"The workspace could not open or save its window layout.", L"Object Inspector", MB_ICONERROR);
+        reportError(L"The workspace could not open or save its window layout.");
     }
     return result;
 }
+
+#ifndef XN_INSPECTOR_TEST_ENTRY
+#ifdef _WIN32
+int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int) { return runExample(); }
+#else
+int main() { return runExample(); }
+#endif
+#endif

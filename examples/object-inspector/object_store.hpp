@@ -1,7 +1,9 @@
 #pragma once
 
 #include "xn/ui.hpp"
+#ifdef _WIN32
 #include <windows.h>
+#endif
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
@@ -17,6 +19,7 @@ struct Object {
 };
 using Objects = std::map<xn::ui::Id, Object>;
 
+#ifdef _WIN32
 inline std::filesystem::path profileDirectory() {
     wchar_t* local = nullptr;
     if (_wdupenv_s(&local, nullptr, L"LOCALAPPDATA") != 0 || !local) return {};
@@ -109,4 +112,8 @@ inline bool saveTreeView(const std::filesystem::path& file, xn::ui::Id id, const
                     header.branchCount * sizeof(xn::ui::Id),temporary.c_str()));
     });
 }
+#endif
 }
+#ifndef _WIN32
+#include "object_store_unix.hpp"
+#endif
