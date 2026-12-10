@@ -1,10 +1,10 @@
-# Build a Windows table tool
+# Build a desktop table tool
 
 This example opens a virtual table of records. Select “Inbox” and press “Insert at top”. The selected record keeps its identity as its row index changes. The full [Gallery application](../examples/gallery.cpp) also edits and deletes records.
 
 ## Create the application
 
-In an empty project directory, place the XnWidgets source at `vendor/XnWidgets`. To use the version documented here, run `git clone --branch v0.12.0 --depth 1 https://github.com/hutler/XnWidgets.git vendor/XnWidgets`.
+In an empty project directory, place the XnWidgets source at `vendor/XnWidgets`. To use the version documented here, run `git clone --branch v0.39.0 --depth 1 https://github.com/hutler/XnWidgets.git vendor/XnWidgets`.
 
 Create `CMakeLists.txt` at the project root.
 
@@ -14,7 +14,7 @@ project(Records LANGUAGES CXX)
 set(XN_BUILD_EXAMPLES OFF)
 set(BUILD_TESTING OFF)
 add_subdirectory(vendor/XnWidgets)
-add_executable(Records WIN32 main.cpp)
+add_executable(Records main.cpp)
 target_link_libraries(Records PRIVATE xn_ui)
 ```
 
@@ -22,13 +22,12 @@ Create `main.cpp` beside it.
 
 ```cpp
 #include "xn/ui.hpp"
-#include <windows.h>
 #include <climits>
 #include <string>
 #include <utility>
 #include <vector>
 
-int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+int main() {
     using namespace xn::ui;
     constexpr Id table = 1, add = 2, selection = 3;
     std::vector<Id> order{40, 70};
@@ -68,6 +67,8 @@ cmake -S . -B build -G "Visual Studio 17 2022" -A x64
 cmake --build build --config Release --target Records
 .\build\Release\Records.exe
 ```
+
+On Linux or macOS run `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release`, `cmake --build build --target Records`, then `./build/Records`.
 
 At startup the selected ID is 40. After one insertion, the IDs read 71, 40, 70 and the label still reads “Selected ID 40”. Selecting “Archive” changes the label to 70.
 

@@ -1,4 +1,4 @@
-# Build a dockable object inspector on Windows
+# Build a dockable object inspector
 
 Build a two-window tool with an object tree and a property grid. Editing a name updates the tree as you type. Close the main Objects window with an object selected. The next launch restores the selection, its properties and the arrangement of the panels.
 
@@ -7,11 +7,19 @@ Build a two-window tool with an object tree and a property grid. Editing a name 
 Use Windows 10/11, CMake 3.20+ and Visual Studio 2022 with **Desktop development with C++**. Run these commands in PowerShell. If you already have this release checked out, start at the first CMake command in the repository root.
 
 ```powershell
-git clone --branch v0.14.0 --depth 1 https://github.com/hutler/XnWidgets.git
+git clone --branch v0.39.0 --depth 1 https://github.com/hutler/XnWidgets.git
 cd XnWidgets
 cmake -S examples/object-inspector -B build/inspector -G "Visual Studio 17 2022" -A x64
 cmake --build build/inspector --config Release --target XnObjectInspector
 .\build\inspector\Release\XnObjectInspector.exe
+```
+
+On Linux/X11 or macOS, configure a standalone build from the same checkout.
+
+```sh
+cmake -S examples/object-inspector -B build/inspector -DCMAKE_BUILD_TYPE=Release
+cmake --build build/inspector --target XnObjectInspector
+./build/inspector/XnObjectInspector
 ```
 
 Copy the contents of the [example directory](../examples/object-inspector) to start your own project. It contains the [application](../examples/object-inspector/main.cpp), [name search](../examples/object-inspector/tree_search.hpp), [property store](../examples/object-inspector/object_store.hpp) and [CMake project](../examples/object-inspector/CMakeLists.txt). Configure the copy with `cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DXNWIDGETS_SOURCE_DIR="C:/src/XnWidgets"`, substituting your checkout path. Link xn_workspace, xn_properties and xn_history for this example.
@@ -62,7 +70,7 @@ Both panels expose Undo and Redo for one document-owned `xn::History`. Each succ
 
 ## 5. Restore and save across launches
 
-Use the application-specific directory `%LOCALAPPDATA%\XnWidgets\ObjectInspector\`. Load `objects.ini` into the default model **before** constructing either form. Each entry is keyed by stable object ID and holds its UTF-16 name and visibility. Missing or invalid entries leave that object's defaults in place.
+Load `objects.ini` before constructing either form. Each entry holds an object ID, name and visibility. Windows stores UTF-16 records under `%LOCALAPPDATA%\XnWidgets\ObjectInspector`. Linux writes UTF-8 records under `$XDG_CONFIG_HOME/XnWidgets/ObjectInspector`, defaulting to `~/.config/XnWidgets/ObjectInspector`. macOS uses `~/Library/Application Support/XnWidgets/ObjectInspector`.
 
 Read the selected ID and optional tree viewport from `view.ini`. Profiles from 0.12.3 retain their selection and start with the default branch expansion. A missing or obsolete selected ID falls back to the camera. The Scene folder and a cleared selection (ID 0) are valid states.
 

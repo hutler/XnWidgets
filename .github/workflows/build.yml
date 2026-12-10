@@ -51,7 +51,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: macos-skin-diagnostics
-          path: build/skin-*.png
+          path: |
+            build/skin-*.png
+            build/**/notes-*.png
           if-no-files-found: ignore
       - name: Check Notes docking across two AppKit screens with different backing scales
         if: "!cancelled() && runner.os == 'macOS' && steps.compile.outcome == 'success'"
@@ -111,6 +113,11 @@ jobs:
           cmake -S extensions/gizmo -B gizmo-build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
           cmake --build gizmo-build --config Release --parallel 4
           ctest --test-dir gizmo-build -C Release --output-on-failure --no-tests=error
+      - name: Build standalone object inspector
+        if: runner.os != 'Windows'
+        run: |
+          cmake -S examples/object-inspector -B inspector-build -DCMAKE_BUILD_TYPE=Release
+          cmake --build inspector-build --target XnObjectInspector --parallel 4
       - name: Check standalone object inspector walkthrough
         if: runner.os == 'Windows'
         run: |

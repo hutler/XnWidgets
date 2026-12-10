@@ -5,7 +5,8 @@ XnWidgets is an AI-first C++17 library for building native desktop tools. A codi
 ## Features
 
 - **Multi-window docking.** Drag panels between windows and monitors with drop previews. Restore tabs, split sizes, floating windows and hidden panels after a restart. [Docking guide](docs/docking.md)
-- **Forms and widgets.** Nest rows and columns of fields and buttons in windows or dock panels. Organize forms with tab pages, titled groups and vertical scroll areas. Growing children share spare space. Tab and Shift+Tab follow declaration order. Color pickers, drop-down lists, sliders and numeric fields with step buttons work on all three platforms. The Windows widget set also includes property grids and virtual tables. [Windows gallery](examples/gallery.cpp)
+- **Forms and widgets.** Compose rows, columns, fixed-column grids and wrapping rows inside tabs, scroll areas and collapsible sections. Resize adjacent panes with a standalone splitter. Edit text, numbers, selections and colors in standalone windows or dock panels. [Settings](examples/settings.cpp) · [Splitter](examples/splitter.cpp)
+- **Property inspectors and virtual tables.** Bind fields to a selected object, undo edits and restore the tree position when reopening a tool. Query visible table cells on demand and update rows by stable ID. [Object Inspector](examples/object-inspector) · [100,000-row gallery](examples/gallery.cpp)
 - **Asset tiles and object trees.** Double-click a tile’s name to rename it or its preview to open the asset. Browse on-demand thumbnails, box-select tiles and drag the group. Stable IDs preserve selection when the list changes. Object trees also support moving several nodes together. [Asset tiles](docs/asset-tiles.md) · [Object trees](docs/keyed-tree.md)
 - **Editor extensions.** Build nested node graphs, move and trim sequencer clips, edit Bézier curves and gradients, or drag range handles. [Nodes and sequencer](docs/editor-extensions.md) · [Curve Studio](docs/curve-tools.md)
 - **Engine viewports and 3D handles.** Embed a native render target that survives undocking. Add translation, rotation and scale handles to an engine-owned viewport. [Viewport lifecycle](docs/native-viewport.md) · [3D gizmos](docs/engine-gizmo.md)
@@ -22,17 +23,19 @@ XnWidgets is an AI-first C++17 library for building native desktop tools. A codi
 | --- | --- |
 | Give a coding agent the project context | [Agent guide](AGENTS.md) — public headers, CMake targets, platform support and tests |
 | Add a widget or author an extension | [Contributor walkthrough](docs/authoring-widgets.md) |
-| Build a Windows tool from an empty directory | [Table walkthrough](docs/build-a-tool.md) — a complete application with an observable result |
+| Build a table tool from an empty directory | [Table walkthrough](docs/build-a-tool.md) — a complete application with an observable result |
 | Build a dockable object inspector | [Step-by-step walkthrough](docs/build-a-dockable-inspector.md) — wire a tree selection to editable properties across windows |
 | Try a native app without building | [Download the demos](https://github.com/hutler/XnWidgets/releases/latest) |
 
 ## What runs where
 
-| Platform | Native UI in 0.34.0 |
+| Platform | Native backend and release demos |
 | --- | --- |
-| Windows 10/11 | Forms, themes, menus, property grids, trees and virtual tables. Dock panels between top-level windows and monitors, then save and restore the layout. |
-| Linux (X11 or XWayland) | Standalone and docked forms with labels, buttons, icon toolbars, asset tiles and single-line or multiline text editing. Workspaces also host X11 render targets, painted surfaces and multi-select trees, and persist dock layouts. |
-| macOS | The same standalone and docked form controls, with AppKit text editing. Workspaces also host NSView render targets, painted surfaces and multi-select trees, and persist dock layouts. |
+| Windows 10/11 | Win32 controls and GDI. Windows x64 archive. |
+| Linux | X11, including XWayland. Linux x86-64 archive built on Ubuntu 24.04. |
+| macOS | AppKit. Apple Silicon archive. |
+
+All three run Settings, Splitter, Gallery, Object Inspector and the docking workspace from the same application sources.
 
 The [two-button counter](examples/basic.cpp) uses the same source on all three platforms. The node editor and sequencer have portable models and input handling. Their dockable demo, `XnTools`, runs on all three platforms. Right-click the graph to add a node, or use **Вид → Секвенсер** to toggle the timeline.
 
@@ -59,7 +62,7 @@ The [platform readiness assessment](docs/platform-readiness.md) describes the te
 
 ## Try the demos
 
-On Windows x64, extract the release ZIP and run an executable. The Linux x86-64 and Apple Silicon archives include `XnBasic`, `XnToolbar`, `XnTextInspector`, `XnNotes`, `XnPlatformDemo`, `XnCurveStudio`, `XnGizmo` and `XnTools`. The Linux binaries are built on Ubuntu 24.04 with X11, Xft and RandR.
+Extract the release archive and run `XnGallery` to browse the widgets, `XnObjectInspector` to edit and persist objects, or `XnWidgets` for the docking workspace. On Windows the executables have the `.exe` extension.
 
 | Program | Try |
 | --- | --- |
@@ -90,7 +93,7 @@ cmake --build build --config Release --parallel
 ctest --test-dir build -C Release --output-on-failure --no-tests=error
 ```
 
-With Visual Studio, launch `build/Release/XnGallery.exe`. With a single-config generator on Linux or macOS, launch `./build/XnBasic`. For headless Linux tests, install `xvfb`, `xauth` and `xdotool` and run `xvfb-run -a ctest --test-dir build --output-on-failure`.
+With Visual Studio, launch `build/Release/XnGallery.exe`. With a single-config generator on Linux or macOS, launch `./build/XnGallery`. For headless Linux tests, install `xvfb`, `xauth` and `xdotool` and run `xvfb-run -a ctest --test-dir build --output-on-failure`.
 
 ## License
 

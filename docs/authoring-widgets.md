@@ -18,7 +18,7 @@ xn::ui::Widget labeledGain(xn::ui::Id field, double value) {
 }
 ```
 
-In the form's `onChange`, check the field ID and read `view.number(field)`. Use a separate ID for each mounted instance. This example uses the Windows form backend. The portable form accepts nested rows and columns of labels, buttons, icon toolbars, single-line and multiline fields, and asset tile views in a window or dock panel. Put a `scrollArea` inside each `tabs` page to give it its own vertical position. Hidden pages retain their values. `FormView::setSelectedIndex` selects a page silently and `focus(id)` reveals its editor. [Settings example](../examples/settings.cpp) [Public widget factories and readback](../include/xn/ui.hpp)
+In the form's `onChange`, check the field ID and read `view.number(field)`. Use a separate ID for each mounted instance. Desktop forms support nested containers, property rows, tree and table views, text editors and asset tiles in a window or dock panel. Put a `scrollArea` inside each `tabs` page to give it its own vertical position. Hidden pages retain their values. `FormView::setSelectedIndex` selects a page silently and `focus(id)` reveals its editor. [Settings example](../examples/settings.cpp) [Public widget factories and readback](../include/xn/ui.hpp)
 
 ## Add a native form primitive
 
