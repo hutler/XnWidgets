@@ -272,6 +272,7 @@ static NSBitmapImageRep* rasterRep(const xn::ui::IconRaster& raster) {
 }
 - (void)rightMouseDown:(NSEvent*)e {
     if (!enabled) return;
+    if (self.menu) { [super rightMouseDown:e]; return; }
     [self.window makeFirstResponder:self];
     if (collection) collection->context([self pointerForEvent:e]); else grid->context([self pointerForEvent:e]);
 }
@@ -630,9 +631,7 @@ public:
     void setTitle(const std::string& title) override {
         if (!closePanel) content.window.title = [NSString stringWithUTF8String:title.c_str()] ?: @"";
     }
-    void setMenus(const std::vector<ui::Menu>& menus) override {
-        if (menus.empty()) return;
-        auto caption=[](const std::wstring& label) {
+    static NSString* menuCaption(const std::wstring& label) {
             std::wstring text;
             for (size_t i=0;i<label.size();++i) {
                 if (label[i]==L'&' && i+1<label.size()) {
@@ -643,21 +642,27 @@ public:
             }
             return [[NSString alloc] initWithBytes:text.data() length:text.size()*sizeof(wchar_t)
                         encoding:NSUTF32LittleEndianStringEncoding];
-        };
+    }
+    NSMenu* commandMenu(NSString* title,const std::vector<ui::Command>& commands) {
+        auto* menu=[[NSMenu alloc] initWithTitle:title];
+        for (const auto& cmd:commands) {
+            if (!cmd.id) { [menu addItem:NSMenuItem.separatorItem]; continue; }
+            NSString* key=cmd.shortcut.key ? [menuCaption(std::wstring(1,cmd.shortcut.key)) lowercaseString] : @"";
+            auto* item=[menu addItemWithTitle:menuCaption(cmd.caption) action:@selector(formCommand:) keyEquivalent:key];
+            item.tag=cmd.id; item.target=content;
+            item.keyEquivalentModifierMask=(cmd.shortcut.ctrl ? NSEventModifierFlagCommand : 0) |
+                (cmd.shortcut.shift ? NSEventModifierFlagShift : 0) | (cmd.shortcut.alt ? NSEventModifierFlagOption : 0);
+        }
+        return menu;
+    }
+    void setMenus(const std::vector<ui::Menu>& menus) override {
+        if (menus.empty()) return;
         auto* bar=[[NSMenu alloc] initWithTitle:@""];
         auto* app=[bar addItemWithTitle:@"" action:NULL keyEquivalent:@""];
         app.submenu=[[NSMenu alloc] initWithTitle:NSProcessInfo.processInfo.processName];
         for (const auto& m:menus) {
-            auto* entry=[bar addItemWithTitle:caption(m.title) action:NULL keyEquivalent:@""];
-            entry.submenu=[[NSMenu alloc] initWithTitle:entry.title];
-            for (const auto& cmd:m.commands) {
-                if (!cmd.id) { [entry.submenu addItem:NSMenuItem.separatorItem]; continue; }
-                NSString* key=cmd.shortcut.key ? [caption(std::wstring(1,cmd.shortcut.key)) lowercaseString] : @"";
-                auto* item=[entry.submenu addItemWithTitle:caption(cmd.caption) action:@selector(formCommand:) keyEquivalent:key];
-                item.tag=cmd.id; item.target=content;
-                item.keyEquivalentModifierMask=(cmd.shortcut.ctrl ? NSEventModifierFlagCommand : 0) |
-                    (cmd.shortcut.shift ? NSEventModifierFlagShift : 0) | (cmd.shortcut.alt ? NSEventModifierFlagOption : 0);
-            }
+            auto* entry=[bar addItemWithTitle:menuCaption(m.title) action:NULL keyEquivalent:@""];
+            entry.submenu=commandMenu(entry.title,m.commands);
         }
         NSApp.mainMenu=bar;
     }
@@ -796,6 +801,11 @@ public:
                     [box addSubview:box.scroll]; ctrl = box;
                 } else ctrl = [NSTextField labelWithString:@""];
                 if ([ctrl isKindOfClass:NSControl.class]) ((NSControl*)ctrl).tag = static_cast<NSInteger>(i);
+                if (!item.contextMenu.empty()) {
+                    auto* menu=commandMenu(@"",item.contextMenu);
+                    ctrl.menu=menu;
+                    if (item.editable) ((XNEditorBox*)ctrl).editor.menu=menu;
+                }
                 [controls addObject:ctrl];
             }
             NSString* caption = [NSString stringWithUTF8String:item.text.c_str()] ?: @"";

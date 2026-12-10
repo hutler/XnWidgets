@@ -35,6 +35,8 @@ private:
         std::vector<std::vector<int>> children;
         std::vector<int> roots,visible,position,depth;
         std::vector<bool> expanded;
+        int widthUnits=0; // Half-row units for indentation, icons and text.
+        int rowWidth(int i) const;
         std::unordered_map<Id,int> index;
         bool build(std::vector<TreeNode> rows,bool keyed);
         void rebuild();

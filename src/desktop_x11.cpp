@@ -231,7 +231,17 @@ public:
         case LeaveNotify: updateCursor(-1); pointerX_ = pointerY_ = hover_ = -1; paint(); break;
         case ButtonPress:
             if (e.xbutton.button==Button3) {
-                const int i=hit(e.xbutton.x,e.xbutton.y);
+                int i=hit(e.xbutton.x,e.xbutton.y);
+                for (int j=int(content_.items.size()); j-->0;) {
+                    const auto& item=content_.items[j];
+                    if (item.visible && item.enabled && !item.contextMenu.empty() &&
+                        item.rect().inside(clipFor(item)).contains(e.xbutton.x,e.xbutton.y)) {i=j; break;}
+                }
+                if (i>=0 && !content_.items[i].contextMenu.empty()) {
+                    if (canFocus(i)) focus(i);
+                    openCommands(content_.items[i].contextMenu,e.xbutton.x_root,e.xbutton.y_root);
+                    break;
+                }
                 if (canFocus(i) && content_.items[i].collection) {
                     focus(i);
                     const auto& item=content_.items[i];
@@ -351,6 +361,11 @@ public:
             if (key==XK_Escape && cancelDivider()) break;
             if ((key==XK_Menu || (key==XK_F10 && (e.xkey.state&ShiftMask))) && canFocus(focus_)) {
                 const auto& item=content_.items[focus_];
+                if (!item.contextMenu.empty()) {
+                    int x,y;
+                    if (menuAnchor(focus_,x,y)) openCommands(item.contextMenu,x,y);
+                    break;
+                }
                 if (item.collection && item.collection->onContext) {
                     int x,y;
                     if (menuAnchor(focus_,x,y)) item.collection->context({0,0,x,y},true);
@@ -454,8 +469,13 @@ private:
         if (i<0 || i>=int(menus_.size())) return;
         int x=0,y=0; ::Window child{};
         XTranslateCoordinates(display,handle,DefaultRootWindow(display),headingLeft(i),menuHeight(),&x,&y,&child);
+        openCommands(menus_[i].commands,x,y,[this,i](int direction) {
+            openHeading((i+direction+int(menus_.size()))%int(menus_.size()));
+        });
+    }
+    void openCommands(const std::vector<ui::Command>& commands,int x,int y,std::function<void(int)> next={}) {
         dock::detail::DesktopMenu rows;
-        for (const auto& cmd:menus_[i].commands) {
+        for (const auto& cmd:commands) {
             dock::detail::DesktopMenuItem row;
             row.separator=!cmd.id;
             row.action.title=std::wstring_convert<std::codecvt_utf8<wchar_t>>{}.from_bytes(menuCaption(cmd.caption));
@@ -467,8 +487,7 @@ private:
         dock::detail::X11Placement placement(display);
         auto palette=content_.darkAppearance.value_or(systemDark()) ? ui::darkPalette : ui::lightPalette;
         palette.accent=content_.accent;
-        comboPopup_->open(handle,{x,y},placement.workAt({x,y-1}),menuHeight(),palette,std::move(rows),
-            [this,i](int direction){openHeading((i+direction+int(menus_.size()))%int(menus_.size()));},0);
+        comboPopup_->open(handle,{x,y},placement.workAt({x,y-1}),std::max(1,content_.fontSize*2),palette,std::move(rows),std::move(next),0);
     }
     bool formMenuKey(KeySym key,unsigned state) {
         if (menus_.empty()) return false;

@@ -236,4 +236,5 @@ Form gallery() {
 }
 }
 
-int runExample() { return xn::ui::run(gallery()); }
+xn::ui::Form galleryForm() { return gallery(); }
+int runExample() { return xn::ui::run(galleryForm()); }

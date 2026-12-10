@@ -37,12 +37,17 @@ bool DesktopCollection::Tree::build(std::vector<TreeNode> rows,bool keyed) {
     if ((keyed || !index.empty()) && index.size()!=nodes.size()) return false;
     rebuild(); return true;
 }
+int DesktopCollection::Tree::rowWidth(int i) const {
+    return int(std::min<int64_t>(INT_MAX,2LL*(depth[i]+1LL+(nodes[i].icon || nodes[i].expandedIcon))+int64_t(nodes[i].text.size())+1));
+}
 void DesktopCollection::Tree::rebuild() {
+    widthUnits=0;
     visible.clear(); position.assign(nodes.size(),-1);
     std::vector<int> stack(roots.rbegin(),roots.rend());
     while (!stack.empty()) {
         int row=stack.back(); stack.pop_back();
         position[row]=int(visible.size()); visible.push_back(row);
+        widthUnits=std::max(widthUnits,rowWidth(row));
         if (expanded[row]) stack.insert(stack.end(),children[row].rbegin(),children[row].rend());
     }
 }
@@ -75,7 +80,7 @@ int DesktopCollection::extent() const {
         for (auto& col:table_.columns) total+=std::max(1L,std::lround(col.width*scale_));
         return int(std::min<int64_t>(INT_MAX,total));
     }
-    return type_==Type::tree ? INT_MAX : width_;
+    return type_==Type::tree ? int(std::min<int64_t>(INT_MAX,int64_t(tree_.widthUnits)*line_/2)) : width_;
 }
 void DesktopCollection::clampScroll() {
     first_=std::clamp(first_,0,std::max(0,count()-page()));
@@ -118,7 +123,7 @@ std::optional<TreeViewport> DesktopCollection::viewport() const {
     TreeViewport result;
     for (int i=0;i<int(tree_.nodes.size());++i) if (tree_.expanded[i]) result.expandedIds.push_back(tree_.nodes[i].id);
     if (auto row=rowAt(first_);row>=0) result.firstVisibleId=tree_.nodes[row].id;
-    result.horizontalOffset=horizontal_; return result;
+    result.horizontalOffset=int(std::lround(horizontal_/scale_)); return result;
 }
 bool DesktopCollection::restore(const TreeViewport& state) {
     if (type_!=Type::tree || tree_.index.size()!=tree_.nodes.size() || state.horizontalOffset<0) return false;
@@ -128,7 +133,7 @@ bool DesktopCollection::restore(const TreeViewport& state) {
     int row=lookup(tree_.index,state.firstVisibleId);
     while (row>=0 && tree_.position[row]<0) row=tree_.nodes[row].parent;
     if (row>=0) first_=tree_.position[row];
-    horizontal_=state.horizontalOffset; clampScroll(); redraw(); return true;
+    horizontal_=int(std::min<double>(INT_MAX,std::round(state.horizontalOffset*scale_))); clampScroll(); redraw(); return true;
 }
 bool DesktopCollection::setNodes(std::vector<TreeNode> rows) {
     if (type_!=Type::tree || tree_.index.size()!=tree_.nodes.size()) return false;
@@ -150,7 +155,17 @@ bool DesktopCollection::setNodes(std::vector<TreeNode> rows) {
 bool DesktopCollection::setLabel(Id key,std::wstring value) {
     int row=lookup(tree_.index,key);
     if (row<0) return false;
-    tree_.nodes[row].text=std::move(value); redraw(); return true;
+    const auto previous=tree_.rowWidth(row);
+    tree_.nodes[row].text=std::move(value);
+    if (tree_.position[row]>=0) {
+        const int next=tree_.rowWidth(row);
+        if (previous==tree_.widthUnits && next<previous) {
+            tree_.widthUnits=0;
+            for (auto i:tree_.visible) tree_.widthUnits=std::max(tree_.widthUnits,tree_.rowWidth(i));
+        } else tree_.widthUnits=std::max(tree_.widthUnits,next);
+        clampScroll();
+    }
+    redraw(); return true;
 }
 bool DesktopCollection::setRows(TableRows rows) {
     if (type_!=Type::table || !table_.rowIds) return false;

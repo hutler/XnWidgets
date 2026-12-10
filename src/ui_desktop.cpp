@@ -363,6 +363,7 @@ private:
             if (detail::isDesktopCollection(w.type)) {
                 auto c=std::make_shared<detail::DesktopCollection>();
                 c->initialize(w);
+                w.nodes.reset(); w.table.reset(); w.options.clear();
                 c->changed=[this,id=w.id]{ if (form.onChange) form.onChange(*this,id); };
                 c->activated=[this,id=w.id]{ if (form.onAction) form.onAction(*this,id); };
                 c->invalidate=[this,i=int(controls.size()-1)]{host.redrawItem(i);};
@@ -582,6 +583,7 @@ private:
                 }
                 return row;
             }
+            item.contextMenu = w.contextMenu;
             item.role = w.role;
             item.ctrl = w.shortcut.ctrl;
             item.alt = w.shortcut.alt;

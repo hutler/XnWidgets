@@ -77,6 +77,7 @@ struct Item {
     std::optional<DividerState> divider;
     bool checkbox=false,radio=false;
     ui::ButtonRole role=ui::ButtonRole::normal;
+    std::vector<ui::Command> contextMenu;
     int progress=-1;
     FormRect rect() const { return {left,top,width,height}; }
 };

@@ -12,7 +12,7 @@ int main() {
     try {
         DesktopCollection c;
         require(c.initialize(treeView(1,{node(-1,10),node(0,20),node(1,30),node(0,40),node(-1,50)},2)),"initial tree");
-        c.resize(100,44,1);
+        c.resize(45,44,1);
         require(c.selectedId()==30,"initial tree ID");
         require(c.restore({{10,20},40,12}),"restore viewport");
         auto before=c.viewport();
