@@ -1155,16 +1155,14 @@ int open(const std::string& title, int width, int height, const std::function<vo
         XChangeProperty(d,handle,XInternAtom(d,"_NET_WM_STATE",False),XA_ATOM,32,PropModeReplace,
                         reinterpret_cast<unsigned char*>(&modal),1);
     }
-    XMapWindow(d, handle);
-    bool shown = false;
+    // Mount controls and request their measured client size before the first map.
+    // ConfigureNotify then precedes any input targeting the visible window.
+    if (opened) opened(window);
+    if (!window.closed) XMapWindow(d,handle);
     while (!window.closed) {
         XEvent event;
         XNextEvent(d, &event);
         if (XFilterEvent(&event,None)) continue;
-        if (event.type == MapNotify && event.xmap.window == handle && !shown) {
-            shown = true;
-            if (opened) opened(window);
-        }
         if (event.type == ClientMessage && event.xclient.message_type == protocols &&
             static_cast<Atom>(event.xclient.data.l[0]) == deleteWindow) window.close();
         if (event.type == DestroyNotify && event.xdestroywindow.window == handle) { window.handle = 0; window.close(); }
