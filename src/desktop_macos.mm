@@ -19,6 +19,7 @@ static NSColor* color(std::uint32_t rgb) {
 @implementation XNCloseDelegate
 - (void)windowWillClose:(NSNotification*)notification {
     self.closed = YES;
+    if (NSApp.modalWindow==notification.object) [NSApp stopModal];
     // Closing from a timer or action can run inside nextEventMatchingMask:.
     // Wake the outer event loop even if no more user input arrives.
     [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint
@@ -291,6 +292,7 @@ static NSBitmapImageRep* rasterRep(const xn::ui::IconRaster& raster) {
 @property(nonatomic, strong) NSColor* fill;
 @property(nonatomic, copy) NSArray<NSView*>* tabStops;
 - (void)pressed:(NSButton*)sender;
+- (void)formCommand:(NSMenuItem*)sender;
 @end
 static XNContentView* formRoot(NSView* sender) {
     NSView* parent=sender;
@@ -427,6 +429,9 @@ static bool routeFormTab(NSView* sender,NSEvent* event) {
 - (void)drawRect:(NSRect)rect {
     [self.fill setFill];
     NSRectFill(rect);
+}
+- (void)formCommand:(NSMenuItem*)sender {
+    if (owner && owner->command) owner->command(int(sender.tag));
 }
 - (void)pressed:(NSButton*)sender {
     if (owner && owner->activate) owner->activate(static_cast<int>(sender.tag));
@@ -596,6 +601,37 @@ public:
     }
     void setTitle(const std::string& title) override {
         if (!closePanel) content.window.title = [NSString stringWithUTF8String:title.c_str()] ?: @"";
+    }
+    void setMenus(const std::vector<ui::Menu>& menus) override {
+        if (menus.empty()) return;
+        auto caption=[](const std::wstring& label) {
+            std::wstring text;
+            for (size_t i=0;i<label.size();++i) {
+                if (label[i]==L'&' && i+1<label.size()) {
+                    if (label[i+1]!=L'&') continue;
+                    ++i;
+                }
+                text+=label[i];
+            }
+            return [[NSString alloc] initWithBytes:text.data() length:text.size()*sizeof(wchar_t)
+                        encoding:NSUTF32LittleEndianStringEncoding];
+        };
+        auto* bar=[[NSMenu alloc] initWithTitle:@""];
+        auto* app=[bar addItemWithTitle:@"" action:NULL keyEquivalent:@""];
+        app.submenu=[[NSMenu alloc] initWithTitle:NSProcessInfo.processInfo.processName];
+        for (const auto& m:menus) {
+            auto* entry=[bar addItemWithTitle:caption(m.title) action:NULL keyEquivalent:@""];
+            entry.submenu=[[NSMenu alloc] initWithTitle:entry.title];
+            for (const auto& cmd:m.commands) {
+                if (!cmd.id) { [entry.submenu addItem:NSMenuItem.separatorItem]; continue; }
+                NSString* key=cmd.shortcut.key ? [caption(std::wstring(1,cmd.shortcut.key)) lowercaseString] : @"";
+                auto* item=[entry.submenu addItemWithTitle:caption(cmd.caption) action:@selector(formCommand:) keyEquivalent:key];
+                item.tag=cmd.id; item.target=content;
+                item.keyEquivalentModifierMask=(cmd.shortcut.ctrl ? NSEventModifierFlagCommand : 0) |
+                    (cmd.shortcut.shift ? NSEventModifierFlagShift : 0) | (cmd.shortcut.alt ? NSEventModifierFlagOption : 0);
+            }
+        }
+        NSApp.mainMenu=bar;
     }
     void close() override { [content.window close]; }
     void topmost(bool enabled) override { if (!closePanel) content.window.level = enabled ? NSFloatingWindowLevel : NSNormalWindowLevel; }
@@ -799,7 +835,10 @@ public:
                 button.imagePosition = item.iconOnly ? NSImageOnly : item.icon ? NSImageLeading : NSNoImage;
                 button.toolTip = item.tooltip.empty() ? nil : [NSString stringWithUTF8String:item.tooltip.c_str()];
                 [button setAccessibilityLabel:caption];
-                if (item.shortcut) {
+                if (item.role!=ui::ButtonRole::normal) {
+                    button.keyEquivalent=item.role==ui::ButtonRole::accept ? @"\r" : @"\033";
+                    button.keyEquivalentModifierMask=0;
+                } else if (item.shortcut) {
                     unichar key = static_cast<unichar>(std::tolower(item.shortcut));
                     button.keyEquivalent = [NSString stringWithCharacters:&key length:1];
                     button.keyEquivalentModifierMask = (item.ctrl ? NSEventModifierFlagCommand : 0) |
@@ -839,7 +878,7 @@ std::unique_ptr<Window> embed(dock::NativeHandle parent) {
     return std::make_unique<AppKitWindow>(nil, (__bridge NSView*)parent.view);
 }
 
-int open(const std::string& title, int width, int height, const std::function<void(Window&)>& opened) {
+int open(const std::string& title, int width, int height, const std::function<void(Window&)>& opened,Window* owner) {
     @autoreleasepool {
         if (![NSThread isMainThread]) return 1;
         NSApplication* app = [NSApplication sharedApplication];
@@ -857,8 +896,15 @@ int open(const std::string& title, int width, int height, const std::function<vo
         AppKitWindow window(handle);
         window.setTitle(title);
         [handle center];
+        auto* parent=dynamic_cast<AppKitWindow*>(owner);
+        NSWindow* ownerWindow=parent ? parent->content.window : nil;
+        if (ownerWindow) [ownerWindow addChildWindow:handle ordered:NSWindowAbove];
         [handle makeKeyAndOrderFront:nil];
+        NSMenu* previousMenu=NSApp.mainMenu;
+        if (ownerWindow) NSApp.mainMenu=[[NSMenu alloc] initWithTitle:@""];
         if (opened) opened(window);
+        if (ownerWindow && !delegate.closed) [app runModalForWindow:handle];
+        if (ownerWindow) { [ownerWindow removeChildWindow:handle]; [ownerWindow makeKeyAndOrderFront:nil]; }
         while (!delegate.closed) {
             @autoreleasepool {
                 NSEvent* event = [app nextEventMatchingMask:NSEventMaskAny untilDate:[NSDate distantFuture]
@@ -867,6 +913,7 @@ int open(const std::string& title, int width, int height, const std::function<vo
                 [app updateWindows];
             }
         }
+        NSApp.mainMenu=previousMenu;
         return 0;
     }
 }

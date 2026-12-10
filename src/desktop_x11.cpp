@@ -21,6 +21,7 @@
 #include <memory>
 #include <cstdlib>
 #include <cctype>
+#include <cwctype>
 
 namespace xn::desktop {
 namespace {
@@ -54,6 +55,7 @@ public:
             reinterpret_cast<const unsigned char*>(title.data()), static_cast<int>(title.size()));
     }
     void close() override { closed = true; }
+    void setMenus(const std::vector<ui::Menu>& menus) override { menus_=menus; }
     void topmost(bool enabled) override {
         if (embedded_) return;
         Atom state = XInternAtom(display, "_NET_WM_STATE", False);
@@ -106,7 +108,7 @@ public:
             if (editingTile_>=0) presentNameEditor(nameEditor_->content_.items.front().text);
         }
         hover_ = hit(pointerX_, pointerY_);
-        if (comboPopup_ && (!canFocus(comboOwner_) || !content_.items[comboOwner_].combo ||
+        if (comboPopup_ && comboOwner_>=0 && (!canFocus(comboOwner_) || !content_.items[comboOwner_].combo ||
             content_.items[comboOwner_].combo->index!=openedIndex_)) comboPopup_->close();
         if (!canFocus(focus_)) focus_ = -1;
         if (!canFocus(pressed_)) pressed_ = -1;
@@ -247,6 +249,7 @@ public:
                 break;
             }
             if (e.xbutton.button == Button1) {
+                if (e.xbutton.y<menuHeight()) { openHeading(headingAt(e.xbutton.x)); break; }
                 int port=portAt(e.xbutton.x,e.xbutton.y);
                 if (port>=0 && content_.ports[port].limit()) {
                     auto& p=content_.ports[port];
@@ -320,6 +323,7 @@ public:
             break;
         case KeyPress: {
             KeySym key = XLookupKeysym(&e.xkey, 0);
+            if (formMenuKey(key,e.xkey.state)) break;
             if (key==XK_Escape && cancelDivider()) break;
             if ((key==XK_Menu || (key==XK_F10 && (e.xkey.state&ShiftMask))) && canFocus(focus_)) {
                 const auto& item=content_.items[focus_];
@@ -374,6 +378,9 @@ public:
                 break;
             } else if ((key == XK_space || key == XK_Return || key == XK_KP_Enter) && canFocus(focus_) && content_.items[focus_].button && activate) {
                 activate(focus_);
+            } else if (dialogKey && (key==XK_Escape || key==XK_Return || key==XK_KP_Enter) &&
+                       dialogKey(key==XK_Escape ? ui::ButtonRole::cancel : ui::ButtonRole::accept)) {
+                break;
             } else if (key < 128 && activate) {
                 for (size_t i = 0; i < content_.items.size(); ++i) {
                     const auto& item = content_.items[i];
@@ -390,6 +397,68 @@ private:
     Content content_;
     std::unique_ptr<dock::detail::X11Popup> comboPopup_;
     int comboOwner_=-1, openedIndex_=-1;
+    std::vector<ui::Menu> menus_;
+    int menuHeight() const { return menus_.empty() ? 0 : content_.fontSize*2; }
+    static std::string menuCaption(const std::wstring& label) {
+        std::wstring result;
+        for (size_t i=0;i<label.size();++i) {
+            if (label[i]==L'&' && i+1<label.size()) {
+                if (label[i+1]!=L'&') continue;
+                ++i;
+            }
+            result+=label[i];
+        }
+        return dock::detail::utf8(result);
+    }
+    int headingLeft(int index) const {
+        int x=0;
+        for (int i=0;i<index;++i) x+=textWidth(menuCaption(menus_[i].title))+content_.fontSize*2;
+        return x;
+    }
+    int headingAt(int x) const {
+        for (int i=0;i<int(menus_.size());++i) if (x>=0 && x<headingLeft(i+1)) return i;
+        return -1;
+    }
+    void openHeading(int i) {
+        if (i<0 || i>=int(menus_.size())) return;
+        int x=0,y=0; ::Window child{};
+        XTranslateCoordinates(display,handle,DefaultRootWindow(display),headingLeft(i),menuHeight(),&x,&y,&child);
+        dock::detail::DesktopMenu rows;
+        for (const auto& cmd:menus_[i].commands) {
+            dock::detail::DesktopMenuItem row;
+            row.separator=!cmd.id;
+            row.action.title=std::wstring_convert<std::codecvt_utf8<wchar_t>>{}.from_bytes(menuCaption(cmd.caption));
+            if (cmd.id) row.action.invoke=[this,id=cmd.id]{if(command) command(id);};
+            rows.push_back(std::move(row));
+        }
+        if (!comboPopup_) comboPopup_=std::make_unique<dock::detail::X11Popup>(display,gc_,font_);
+        comboOwner_=-1;
+        dock::detail::X11Placement placement(display);
+        auto palette=content_.darkAppearance.value_or(systemDark()) ? ui::darkPalette : ui::lightPalette;
+        palette.accent=content_.accent;
+        comboPopup_->open(handle,{x,y},placement.workAt({x,y-1}),menuHeight(),palette,std::move(rows),
+            [this,i](int direction){openHeading((i+direction+int(menus_.size()))%int(menus_.size()));},0);
+    }
+    bool formMenuKey(KeySym key,unsigned state) {
+        if (menus_.empty()) return false;
+        if (key==XK_F10 && !(state&(ShiftMask|ControlMask|Mod1Mask))) { openHeading(0); return true; }
+        if (key>=128) return false;
+        for (int i=0;i<int(menus_.size());++i) {
+            const auto& menu=menus_[i];
+            auto pos=menu.title.find(L'&');
+            if ((state&Mod1Mask) && pos!=std::wstring::npos && pos+1<menu.title.size() &&
+                std::towupper(menu.title[pos+1])==std::toupper(int(key))) { openHeading(i); return true; }
+            for (const auto& cmd:menu.commands) {
+                const auto& s=cmd.shortcut;
+                if (s.key && std::towupper(s.key)==std::toupper(int(key)) && s.ctrl==bool(state&ControlMask) &&
+                    s.alt==bool(state&Mod1Mask) && s.shift==bool(state&ShiftMask)) {
+                    if (command) command(cmd.id);
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
     void openCombo(int i) {
         const auto& item=content_.items[i];
         if (!item.combo || item.combo->options.empty()) return;
@@ -417,7 +486,10 @@ private:
         return item.port<0 ? FormRect{0,0,width_,height_} : content_.ports[item.port].clip;
     }
     void arrange() {
-        content_.arrange(width_,height_);
+        const int bar=menuHeight();
+        content_.arrange(width_,std::max(0,height_-bar));
+        for (auto& p:content_.ports) if (p.parent<0) p.bounds.y+=bar;
+        for (auto& item:content_.items) if (item.port<0) item.top+=bar;
         for (auto& p:content_.ports) if (p.visible) {
             FormRect clip{0,0,width_,height_};
             if (p.parent>=0) {
@@ -689,8 +761,10 @@ private:
             if (cur.begin()==cur.end()) cur.anchor=key==XK_BackSpace ? previousCharacter(s,cur.caret) : nextCharacter(s,cur.caret);
             replace({}); return true;
         } else if (key==XK_Return || key==XK_KP_Enter) {
-            if (item.multiline) replace("\n");
-            return true;
+            if (!item.multiline) return false;
+            replace("\n"); return true;
+        } else if (key==XK_Escape) {
+            return false;
         } else {
             if (ctrl || (e.state&Mod1Mask)) return false;
             auto bytes=text_->lookup(e,key);
@@ -857,6 +931,14 @@ private:
     }
     void paint() {
         XClearWindow(display, handle);
+        if (font_ && draw_ && !menus_.empty()) {
+            auto ink=content_.darkAppearance.value_or(systemDark()) ? ui::darkPalette.text : ui::lightPalette.text;
+            for (int i=0;i<int(menus_.size());++i) {
+                auto title=menuCaption(menus_[i].title);
+                XftDrawStringUtf8(draw_,&color(ink),font_,headingLeft(i)+content_.fontSize,
+                    (menuHeight()+font_->ascent-font_->descent)/2,reinterpret_cast<const FcChar8*>(title.data()),int(title.size()));
+            }
+        }
         const auto* art = content_.artwork && !contrast_.enabled() ? content_.artwork.get() : nullptr;
         for (size_t i = 0; i < content_.items.size(); ++i) {
             const auto& item = content_.items[i];
@@ -983,7 +1065,7 @@ private:
 std::unique_ptr<Window> embed(dock::NativeHandle parent) {
     return std::make_unique<X11Window>(static_cast<Display*>(parent.display),parent.xid,1,1,true);
 }
-int open(const std::string& title, int width, int height, const std::function<void(Window&)>& opened) {
+int open(const std::string& title, int width, int height, const std::function<void(Window&)>& opened, Window* owner) {
     std::unique_ptr<Display, decltype(&XCloseDisplay)> connection(openX11Connection(), XCloseDisplay);
     Display* d = connection.get();
     if (!d) return 1;
@@ -995,6 +1077,26 @@ int open(const std::string& title, int width, int height, const std::function<vo
     Atom protocols = XInternAtom(d, "WM_PROTOCOLS", False);
     Atom deleteWindow = XInternAtom(d, "WM_DELETE_WINDOW", False);
     XSetWMProtocols(d, handle, &deleteWindow, 1);
+    auto* parent=dynamic_cast<X11Window*>(owner);
+    ::Window ownerTop=0;
+    if (parent) {
+        ::Window top=parent->handle, root=DefaultRootWindow(d);
+        // A form can be mounted in a nested workspace child. Use the managed client as owner.
+        while (top!=root) {
+            XWMHints* hints=XGetWMHints(d,top);
+            if (hints) { XFree(hints); break; }
+            ::Window r,p,*children=nullptr; unsigned count=0;
+            if (!XQueryTree(d,top,&r,&p,&children,&count)) break;
+            if (children) XFree(children);
+            if (p==root || !p) break;
+            top=p;
+        }
+        ownerTop=top;
+        XSetTransientForHint(d,handle,top);
+        Atom modal=XInternAtom(d,"_NET_WM_STATE_MODAL",False);
+        XChangeProperty(d,handle,XInternAtom(d,"_NET_WM_STATE",False),XA_ATOM,32,PropModeReplace,
+                        reinterpret_cast<unsigned char*>(&modal),1);
+    }
     XMapWindow(d, handle);
     bool shown = false;
     while (!window.closed) {
@@ -1009,6 +1111,20 @@ int open(const std::string& title, int width, int height, const std::function<vo
             static_cast<Atom>(event.xclient.data.l[0]) == deleteWindow) window.close();
         if (event.type == DestroyNotify && event.xdestroywindow.window == handle) { window.handle = 0; window.close(); }
         if (!window.closed && !window.popupEvent(event)) window.event(event);
+    }
+    if (parent) {
+        // The modal loop used its own connection. Discard input queued for the disabled
+        // parent, but leave paint, resize, selection and other protocol messages intact.
+        struct ModalOwner { ::Window top; Atom protocols,close; } target{ownerTop,protocols,deleteWindow};
+        auto ownerInput=[](Display*,XEvent* e,XPointer arg)->Bool {
+            auto* p=reinterpret_cast<ModalOwner*>(arg);
+            return e->type==ButtonPress || e->type==ButtonRelease || e->type==KeyPress || e->type==KeyRelease ||
+                   (e->type==ClientMessage && e->xclient.window==p->top && e->xclient.message_type==p->protocols &&
+                    Atom(e->xclient.data.l[0])==p->close);
+        };
+        XSync(parent->display,False);
+        XEvent ignored;
+        while (XCheckIfEvent(parent->display,&ignored,ownerInput,reinterpret_cast<XPointer>(&target))) {}
     }
     return 0;
 }

@@ -58,6 +58,7 @@ int rowHeight(const Widget& w) {
     return w.type==Type::label ? 24 : w.type==Type::multiline ? 96 : 32;
 }
 
+int runForm(Form form,desktop::Window* owner);
 class BasicView final : public FormView {
 public:
     BasicView(Form f, desktop::Window& window) : form(std::move(f)), host(window) {
@@ -136,7 +137,19 @@ public:
         host.editFinished=[this](int i) {
             if (i>=0 && size_t(i)<controls.size() && colorDrafts.erase(controls[i])) refresh();
         };
-        if (standalone) host.topmost(form.topmost);
+        host.command=[this](Id id) {
+            if (auto* control=find(id); control && !control->enabled) return;
+            if (form.onAction) form.onAction(*this,id);
+        };
+        host.dialogKey=[this,standalone](ButtonRole role) {
+            for (auto* w:controls) if (w->type==Type::button && w->role==role && w->enabled) {
+                if (form.onAction) form.onAction(*this,w->id);
+                return true;
+            }
+            if (standalone && role==ButtonRole::cancel) { close(); return true; }
+            return false;
+        };
+        if (standalone) { host.topmost(form.topmost); host.setMenus(form.menus); }
         refresh();
         if (!standalone) return;
         for (size_t i = 0; i < controls.size(); ++i)
@@ -254,7 +267,25 @@ public:
             refresh();
         }
     }
-    std::optional<Color> chooseColor(Color) override { return {}; }
+    int showDialog(Form child) override {
+        const int focus=host.focusedItem();
+        const int code=runForm(std::move(child),&host);
+        if (focus>=0) host.focus(focus);
+        return code;
+    }
+    std::optional<Color> chooseColor(Color initial) override {
+        constexpr Id field=1,accept=2,cancel=3;
+        Form picker;
+        picker.title=L"Color"; picker.theme=form.theme; picker.scale=form.scale;
+        picker.content=column({colorPicker(field,L"RGB",initial),row({space(),
+            button(cancel,L"Cancel",ButtonRole::cancel),button(accept,L"OK",ButtonRole::accept)})});
+        std::optional<Color> value;
+        picker.onAction=[&](FormView& child,Id id) {
+            if (id==accept) value=child.colorValue(field);
+            child.closeWithResult(id==accept ? 1 : 0);
+        };
+        return showDialog(std::move(picker))==1 ? value : std::nullopt;
+    }
     void close() override { if (host.closePanel) host.closePanel(); else host.close(); }
     void closeWithResult(int code) override { result = code; close(); }
     int result = 0;
@@ -502,6 +533,7 @@ private:
                 }
                 return row;
             }
+            item.role = w.role;
             item.ctrl = w.shortcut.ctrl;
             item.alt = w.shortcut.alt;
             item.shift = w.shortcut.shift;
@@ -540,11 +572,15 @@ std::unique_ptr<FormView> mountDesktopForm(Form form, desktop::Window& window) {
     return view;
 }
 
-int run(Form form) {
+namespace {
+int runForm(Form form,desktop::Window* owner) {
+    auto menus=std::move(form.menus);
+    form.menus.clear();
     if (!supportsDesktopForm(form)) {
         std::fputs("XnWidgets: unsupported desktop form or scale.\n", stderr);
         return 1;
     }
+    form.menus=std::move(menus);
     int height = form.height;
     if (height <= 0) height=2*std::max(0,form.padding)+rowHeight(form.content);
     std::unique_ptr<BasicView> view;
@@ -552,9 +588,11 @@ int run(Form form) {
     auto status = desktop::open(utf8(form.title), scaled(form.width), scaled(height), [&](desktop::Window& host) {
         view = std::make_unique<BasicView>(std::move(form), host);
         view->start(true);
-    });
+    },owner);
     return status || !view ? 1 : view->result;
 }
 
-int FormView::showDialog(Form) { return -1; }
+}
+int run(Form form) { return runForm(std::move(form),nullptr); }
+int FormView::showDialog(Form form) { return run(std::move(form)); }
 }

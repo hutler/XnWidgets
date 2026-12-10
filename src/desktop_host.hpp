@@ -75,6 +75,7 @@ struct Item {
     bool swatch=false;
     std::optional<DividerState> divider;
     bool checkbox=false,radio=false;
+    ui::ButtonRole role=ui::ButtonRole::normal;
     int progress=-1;
     FormRect rect() const { return {left,top,width,height}; }
 };
@@ -336,6 +337,9 @@ public:
     virtual void close() = 0;
     virtual void present(const Content&) = 0;
     virtual void focus(int index) = 0;
+    virtual void setMenus(const std::vector<ui::Menu>&) {}
+    std::function<void(ui::Id)> command;
+    std::function<bool(ui::ButtonRole)> dialogKey;
     virtual void focusTextEnd(int index) { focus(index); }
     virtual bool menuAnchor(int, int&, int&) const { return false; }
     virtual int focusedItem() const = 0;
@@ -361,5 +365,5 @@ public:
 std::unique_ptr<Window> embed(dock::NativeHandle parent);
 
 int open(const std::string& title, int width, int height,
-         const std::function<void(Window&)>& opened = {});
+         const std::function<void(Window&)>& opened = {}, Window* owner=nullptr);
 }
