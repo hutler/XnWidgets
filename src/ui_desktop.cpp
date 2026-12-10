@@ -1,5 +1,6 @@
 #include "form_desktop.hpp"
 #include "tile_grid.hpp"
+#include "desktop_collection.hpp"
 #include "number_step.hpp"
 #include "color_picker_desktop.hpp"
 #include <algorithm>
@@ -54,6 +55,7 @@ int rowHeight(const Widget& w) {
         if (w.type==Type::column && !w.children.empty()) height+=std::max(0,w.gap)*(int(w.children.size())-1);
         return height;
     }
+    if (detail::isDesktopCollection(w.type)) return w.type==Type::table ? 126 : 100;
     if (w.type==Type::tiles) return std::max(1,w.minViewportHeight);
     return w.type==Type::label ? 24 : w.type==Type::multiline ? 96 : 32;
 }
@@ -153,7 +155,7 @@ public:
         refresh();
         if (!standalone) return;
         for (size_t i = 0; i < controls.size(); ++i)
-            if (((controls[i]->type==Type::colorPicker && partIndex(i)==detail::DesktopColorPicker::hexPart) || controls[i]->type == Type::button || controls[i]->type==Type::comboBox || controls[i]->type==Type::slider || checkable(controls[i]->type) || controls[i]->type==Type::splitter || controls[i]->type==Type::tiles || editable(controls[i]->type) ||
+            if (((controls[i]->type==Type::colorPicker && partIndex(i)==detail::DesktopColorPicker::hexPart) || controls[i]->type == Type::button || controls[i]->type==Type::comboBox || controls[i]->type==Type::slider || checkable(controls[i]->type) || controls[i]->type==Type::splitter || detail::isDesktopCollection(controls[i]->type) || controls[i]->type==Type::tiles || editable(controls[i]->type) ||
                  (controls[i]->type==Type::tabs && partIndex(i)==controls[i]->selectedIndex)) && controls[i]->enabled) {
                 host.focus(static_cast<int>(i)); break;
             }
@@ -205,14 +207,46 @@ public:
         if (value!=w->sliderPosition) { w->sliderPosition=value; refresh(); }
     }
     int selectedIndex(Id id) const override {
+        if (auto* c=collection(id)) return c->selected();
         auto* w=find(id);
         return w && (w->type==Type::tabs || w->type==Type::comboBox) ? w->selectedIndex : -1;
     }
     void setSelectedIndex(Id id,int index) override {
+        if (auto* c=collection(id)) { c->select(index); return; }
         auto* w=find(id);
         if (!w) return;
         if (w->type==Type::tabs) selectPage(*w,index,false);
         if (w->type==Type::comboBox) selectOption(*w,index,false);
+    }
+    bool setTreeNodes(Id id,std::vector<TreeNode> nodes) override {
+        auto* c=collection(id,Type::tree); return c && c->setNodes(std::move(nodes));
+    }
+    bool setTreeText(Id id,Id key,std::wstring text) override {
+        auto* c=collection(id,Type::tree); return c && c->setLabel(key,std::move(text));
+    }
+    Id selectedTreeId(Id id) const override {
+        auto* c=collection(id,Type::tree); return c ? c->selectedId() : 0;
+    }
+    bool setSelectedTreeId(Id id,Id key) override {
+        auto* c=collection(id,Type::tree); return c && c->selectId(key);
+    }
+    std::optional<TreeViewport> treeViewport(Id id) const override {
+        auto* c=collection(id,Type::tree); return c ? c->viewport() : std::nullopt;
+    }
+    bool setTreeViewport(Id id,const TreeViewport& viewport) override {
+        auto* c=collection(id,Type::tree); return c && c->restore(viewport);
+    }
+    bool setTableRows(Id id,TableRows rows) override {
+        auto* c=collection(id,Type::table); return c && c->setRows(std::move(rows));
+    }
+    bool refreshTableRow(Id id,Id key) override {
+        auto* c=collection(id,Type::table); return c && c->refreshRow(key);
+    }
+    Id selectedTableRowId(Id id) const override {
+        auto* c=collection(id,Type::table); return c ? c->selectedId() : 0;
+    }
+    bool setSelectedTableRowId(Id id,Id key) override {
+        auto* c=collection(id,Type::table); return c && c->selectId(key);
     }
     std::optional<double> splitRatio(Id id) const override {
         auto* w=find(id);
@@ -294,6 +328,11 @@ private:
     desktop::Window& host;
     std::vector<Widget*> controls;
     std::map<Id,std::shared_ptr<detail::TileGrid>> grids;
+    std::map<Id,std::shared_ptr<detail::DesktopCollection>> collections;
+    detail::DesktopCollection* collection(Id id,std::optional<Type> type={}) const {
+        auto it=collections.find(id);
+        return it!=collections.end() && (!type || find(id)->type==*type) ? it->second.get() : nullptr;
+    }
     std::map<const Widget*,std::string> colorDrafts;
     void commitColor(Widget& w,Color rgb) {
         const bool changed=w.color!=rgb;
@@ -321,6 +360,15 @@ private:
             controls.push_back(&w);
             if (w.type==Type::colorPicker) controls.insert(controls.end(),detail::DesktopColorPicker::partCount-1,&w);
             if (w.type==Type::numberField && w.numberRange) controls.insert(controls.end(),2,&w);
+            if (detail::isDesktopCollection(w.type)) {
+                auto c=std::make_shared<detail::DesktopCollection>();
+                c->initialize(w);
+                c->changed=[this,id=w.id]{ if (form.onChange) form.onChange(*this,id); };
+                c->activated=[this,id=w.id]{ if (form.onAction) form.onAction(*this,id); };
+                c->invalidate=[this,i=int(controls.size()-1)]{host.redrawItem(i);};
+                collections.emplace(w.id,std::move(c));
+                return;
+            }
             if (w.type!=Type::tiles) return;
             auto grid=std::make_shared<detail::TileGrid>(w.tileOptions);
             grid->setTileWidth(w.tileWidth);
@@ -498,8 +546,9 @@ private:
                 node.children.push_back(self(self,w.children.front(),false,enabled));
                 return node;
             }
-            if (w.type==Type::tiles) {
-                item.tiles=grids.at(w.id);
+            if (detail::isDesktopCollection(w.type) || w.type==Type::tiles) {
+                if (w.type==Type::tiles) item.tiles=grids.at(w.id);
+                else {item.collection=collections.at(w.id); node.naturalWidth=px(120);}
                 item.surface=p.surface; item.selection=p.selection; item.onSelection=p.onSelection; item.muted=p.muted;
             }
             item.editable = editable(w.type);
@@ -544,6 +593,7 @@ private:
     }
 };
 bool supported(const Widget& w) {
+    if (detail::isDesktopCollection(w.type)) return w.id>0 && detail::DesktopCollection{}.initialize(w);
     if (w.type==Type::numberField && w.numberRange) {
         const auto& r=*w.numberRange;
         return std::isfinite(r.minimum) && std::isfinite(r.maximum) && std::isfinite(r.step) && r.minimum<=r.maximum && r.step>0;

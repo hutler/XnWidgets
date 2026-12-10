@@ -2,6 +2,7 @@
 #include "popup_x11.hpp"
 #include "workspace_layout_x11.hpp"
 #include "tile_grid.hpp"
+#include "desktop_collection.hpp"
 #include <codecvt>
 #include <locale>
 #include "skin_x11.hpp"
@@ -204,6 +205,10 @@ public:
                 scrollTo(dragPort_,int(double(pointerY_-dragInset_-p.bounds.y)*p.limit()/track));
                 break;
             }
+            if (canFocus(pressed_) && content_.items[pressed_].collection) {
+                const auto& item=content_.items[pressed_];
+                item.collection->move(pointerY_-item.top); break;
+            }
             if (canFocus(pressed_) && content_.items[pressed_].slider) {
                 slideAt(pressed_,pointerX_); break;
             }
@@ -227,7 +232,11 @@ public:
         case ButtonPress:
             if (e.xbutton.button==Button3) {
                 const int i=hit(e.xbutton.x,e.xbutton.y);
-                if (canFocus(i) && content_.items[i].tiles) {
+                if (canFocus(i) && content_.items[i].collection) {
+                    focus(i);
+                    const auto& item=content_.items[i];
+                    item.collection->context({e.xbutton.x-item.left,e.xbutton.y-item.top,e.xbutton.x_root,e.xbutton.y_root});
+                } else if (canFocus(i) && content_.items[i].tiles) {
                     focus(i);
                     const auto& item=content_.items[i];
                     item.tiles->context({e.xbutton.x-item.left,e.xbutton.y-item.top,e.xbutton.x_root,e.xbutton.y_root});
@@ -236,7 +245,11 @@ public:
             }
             if (e.xbutton.button==Button4 || e.xbutton.button==Button5) {
                 const int i=hit(e.xbutton.x,e.xbutton.y);
-                if (i>=0 && content_.items[i].tiles) content_.items[i].tiles->scroll(e.xbutton.button==Button4 ? -1 : 1);
+                if (i>=0 && content_.items[i].collection) {
+                    auto delta=e.xbutton.button==Button4 ? -3 : 3;
+                    bool horizontal=e.xbutton.state&ShiftMask;
+                    content_.items[i].collection->scroll(horizontal?0:delta,horizontal?delta:0);
+                } else if (i>=0 && content_.items[i].tiles) content_.items[i].tiles->scroll(e.xbutton.button==Button4 ? -1 : 1);
                 else {
                     int port=portAt(e.xbutton.x,e.xbutton.y);
                     int delta=(e.xbutton.button==Button4 ? -1 : 1)*content_.fontSize*3;
@@ -272,6 +285,16 @@ public:
                 if (canFocus(pressed_) && content_.items[pressed_].slider) {
                     slideAt(pressed_,e.xbutton.x); break;
                 }
+                if (canFocus(pressed_) && content_.items[pressed_].collection) {
+                    const auto& item=content_.items[pressed_];
+                    bool twice=lastCollection_==pressed_ && e.xbutton.time-lastClick_<400 &&
+                        std::abs(e.xbutton.x_root-lastClickX_)<=4 && std::abs(e.xbutton.y_root-lastClickY_)<=4;
+                    lastCollection_=twice ? -1 : pressed_; lastClick_=e.xbutton.time;
+                    lastClickX_=e.xbutton.x_root; lastClickY_=e.xbutton.y_root;
+                    item.collection->press(e.xbutton.x-item.left,e.xbutton.y-item.top,twice);
+                    break;
+                }
+                lastCollection_=-1;
                 if (canFocus(pressed_) && content_.items[pressed_].tiles) {
                     const auto& item=content_.items[pressed_];
                     const int x=e.xbutton.x-item.left,y=e.xbutton.y-item.top;
@@ -309,6 +332,7 @@ public:
                 if (canFocus(clicked) && content_.items[clicked].slider) {
                     slideAt(clicked,e.xbutton.x); break;
                 }
+                if (canFocus(clicked) && content_.items[clicked].collection) {content_.items[clicked].collection->release(); break;}
                 if (canFocus(clicked) && content_.items[clicked].tiles) {
                     const auto& item=content_.items[clicked];
                     item.tiles->release({e.xbutton.x-item.left,e.xbutton.y-item.top,e.xbutton.x_root,e.xbutton.y_root});
@@ -327,6 +351,11 @@ public:
             if (key==XK_Escape && cancelDivider()) break;
             if ((key==XK_Menu || (key==XK_F10 && (e.xkey.state&ShiftMask))) && canFocus(focus_)) {
                 const auto& item=content_.items[focus_];
+                if (item.collection && item.collection->onContext) {
+                    int x,y;
+                    if (menuAnchor(focus_,x,y)) item.collection->context({0,0,x,y},true);
+                    break;
+                }
                 if (item.tiles && item.tiles->keyboardContext([&](int x,int y) {
                     ::Window ignored{}; int sx=0,sy=0;
                     XTranslateCoordinates(display,handle,DefaultRootWindow(display),item.left+x,item.top+y,&sx,&sy,&ignored);
@@ -372,6 +401,8 @@ public:
                 int port=content_.items[focus_].port;
                 auto& p=content_.ports[port];
                 scrollTo(port,p.offset+(key==XK_Page_Up ? -p.bounds.h : p.bounds.h));
+            } else if (canFocus(focus_) && content_.items[focus_].collection && tileKey(key)) {
+                content_.items[focus_].collection->key(*tileKey(key));
             } else if (canFocus(focus_) && content_.items[focus_].tiles && tileKey(key)) {
                 content_.items[focus_].tiles->key(*tileKey(key),e.xkey.state&ShiftMask);
             } else if (canFocus(focus_) && content_.items[focus_].editable && editKey(e.xkey,key)) {
@@ -642,6 +673,7 @@ private:
         default: return {};
         }
     }
+    int lastCollection_=-1;
     Cursor resizeX_=None, resizeY_=None;
     int dividerInset_=0;
     double dividerStart_=0;
@@ -667,7 +699,7 @@ private:
     }
     bool canFocus(int i) const {
         return i >= 0 && static_cast<size_t>(i) < content_.items.size() &&
-               (content_.items[i].button || content_.items[i].combo || content_.items[i].editable || content_.items[i].divider || content_.items[i].slider || content_.items[i].tiles) &&
+               (content_.items[i].button || content_.items[i].combo || content_.items[i].editable || content_.items[i].collection || content_.items[i].divider || content_.items[i].slider || content_.items[i].tiles) &&
                content_.items[i].visible && content_.items[i].enabled;
     }
     int hit(int x, int y) const {
@@ -890,12 +922,12 @@ private:
             XDrawRectangle(display,handle,gc_,item.left,item.top,item.width-1,item.height-1);
         }
     }
-    void paintTiles(const Item& item,int width,bool focus) {
+    void paintCollection(const Item& item,int width,bool focus) {
         using namespace ui::detail;
         int height=item.height;
         if (!height) return;
-        auto& grid=*item.tiles;
-        grid.resize(width,height,content_.scale);
+        if (item.tiles) item.tiles->resize(width,height,content_.scale);
+        else item.collection->resize(width,height,content_.scale);
         const auto bounds=item.rect().inside(clipFor(item));
         setClip(bounds);
         TilePainter p;
@@ -920,7 +952,8 @@ private:
         palette.background=item.background; palette.surface=item.surface; palette.text=item.foreground;
         palette.selection=item.selection; palette.onSelection=item.onSelection; palette.accent=content_.accent;
         palette.border=item.border; palette.muted=item.muted;
-        grid.paint(p,palette,focus);
+        if (item.tiles) item.tiles->paint(p,palette,focus);
+        else item.collection->paint(p,palette,focus);
         XSetClipMask(display,gc_,None);
         if (draw_) XftDrawSetClip(draw_,nullptr);
     }
@@ -951,7 +984,7 @@ private:
             auto visible=item.rect().inside(clipFor(item));
             if (!visible.w || !visible.h) continue;
             setClip(visible);
-            if (item.tiles) { paintTiles(item,w,hasFocus_ && int(i)==focus_); continue; }
+            if (item.tiles || item.collection) { paintCollection(item,w,hasFocus_ && int(i)==focus_); continue; }
             const bool focused = static_cast<int>(i) == focus_, pressed = static_cast<int>(i) == pressed_;
             const auto background = pressed && item.button ? content_.accent : item.background;
             const int row = !item.enabled ? 3 : (item.selected || (item.editable ? focused && hasFocus_ : pressed)) ? 2 : static_cast<int>(i) == hover_ ? 1 : 0;
@@ -1080,6 +1113,8 @@ int open(const std::string& title, int width, int height, const std::function<vo
     auto* parent=dynamic_cast<X11Window*>(owner);
     ::Window ownerTop=0;
     if (parent) {
+        // Flush the command popup's keyboard and pointer ungrabs before entering another connection's loop.
+        XSync(parent->display,False);
         ::Window top=parent->handle, root=DefaultRootWindow(d);
         // A form can be mounted in a nested workspace child. Use the managed client as owner.
         while (top!=root) {

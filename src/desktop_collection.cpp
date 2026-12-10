@@ -1,0 +1,274 @@
+#include "desktop_collection.hpp"
+#include <algorithm>
+#include <climits>
+#include <cmath>
+
+namespace xn::ui::detail {
+namespace {
+int lookup(const std::unordered_map<Id,int>& map,Id id) {
+    auto it=map.find(id);
+    return it==map.end() ? -1 : it->second;
+}
+bool indexRows(const TableModel& model,std::unordered_map<Id,int>& index) {
+    if (model.rows<0 || !model.cell || model.columns.empty()) return false;
+    if (!model.rowIds) return true;
+    if (model.rowIds->size()!=size_t(model.rows)) return false;
+    for (int i=0;i<model.rows;++i)
+        if ((*model.rowIds)[i]<=0 || !index.emplace((*model.rowIds)[i],i).second) return false;
+    return true;
+}
+template<class Find>
+int survivor(int at,int count,Find find) {
+    if (at<0 || at>=count) return -1;
+    for (int i=at;i<count;++i) if (int target=find(i);target>=0) return target;
+    for (int i=at-1;i>=0;--i) if (int target=find(i);target>=0) return target;
+    return -1;
+}
+}
+bool DesktopCollection::Tree::build(std::vector<TreeNode> rows,bool keyed) {
+    if (rows.size()>INT_MAX) return false;
+    nodes=std::move(rows); children.resize(nodes.size()); depth.resize(nodes.size()); expanded.resize(nodes.size());
+    for (int i=0;i<int(nodes.size());++i) {
+        const auto& n=nodes[i];
+        if (n.parent < -1 || n.parent>=i || n.id<0 || (n.id && !index.emplace(n.id,i).second)) return false;
+        (n.parent<0 ? roots : children[n.parent]).push_back(i);
+        depth[i]=n.parent<0 ? 0 : depth[n.parent]+1;
+    }
+    if ((keyed || !index.empty()) && index.size()!=nodes.size()) return false;
+    rebuild(); return true;
+}
+void DesktopCollection::Tree::rebuild() {
+    visible.clear(); position.assign(nodes.size(),-1);
+    std::vector<int> stack(roots.rbegin(),roots.rend());
+    while (!stack.empty()) {
+        int row=stack.back(); stack.pop_back();
+        position[row]=int(visible.size()); visible.push_back(row);
+        if (expanded[row]) stack.insert(stack.end(),children[row].rbegin(),children[row].rend());
+    }
+}
+void DesktopCollection::Tree::revealParents(int row) {
+    bool dirty=false;
+    for (int p=row<0 ? -1 : nodes[row].parent;p>=0;p=nodes[p].parent)
+        if (!expanded[p]) { expanded[p]=true; dirty=true; }
+    if (dirty) rebuild();
+}
+bool DesktopCollection::initialize(const Widget& w) {
+    type_=w.type; onContext=w.onContext;
+    if (type_==Type::tree) {
+        if (!w.nodes || !tree_.build(*w.nodes,false)) return false;
+    } else if (type_==Type::table) {
+        if (!w.table || !indexRows(*w.table,tableIndex_)) return false;
+        table_=*w.table;
+    } else if (type_==Type::list && w.options.size()<=INT_MAX) options_=w.options;
+    else return false;
+    select(w.selectedIndex); return true;
+}
+int DesktopCollection::count() const {
+    return type_==Type::tree ? int(tree_.visible.size()) : type_==Type::table ? table_.rows : int(options_.size());
+}
+int DesktopCollection::position(int row) const { return type_==Type::tree && row>=0 ? tree_.position[row] : row; }
+int DesktopCollection::rowAt(int pos) const { return pos<0 || pos>=count() ? -1 : type_==Type::tree ? tree_.visible[pos] : pos; }
+int DesktopCollection::page() const { return std::max(1,(height_-header())/line_); }
+int DesktopCollection::extent() const {
+    if (type_==Type::table) {
+        int64_t total=0;
+        for (auto& col:table_.columns) total+=std::max(1L,std::lround(col.width*scale_));
+        return int(std::min<int64_t>(INT_MAX,total));
+    }
+    return type_==Type::tree ? INT_MAX : width_;
+}
+void DesktopCollection::clampScroll() {
+    first_=std::clamp(first_,0,std::max(0,count()-page()));
+    horizontal_=std::clamp(horizontal_,0,std::max(0,extent()-width_));
+}
+void DesktopCollection::resize(int w,int h,double scale) {
+    if (w==width_ && h==height_ && scale_==scale) return;
+    width_=w; height_=h; scale_=scale; line_=std::max(1,int(std::lround(22*scale))); clampScroll();
+}
+void DesktopCollection::reveal(int row) {
+    if (row<0) return;
+    if (type_==Type::tree) tree_.revealParents(row);
+    int pos=position(row);
+    if (pos<first_) first_=pos;
+    else if (pos-first_>=page()) first_=pos-page()+1;
+    clampScroll();
+}
+void DesktopCollection::select(int row) {
+    const int limit=type_==Type::tree ? int(tree_.nodes.size()) : count();
+    selected_=row>=0 && row<limit ? row : -1;
+    reveal(selected_); redraw();
+}
+void DesktopCollection::userSelect(int row) {
+    int old=selected_; select(row); if (selected_!=old && changed) changed();
+}
+bool DesktopCollection::selectId(Id id) {
+    bool keyed=type_==Type::tree ? tree_.index.size()==tree_.nodes.size() : type_==Type::table && bool(table_.rowIds);
+    if (!keyed) return false;
+    int row=lookup(type_==Type::tree ? tree_.index : tableIndex_,id);
+    if (id && row<0) return false;
+    select(row); return true;
+}
+Id DesktopCollection::selectedId() const {
+    if (selected_<0) return 0;
+    if (type_==Type::tree) return tree_.nodes[selected_].id;
+    return type_==Type::table && table_.rowIds ? (*table_.rowIds)[selected_] : 0;
+}
+std::optional<TreeViewport> DesktopCollection::viewport() const {
+    if (type_!=Type::tree || tree_.index.size()!=tree_.nodes.size()) return {};
+    TreeViewport result;
+    for (int i=0;i<int(tree_.nodes.size());++i) if (tree_.expanded[i]) result.expandedIds.push_back(tree_.nodes[i].id);
+    if (auto row=rowAt(first_);row>=0) result.firstVisibleId=tree_.nodes[row].id;
+    result.horizontalOffset=horizontal_; return result;
+}
+bool DesktopCollection::restore(const TreeViewport& state) {
+    if (type_!=Type::tree || tree_.index.size()!=tree_.nodes.size() || state.horizontalOffset<0) return false;
+    tree_.expanded.assign(tree_.nodes.size(),false);
+    for (auto id:state.expandedIds) if (int row=lookup(tree_.index,id); row>=0 && !tree_.children[row].empty()) tree_.expanded[row]=true;
+    tree_.revealParents(selected_); tree_.rebuild();
+    int row=lookup(tree_.index,state.firstVisibleId);
+    while (row>=0 && tree_.position[row]<0) row=tree_.nodes[row].parent;
+    if (row>=0) first_=tree_.position[row];
+    horizontal_=state.horizontalOffset; clampScroll(); redraw(); return true;
+}
+bool DesktopCollection::setNodes(std::vector<TreeNode> rows) {
+    if (type_!=Type::tree || tree_.index.size()!=tree_.nodes.size()) return false;
+    Tree next;
+    if (!next.build(std::move(rows),true)) return false;
+    for (int i=0;i<int(tree_.nodes.size());++i) if (tree_.expanded[i]) {
+        int j=lookup(next.index,tree_.nodes[i].id);
+        if (j>=0 && !next.children[j].empty()) next.expanded[j]=true;
+    }
+    int selection=-1;
+    for (int i=selected_;i>=0 && selection<0;i=tree_.nodes[i].parent) selection=lookup(next.index,tree_.nodes[i].id);
+    next.revealParents(selection); next.rebuild();
+    auto anchor=survivor(first_,count(),[&](int pos) {
+        int i=lookup(next.index,tree_.nodes[tree_.visible[pos]].id);
+        return i<0 ? -1 : next.position[i];
+    });
+    tree_=std::move(next); selected_=selection; first_=std::max(0,anchor); clampScroll(); redraw(); return true;
+}
+bool DesktopCollection::setLabel(Id key,std::wstring value) {
+    int row=lookup(tree_.index,key);
+    if (row<0) return false;
+    tree_.nodes[row].text=std::move(value); redraw(); return true;
+}
+bool DesktopCollection::setRows(TableRows rows) {
+    if (type_!=Type::table || !table_.rowIds) return false;
+    auto next=TableModel::keyed(table_.columns,std::move(rows));
+    std::unordered_map<Id,int> index;
+    if (!indexRows(next,index)) return false;
+    auto find=[&](int i){return lookup(index,(*table_.rowIds)[i]);};
+    selected_=survivor(selected_,count(),find); first_=std::max(0,survivor(first_,count(),find));
+    table_=std::move(next); tableIndex_=std::move(index); clampScroll(); redraw(); return true;
+}
+bool DesktopCollection::refreshRow(Id key) {
+    int i=lookup(tableIndex_,key);
+    if (i<0) return false;
+    if (i>=first_ && i-first_<=page()) redraw();
+    return true;
+}
+void DesktopCollection::scroll(double rows,double columns) {
+    wheel_+=rows;
+    const int delta=int(wheel_);
+    wheel_-=delta;
+    first_=int(std::clamp<int64_t>(int64_t(first_)+delta,0,INT_MAX));
+    horizontal_=int(std::clamp<int64_t>(int64_t(horizontal_)+std::lround(columns*line_),0,INT_MAX));
+    clampScroll(); redraw();
+}
+TileRect DesktopCollection::thumb() const {
+    int track=std::max(0,height_-header()),travel=count()-page();
+    if (travel<=0 || !track) return {};
+    int h=std::min(track,std::max(line_/2,int(int64_t(track)*page()/count())));
+    int w=std::min(width_,std::max(3,line_/3));
+    return {width_-w,header()+int(int64_t(first_)*(track-h)/travel),w,h};
+}
+void DesktopCollection::toggle(int row) {
+    if (tree_.children[row].empty()) return;
+    tree_.expanded[row]=!tree_.expanded[row]; tree_.rebuild();
+    bool hidden=selected_>=0 && position(selected_)<0;
+    if (hidden) selected_=row;
+    clampScroll(); redraw(); if (hidden && changed) changed();
+}
+void DesktopCollection::press(int x,int y,bool twice) {
+    if (y<header() || x<0 || x>=width_ || y>=height_) return;
+    auto t=thumb();
+    if (t.w && x>=t.x) {
+        if (y>=t.y && y<t.y+t.h) thumbInset_=y-t.y;
+        else scroll(y<t.y ? -page() : page());
+        return;
+    }
+    int row=rowAt(first_+(y-header())/line_);
+    if (row>=0 && type_==Type::tree && !tree_.children[row].empty() &&
+        (twice || (x+horizontal_)/line_==tree_.depth[row])) { toggle(row); return; }
+    userSelect(row);
+    if (twice && row>=0 && activated) activated();
+}
+void DesktopCollection::move(int y) {
+    auto t=thumb();
+    int travel=height_-header()-t.h;
+    if (thumbInset_>=0 && travel>0) {
+        first_=int(int64_t(std::clamp(y-header()-thumbInset_,0,travel))*(count()-page())/travel);
+        clampScroll(); redraw();
+    }
+}
+void DesktopCollection::context(TilePointer p,bool keyboard) {
+    if (!keyboard && p.y>=header()) {
+        int row=rowAt(first_+(p.y-header())/line_);
+        if (row>=0) userSelect(row);
+    }
+    if (onContext) onContext({p.screenX,p.screenY});
+}
+void DesktopCollection::key(TileKey k) {
+    int pos=position(selected_);
+    if (k==TileKey::enter) {if (selected_>=0 && activated) activated(); return;}
+    if (k==TileKey::left || k==TileKey::right) {
+        if (type_!=Type::tree) {scroll(0,k==TileKey::left?-1:1); return;}
+        if (selected_<0) return;
+        bool right=k==TileKey::right;
+        if (!tree_.children[selected_].empty() && tree_.expanded[selected_]!=right) toggle(selected_);
+        else if (right && !tree_.children[selected_].empty()) userSelect(tree_.children[selected_].front());
+        else if (!right && tree_.nodes[selected_].parent>=0) userSelect(tree_.nodes[selected_].parent);
+        return;
+    }
+    if (!count()) return;
+    if (k==TileKey::home) pos=0;
+    else if (k==TileKey::end) pos=count()-1;
+    else pos+=(k==TileKey::down ? 1 : k==TileKey::up ? -1 : k==TileKey::pageUp ? -page() : page());
+    userSelect(rowAt(std::clamp(pos,0,count()-1)));
+}
+void DesktopCollection::paint(const TilePainter& p,const Palette& colors,bool focus,double density) const {
+    p.fill({0,0,width_,height_},colors.background);
+    auto cells=[&](int row,int y,Color ink) {
+        int64_t x=-horizontal_;
+        for (int col=0;col<int(table_.columns.size()) && x<width_;++col) {
+            int w=std::max(1L,std::lround(table_.columns[col].width*scale_));
+            if (x+w>0) p.text({int(x)+3,y,std::max(0,w-6),line_},row<0 ? table_.columns[col].title : table_.cell(row,col),ink);
+            x+=w;
+        }
+    };
+    if (type_==Type::table) {p.fill({0,0,width_,line_},colors.surface); cells(-1,0,colors.text);}
+    for (int pos=first_,y=header();pos<count() && y<height_;++pos,y+=line_) {
+        const int row=rowAt(pos); bool sel=row==selected_;
+        Color bg=sel ? colors.selection : colors.background, ink=sel ? colors.onSelection : colors.text;
+        if (sel) p.fill({0,y,width_,line_},bg);
+        if (type_==Type::table) {cells(row,y,ink); continue;}
+        if (type_==Type::list) {p.text({3,y,width_,line_},options_[row],ink); continue;}
+        int left=tree_.depth[row]*line_-horizontal_;
+        auto& n=tree_.nodes[row];
+        if (!tree_.children[row].empty()) p.text({left,y,line_,line_},tree_.expanded[row]?L"▾":L"▸",ink);
+        left+=line_;
+        auto icon=tree_.expanded[row] && n.expandedIcon ? n.expandedIcon : n.icon;
+        int side=std::max(1,line_-4);
+        if (icon) {
+            if (auto* image=icon->rasterFor(int(side*density));image && left+side>0 && left<width_) p.image({left,y+2,side,side},*image,bg);
+            left+=line_;
+        }
+        if (left<width_) p.text({left,y,width_-left,line_},n.text,ink);
+    }
+    auto t=thumb();
+    if (t.w) p.fill(t,colors.muted);
+    Color border=focus ? colors.accent : colors.border;
+    p.fill({0,0,width_,1},border); p.fill({0,height_-1,width_,1},border);
+    p.fill({0,0,1,height_},border); p.fill({width_-1,0,1,height_},border);
+}
+}
