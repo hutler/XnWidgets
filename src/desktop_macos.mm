@@ -723,6 +723,10 @@ public:
             NSString* caption = [NSString stringWithUTF8String:text.c_str()];
             return int(std::ceil([caption sizeWithAttributes:@{NSFontAttributeName:font}].width));
         });
+        if (model.fitInitialHeight && content==content.window.contentView) {
+            const int width=int(NSWidth(content.bounds));
+            [content.window setContentSize:NSMakeSize(width,std::max(1,model.preferredHeight(width)))];
+        }
         if (content==content.window.contentView && !model.ports.empty())
             content.window.contentMinSize=NSMakeSize(model.root.naturalWidth+2*model.padding,
                 model.root.naturalHeight-model.root.compressHeight+2*model.padding);

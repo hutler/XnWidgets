@@ -151,6 +151,7 @@ public:
             if (standalone && role==ButtonRole::cancel) { close(); return true; }
             return false;
         };
+        fitInitialHeight=standalone && form.height<=0;
         if (standalone) { host.topmost(form.topmost); host.setMenus(form.menus); }
         refresh();
         if (!standalone) return;
@@ -325,6 +326,7 @@ public:
     int result = 0;
 private:
     Form form;
+    bool fitInitialHeight=false;
     desktop::Window& host;
     std::vector<Widget*> controls;
     std::map<Id,std::shared_ptr<detail::TileGrid>> grids;
@@ -433,6 +435,8 @@ private:
         const auto& p = dark ? theme.dark : theme.light;
         auto px = [&](int n) { return std::max(0, static_cast<int>(std::lround(n * form.scale / 100))); };
         desktop::Content content;
+        content.fitInitialHeight=fitInitialHeight;
+        fitInitialHeight=false;
         if (theme.mode!=ThemeMode::system) content.darkAppearance=dark;
         content.artwork = theme.artwork;
         content.scale = form.scale / 100;
@@ -613,9 +617,7 @@ bool supported(const Widget& w) {
 }
 
 bool supportsDesktopForm(const Form& form) {
-    const auto root=form.content.type;
-    return (container(root) || root==Type::section || root==Type::splitter || root==Type::tabs || root==Type::groupBox || root==Type::scrollArea) && form.menus.empty() &&
-           std::isfinite(form.scale) && form.scale>0 && supported(form.content);
+    return form.menus.empty() && std::isfinite(form.scale) && form.scale>0 && supported(form.content);
 }
 
 std::unique_ptr<FormView> mountDesktopForm(Form form, desktop::Window& window) {
@@ -626,13 +628,10 @@ std::unique_ptr<FormView> mountDesktopForm(Form form, desktop::Window& window) {
 
 namespace {
 int runForm(Form form,desktop::Window* owner) {
-    auto menus=std::move(form.menus);
-    form.menus.clear();
-    if (!supportsDesktopForm(form)) {
+    if (!std::isfinite(form.scale) || form.scale<=0 || !supported(form.content)) {
         std::fputs("XnWidgets: unsupported desktop form or scale.\n", stderr);
         return 1;
     }
-    form.menus=std::move(menus);
     int height = form.height;
     if (height <= 0) height=2*std::max(0,form.padding)+rowHeight(form.content);
     std::unique_ptr<BasicView> view;

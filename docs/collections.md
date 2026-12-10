@@ -1,10 +1,10 @@
-# Windows collection widgets
+# Desktop collection widgets
 
-Link `xn_ui` and include `xn/ui.hpp` to display these widgets on Windows. The [gallery](../examples/gallery.cpp) hosts a property grid, a tree with folder icons and a virtual table of 100,000 editable documents.
+Link `xn_ui` and include `xn/ui.hpp` to display these widgets on Windows, Linux/X11 and macOS. The [gallery](../examples/gallery.cpp) hosts a property grid, a tree with folder icons and a virtual table of 100,000 editable documents.
 
 `propertyGrid` accepts label/editor pairs. Editors retain their usual IDs and `FormView` events. Give grids the same label width to align columns across collapsible `section` groups.
 
-On Windows, a `treeView` can accept updates while its form is open. Give each `TreeNode` a unique positive `id` that identifies the same object across updates. In each snapshot, `parent` is the index of an earlier row, or −1 for a root. Trees created with the original index-only API continue to work.
+A `treeView` can accept updates while its form is open. Give each `TreeNode` a unique positive `id` that identifies the same object across updates. In each snapshot, `parent` is the index of an earlier row, or −1 for a root. Trees created with the original index-only API continue to work.
 
 ```cpp
 std::vector<xn::ui::TreeNode> rows{{-1, L"Scene", {}, {}, 10}, {0, L"Light", {}, {}, 42}};
@@ -19,7 +19,7 @@ auto objectId = view.selectedTreeId(1);    // 42
 
 For virtual tables with editable rows, see the [keyed table walkthrough](build-a-tool.md).
 
-Use `view.setTreeText(tree, objectId, label)` to rename one keyed node. It keeps existing native items, including the selected item, and updates children that have yet to be expanded. Use `setTreeNodes` when filtering, inserting or reordering rows.
+Use `view.setTreeText(tree, objectId, label)` to rename one keyed node. It preserves selection and updates children in collapsed branches. Use `setTreeNodes` when filtering, inserting or reordering rows.
 
 After changing a record read by an existing virtual table's cell callback, call `view.refreshTableRow(table, recordId)` on the UI thread. The table requests that row's current values on repaint. Keep the provider's data alive for the lifetime of the table. Both keyed operations return false for an unknown ID.
 

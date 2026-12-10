@@ -136,6 +136,14 @@ int main() {
         layoutView->setProgressValue(20,130);
         require(!layoutView->checked(16) && layoutView->progressValue(20)==100 && changes==std::vector<Id>{18,16},
                 "user activation notifies and programmatic updates are silent");
+        Form single;
+        single.content=textField(30,L"Root field");
+        require(supportsDesktopForm(single),"a standalone control can be the form root");
+        Form wrapping;
+        wrapping.padding=0;
+        wrapping.content=flow({button(31,L"One"),button(32,L"Two"),button(33,L"Three")},4);
+        auto wrappingView=mountDesktopForm(std::move(wrapping),host);
+        require(c.preferredHeight(120)==3*32+2*4 && c.preferredHeight(300)==32,"auto height uses the available width");
         return 0;
     } catch (const std::exception& e) {std::cerr<<e.what()<<'\n'; return 1;}
 }

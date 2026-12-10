@@ -89,6 +89,10 @@ public:
         content_ = content;
         for (size_t i=0;i<std::min(content_.ports.size(),oldPorts.size());++i) content_.ports[i].offset=oldPorts[i].offset;
         content_.measure(content_.root,[this](const std::string& text) { return textWidth(text); });
+        if (!embedded_ && content_.fitInitialHeight) {
+            int target=std::max(1,content_.preferredHeight(width_)+menuHeight());
+            if (target!=height_) XResizeWindow(display,handle,width_,target);
+        }
         if (!embedded_ && !content_.ports.empty()) {
             XSizeHints hints{};
             hints.flags=PMinSize;

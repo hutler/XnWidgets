@@ -28,4 +28,4 @@ Creation can precede the first nonempty layout. Allocate size-dependent buffers 
 
 `onTick` runs before panel frames and continues when all native panels are hidden. `onFrame` runs for active, shown, non-minimized panels with a positive drawable size. Covering a window with another application does not imply that it is hidden. Callbacks run serially on the UI thread. Requested intervals are best effort.
 
-The Linux/X11 and macOS workspace in this version hosts native panels and painted surfaces, including tab groups, splits, float/redock, show/hide, reset and layout-file persistence. Windows also hosts forms and supports View-menu configuration. Call `Workspace::requestClose()` for an application-wide exit. [Contract test](../tests/native_viewport.cpp)
+Windows, Linux/X11 and macOS host native panels, painted surfaces and forms. All three support tab groups, splits, float/redock, View menus, show/hide, reset and layout-file persistence. Call `Workspace::requestClose()` for an application-wide exit. [Contract test](../tests/native_viewport.cpp)

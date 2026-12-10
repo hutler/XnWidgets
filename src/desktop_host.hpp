@@ -106,6 +106,10 @@ struct Content {
     std::uint32_t background = 0xffffff, accent = 0;
     std::shared_ptr<const ui::SkinArtwork> artwork;
     double scale = 1;
+    bool fitInitialHeight=false;
+    int preferredHeight(int width) const {
+        return 2*padding+heightAt(root,std::max(0,width-2*padding));
+    }
     std::optional<bool> darkAppearance;
     template<class MeasureText>
     void measure(FormNode& node, const MeasureText& textWidth) {
