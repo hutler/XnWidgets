@@ -19,6 +19,10 @@ std::string utf8(const std::wstring& text) {
 bool editable(Type t) { return t == Type::textField || t == Type::numberField || t == Type::multiline; }
 bool container(Type t) { return t==Type::row || t==Type::column || t==Type::toolbar; }
 int rowHeight(const Widget& w) {
+    if (w.type==Type::splitter) {
+        const int a=rowHeight(w.children[0]),b=rowHeight(w.children[1]);
+        return w.splitAxis==Axis::horizontal ? std::max(a,b) : std::max(a,w.split.minFirst)+splitterThickness+std::max(b,w.split.minSecond);
+    }
     if (w.type==Type::groupBox) return 36+rowHeight(w.children.front());
     if (w.type==Type::scrollArea) return std::min(std::max(1,w.minViewportHeight),rowHeight(w.children.front()));
     if (w.type==Type::tabs) {
@@ -69,6 +73,12 @@ public:
             auto& w=*controls.at(i);
             if (w.enabled && w.type==Type::comboBox && index>=0 && size_t(index)<w.options.size())
                 selectOption(w,index,true);
+        };
+        host.divide=[this](int i,double value) {
+            auto& w=*controls.at(i);
+            if (!w.enabled || w.type!=Type::splitter || w.split.ratio==value) return;
+            w.split.ratio=normalizedRatio(value); refresh();
+            if (w.id && form.onChange) form.onChange(*this,w.id);
         };
         host.slide=[this](int i,int value) {
             auto& w=*controls.at(i);
@@ -171,6 +181,19 @@ public:
         if (w->type==Type::tabs) selectPage(*w,index,false);
         if (w->type==Type::comboBox) selectOption(*w,index,false);
     }
+    std::optional<double> splitRatio(Id id) const override {
+        auto* w=find(id);
+        return w && w->type==Type::splitter ? std::optional<double>(w->split.ratio) : std::nullopt;
+    }
+    void setSplitRatio(Id id,double value) override {
+        auto* w=find(id);
+        if (!w || w->type!=Type::splitter) return;
+        value=normalizedRatio(value);
+        if (w->split.ratio!=value) {
+            w->split.ratio=value; refresh();
+            if (form.onChange) form.onChange(*this,id);
+        }
+    }
     void setTitle(const std::wstring& title) override { host.setTitle(utf8(title)); }
     void setTopmost(bool value) override { host.topmost(value); }
     void setScale(double percent) override {
@@ -223,9 +246,10 @@ private:
         }
     }
     void collect(Widget& w) {
-        if (w.type==Type::groupBox) controls.push_back(&w);
+        if (w.type==Type::splitter) w.split.ratio=normalizedRatio(w.split.ratio);
+        if (w.type==Type::groupBox || w.type==Type::splitter) controls.push_back(&w);
         if (w.type==Type::tabs) controls.insert(controls.end(),w.children.size(),&w);
-        if (container(w.type) || w.type==Type::groupBox || w.type==Type::tabs || w.type==Type::scrollArea) {
+        if (container(w.type) || w.type==Type::splitter || w.type==Type::groupBox || w.type==Type::tabs || w.type==Type::scrollArea) {
             for (auto& child : w.children) collect(child);
         } else if (w.type!=Type::space) {
             controls.push_back(&w);
@@ -304,6 +328,15 @@ private:
             desktop::FormNode node;
             node.grow=w.grow;
             enabled=enabled && w.enabled;
+            if (w.type==Type::splitter) {
+                node.kind=desktop::FormNode::split; node.horizontal=w.splitAxis==Axis::horizontal;
+                node.gap=px(splitterThickness); node.minFirst=px(w.split.minFirst); node.minSecond=px(w.split.minSecond);
+                node.item=int(content.items.size());
+                content.items.push_back({"",false,enabled,0,0,p.background,p.accent,p.border});
+                content.items.back().divider=desktop::DividerState{node.horizontal,normalizedRatio(w.split.ratio)};
+                for (auto& child:w.children) node.children.push_back(self(self,child,false,enabled));
+                return node;
+            }
             if (w.type==Type::tabs) {
                 node.kind=desktop::FormNode::pages; node.selected=w.selectedIndex;
                 desktop::FormNode bar;
@@ -427,6 +460,7 @@ bool supported(const Widget& w) {
         return std::isfinite(r.minimum) && std::isfinite(r.maximum) && std::isfinite(r.step) && r.minimum<=r.maximum && r.step>0;
     }
     if (w.type==Type::slider) return w.sliderMin<=w.sliderPosition && w.sliderPosition<=w.sliderMax;
+    if (w.type==Type::splitter) return w.children.size()==2 && std::all_of(w.children.begin(),w.children.end(),supported);
     if (w.type==Type::tabs) return w.options.size()==w.children.size() && std::all_of(w.children.begin(),w.children.end(),supported);
     if (w.type==Type::groupBox || w.type==Type::scrollArea) return w.children.size()==1 && supported(w.children.front());
     if (w.type==Type::toolbar) return std::all_of(w.children.begin(),w.children.end(),
@@ -439,7 +473,7 @@ bool supported(const Widget& w) {
 
 bool supportsDesktopForm(const Form& form) {
     const auto root=form.content.type;
-    return (root==Type::column || root==Type::row || root==Type::tabs || root==Type::groupBox || root==Type::scrollArea) && form.menus.empty() &&
+    return (root==Type::column || root==Type::row || root==Type::splitter || root==Type::tabs || root==Type::groupBox || root==Type::scrollArea) && form.menus.empty() &&
            std::isfinite(form.scale) && form.scale>0 && supported(form.content);
 }
 

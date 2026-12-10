@@ -1,5 +1,4 @@
 #include "xn/ui.hpp"
-#include <windows.h>
 #include <cmath>
 #include <utility>
 
@@ -49,6 +48,6 @@ Form splitterDemo() {
 }
 }
 
-int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+int runExample() {
     return xn::ui::run(splitterDemo());
 }

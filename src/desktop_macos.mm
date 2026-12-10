@@ -318,6 +318,63 @@ static bool routeFormTab(NSView* sender,NSEvent* event) {
     [box scrollRectToVisible:box.bounds];
     return true;
 }
+@interface XNFormDivider : NSControl {
+@public
+    xn::desktop::DividerState state;
+    NSColor* line;
+    NSColor* accent;
+@private
+    bool tracking;
+    double initialRatio;
+    CGFloat inset;
+}
+@end
+@implementation XNFormDivider
+- (BOOL)isFlipped { return YES; }
+- (BOOL)acceptsFirstResponder { return self.enabled; }
+- (void)resetCursorRects {
+    if (self.enabled) [self addCursorRect:self.bounds cursor:state.horizontal ? NSCursor.resizeLeftRightCursor : NSCursor.resizeUpDownCursor];
+}
+- (void)drawRect:(NSRect)dirty {
+    [(self.window.firstResponder==self ? accent : line) setFill];
+    auto r=self.bounds;
+    if (state.horizontal) { r.origin.x=std::floor(NSMidX(r)); r.size.width=1; }
+    else { r.origin.y=std::floor(NSMidY(r)); r.size.height=1; }
+    NSRectFill(r);
+}
+- (void)setRatio:(double)value {
+    auto* root=formRoot(self);
+    if (root && root->owner && root->owner->divide) root->owner->divide(int(self.tag),value);
+}
+- (CGFloat)axisPosition:(NSEvent*)e {
+    NSPoint p=[self convertPoint:e.locationInWindow fromView:nil];
+    return state.horizontal ? p.x : p.y;
+}
+- (void)mouseDown:(NSEvent*)e {
+    if (!self.enabled) return;
+    [self.window makeFirstResponder:self];
+    initialRatio=state.ratio; inset=[self axisPosition:e]; tracking=true;
+}
+- (void)mouseDragged:(NSEvent*)e {
+    if (tracking) [self setRatio:state.moved(int(std::lround([self axisPosition:e]-inset)))];
+}
+- (void)mouseUp:(NSEvent*)e { [self mouseDragged:e]; tracking=false; }
+- (void)cancelOperation:(id)sender {
+    if (tracking) { tracking=false; [self setRatio:initialRatio]; }
+}
+- (BOOL)becomeFirstResponder { self.needsDisplay=YES; return [super becomeFirstResponder]; }
+- (BOOL)resignFirstResponder {
+    [self cancelOperation:nil]; self.needsDisplay=YES;
+    return [super resignFirstResponder];
+}
+- (void)keyDown:(NSEvent*)e {
+    if (routeFormTab(self,e)) return;
+    if (e.keyCode==53 && tracking) { [self cancelOperation:nil]; return; }
+    int dir=e.keyCode==(state.horizontal ? 123 : 126) ? -1 : e.keyCode==(state.horizontal ? 124 : 125) ? 1 : 0;
+    if (dir) [self setRatio:state.moved(dir*std::max(1,state.range.handle))];
+    else [super keyDown:e];
+}
+@end
 @interface XNFormCombo : NSPopUpButton
 @end
 @implementation XNFormCombo
@@ -497,6 +554,7 @@ class AppKitWindow final : public Window {
             const auto& item=model.items[i];
             NSView* ctrl=controls[i];
             ctrl.hidden=!item.visible;
+            if (item.divider) ((XNFormDivider*)ctrl)->state=*item.divider;
             if (!item.visible) continue;
             auto* parent=parentFor(item.port);
             if (ctrl.superview!=parent) {
@@ -631,6 +689,8 @@ public:
                         [combo itemAtIndex:j].title=[NSString stringWithUTF8String:item.combo->options[j].c_str()];
                     combo.target=content; combo.action=@selector(comboChanged:);
                     ctrl=combo;
+                } else if (item.divider) {
+                    ctrl=[XNFormDivider new];
                 } else if (item.slider) {
                     auto* slider=[XNFormSlider new];
                     slider.continuous=YES;
@@ -682,6 +742,11 @@ public:
                 if (item.combo->index<0) [combo selectItem:nil];
                 else [combo selectItemAtIndex:item.combo->index];
                 combo.bezelColor=color(item.background);
+            } else if (item.divider) {
+                auto* divider=(XNFormDivider*)ctrl;
+                divider->line=color(item.border);
+                divider->accent=color(model.accent);
+                divider.needsDisplay=YES;
             } else if (item.slider) {
                 auto* slider=(NSSlider*)ctrl;
                 slider.minValue=item.slider->minimum;
@@ -742,7 +807,7 @@ public:
                 field.drawsBackground = YES;
                 field.backgroundColor = color(item.background);
             }
-            if (item.visible && item.enabled && !item.stepButton && (!item.tab || item.selected) && (item.button || item.combo || item.slider || item.editable || item.tiles)) {
+            if (item.visible && item.enabled && !item.stepButton && (!item.tab || item.selected) && (item.button || item.combo || item.divider || item.slider || item.editable || item.tiles)) {
                 NSView* target=item.editable ? ((XNEditorBox*)ctrl).editor : ctrl;
                 stops.lastObject.nextKeyView=target;
                 [stops addObject:target];

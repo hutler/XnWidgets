@@ -15,6 +15,7 @@
 #include <X11/Xutil.h>
 #include <X11/Xft/Xft.h>
 #include <X11/keysym.h>
+#include <X11/cursorfont.h>
 #include <algorithm>
 #include <map>
 #include <memory>
@@ -40,6 +41,8 @@ public:
         nameEditor_.reset();
         if (font_) XftFontClose(display, font_);
         if (draw_) XftDrawDestroy(draw_);
+        if (resizeX_) XFreeCursor(display,resizeX_);
+        if (resizeY_) XFreeCursor(display,resizeY_);
         XFreeGC(display, gc_);
         text_.reset();
         if (handle && !embedded_) XDestroyWindow(display, handle);
@@ -179,10 +182,11 @@ public:
                 content_.items[pressed_].tiles->cancel();
                 releaseTilePointer();
             }
+            if (!hasFocus_ && e.xfocus.mode==NotifyNormal) cancelDivider();
             if (!hasFocus_ && canFocus(pressed_) && content_.items[pressed_].slider) pressed_=-1;
             if (text_) text_->focus(hasFocus_ && canFocus(focus_) && content_.items[focus_].editable);
             paint(); break;
-        case UnmapNotify: if (comboPopup_) comboPopup_->close(); break;
+        case UnmapNotify: cancelDivider(); if (comboPopup_) comboPopup_->close(); break;
         case ConfigureNotify:
             if (comboPopup_) comboPopup_->close();
             width_=e.xconfigure.width; height_=e.xconfigure.height;
@@ -201,6 +205,9 @@ public:
             if (canFocus(pressed_) && content_.items[pressed_].slider) {
                 slideAt(pressed_,pointerX_); break;
             }
+            if (canFocus(pressed_) && content_.items[pressed_].divider) {
+                moveDivider(pressed_,pointerX_,pointerY_); break;
+            }
             int hovered = hit(pointerX_, pointerY_);
             if (canFocus(pressed_) && content_.items[pressed_].tiles) {
                 const auto& item=content_.items[pressed_];
@@ -211,10 +218,10 @@ public:
                 cursors_[focus_].move(position(pointerX_,pointerY_),true);
                 paint(); break;
             }
-            if (hovered != hover_) { hover_ = hovered; paint(); }
+            if (hovered != hover_) { hover_ = hovered; updateCursor(hovered); paint(); }
             break;
         }
-        case LeaveNotify: pointerX_ = pointerY_ = hover_ = -1; paint(); break;
+        case LeaveNotify: updateCursor(-1); pointerX_ = pointerY_ = hover_ = -1; paint(); break;
         case ButtonPress:
             if (e.xbutton.button==Button3) {
                 const int i=hit(e.xbutton.x,e.xbutton.y);
@@ -253,6 +260,12 @@ public:
                 }
                 pressed_ = hit(e.xbutton.x, e.xbutton.y);
                 focus(pressed_);
+                if (canFocus(pressed_) && content_.items[pressed_].divider) {
+                    const auto& item=content_.items[pressed_];
+                    dividerStart_=item.divider->ratio;
+                    dividerInset_=item.divider->horizontal ? e.xbutton.x-item.left : e.xbutton.y-item.top;
+                    break;
+                }
                 if (canFocus(pressed_) && content_.items[pressed_].slider) {
                     slideAt(pressed_,e.xbutton.x); break;
                 }
@@ -287,6 +300,9 @@ public:
                 releaseTilePointer();
                 dragging_=false;
                 pressed_ = -1;
+                if (canFocus(clicked) && content_.items[clicked].divider) {
+                    moveDivider(clicked,e.xbutton.x,e.xbutton.y); break;
+                }
                 if (canFocus(clicked) && content_.items[clicked].slider) {
                     slideAt(clicked,e.xbutton.x); break;
                 }
@@ -304,6 +320,7 @@ public:
             break;
         case KeyPress: {
             KeySym key = XLookupKeysym(&e.xkey, 0);
+            if (key==XK_Escape && cancelDivider()) break;
             if ((key==XK_Menu || (key==XK_F10 && (e.xkey.state&ShiftMask))) && canFocus(focus_)) {
                 const auto& item=content_.items[focus_];
                 if (item.tiles && item.tiles->keyboardContext([&](int x,int y) {
@@ -322,6 +339,11 @@ public:
                         std::clamp(item.combo->index+(key==XK_Down ? 1 : -1),0,last);
                     if (choose) choose(focus_,next);
                     break;
+                }
+                if (item.divider) {
+                    const auto& d=*item.divider;
+                    const int dir=key==(d.horizontal ? XK_Left : XK_Up) ? -1 : key==(d.horizontal ? XK_Right : XK_Down) ? 1 : 0;
+                    if (dir && divide) { divide(focus_,d.moved(dir*std::max(1,d.range.handle))); break; }
                 }
                 if (item.slider && sliderKey(focus_,*item.slider,key)) break;
                 if (item.steppable && (key==XK_Up || key==XK_Down) && stepNumber) {
@@ -548,9 +570,32 @@ private:
         default: return {};
         }
     }
+    Cursor resizeX_=None, resizeY_=None;
+    int dividerInset_=0;
+    double dividerStart_=0;
+    void updateCursor(int i) {
+        if (canFocus(i) && content_.items[i].divider) {
+            bool horizontal=content_.items[i].divider->horizontal;
+            auto& cursor=horizontal ? resizeX_ : resizeY_;
+            if (!cursor) cursor=XCreateFontCursor(display,horizontal ? XC_sb_h_double_arrow : XC_sb_v_double_arrow);
+            XDefineCursor(display,handle,cursor);
+        } else XUndefineCursor(display,handle);
+    }
+    void moveDivider(int i,int x,int y) {
+        const auto& item=content_.items[i];
+        const int offset=item.divider->horizontal ? x-item.left : y-item.top;
+        if (divide && offset!=dividerInset_) divide(i,item.divider->moved(offset-dividerInset_));
+    }
+    bool cancelDivider() {
+        if (!canFocus(pressed_) || !content_.items[pressed_].divider) return false;
+        int i=pressed_;
+        pressed_=-1;
+        if (divide) divide(i,dividerStart_);
+        return true;
+    }
     bool canFocus(int i) const {
         return i >= 0 && static_cast<size_t>(i) < content_.items.size() &&
-               (content_.items[i].button || content_.items[i].combo || content_.items[i].editable || content_.items[i].slider || content_.items[i].tiles) &&
+               (content_.items[i].button || content_.items[i].combo || content_.items[i].editable || content_.items[i].divider || content_.items[i].slider || content_.items[i].tiles) &&
                content_.items[i].visible && content_.items[i].enabled;
     }
     int hit(int x, int y) const {
@@ -828,6 +873,13 @@ private:
             const bool focused = static_cast<int>(i) == focus_, pressed = static_cast<int>(i) == pressed_;
             const auto background = pressed && item.button ? content_.accent : item.background;
             const int row = !item.enabled ? 3 : (item.selected || (item.editable ? focused && hasFocus_ : pressed)) ? 2 : static_cast<int>(i) == hover_ ? 1 : 0;
+            if (item.divider) {
+                const bool horizontal=item.divider->horizontal;
+                XSetForeground(display,gc_,color(focused && hasFocus_ ? content_.accent : item.border).pixel);
+                XFillRectangle(display,handle,gc_,x+(horizontal ? w/2 : 0),item.top+(horizontal ? 0 : item.height/2),
+                               horizontal ? 1 : w,horizontal ? item.height : 1);
+                continue;
+            }
             if (item.slider) { paintSlider(item,focused); continue; }
             if (item.group) {
                 XSetForeground(display,gc_,color(item.border).pixel);

@@ -9,6 +9,7 @@
 #include <memory>
 #include <algorithm>
 #include "form_axis.hpp"
+#include "split_layout.hpp"
 namespace xn::dock { struct NativeHandle; }
 
 #ifdef __linux__
@@ -43,6 +44,12 @@ struct ComboState {
     std::vector<std::string> options;
     int index;
 };
+struct DividerState {
+    bool horizontal;
+    double ratio;
+    ui::SplitRange range{};
+    double moved(int delta) const { return range.moved(range.first(ratio)+delta,ratio); }
+};
 struct Item {
     std::string text;
     bool button, enabled;
@@ -65,6 +72,7 @@ struct Item {
     bool steppable=false, stepButton=false;
     std::optional<ComboState> combo;
     bool swatch=false;
+    std::optional<DividerState> divider;
     FormRect rect() const { return {left,top,width,height}; }
 };
 struct FormNode {
@@ -72,7 +80,8 @@ struct FormNode {
     int item = -1, gap = 0;
     bool horizontal = false, grow = false;
     int naturalWidth = 0, naturalHeight = 0,compressHeight=0;
-    enum Kind { linear, group, pages, scroll } kind=linear;
+    int minFirst=0,minSecond=0;
+    enum Kind { linear, group, pages, scroll, split } kind=linear;
     int port=-1,selected=-1,inset=0,header=0;
 };
 struct ScrollPort {
@@ -92,7 +101,7 @@ struct Content {
     std::optional<bool> darkAppearance;
     template<class MeasureText>
     void measure(FormNode& node, const MeasureText& textWidth) {
-        if (node.item >= 0 && node.kind!=FormNode::group) {
+        if (node.item >= 0 && node.kind==FormNode::linear) {
             const auto& item = items[node.item];
             if (item.combo) {
                 for (const auto& option : item.combo->options)
@@ -108,6 +117,12 @@ struct Content {
             measure(child, textWidth);
             along += node.horizontal ? child.naturalWidth : child.naturalHeight;
             across = std::max(across, node.horizontal ? child.naturalHeight : child.naturalWidth);
+        }
+        if (node.kind==FormNode::split) {
+            const auto& a=node.children.front(); const auto& b=node.children.back();
+            node.naturalWidth=node.horizontal ? std::max(a.naturalWidth,node.minFirst)+node.gap+std::max(b.naturalWidth,node.minSecond) : across;
+            node.naturalHeight=node.horizontal ? across : std::max(a.naturalHeight,node.minFirst)+node.gap+std::max(b.naturalHeight,node.minSecond);
+            return;
         }
         if (node.kind==FormNode::group) {
             const auto& body=node.children.front();
@@ -151,6 +166,20 @@ struct Content {
     }
 private:
     void place(const FormNode& node, int x, int y, int width, int height,int port) {
+        if (node.kind==FormNode::split) {
+            auto& handle=items[node.item]; auto& d=*handle.divider;
+            const auto& a=node.children.front(); const auto& b=node.children.back();
+            d.range=ui::splitRange(node.horizontal?width:height,node.gap,
+                std::max(node.minFirst,node.horizontal?a.naturalWidth:a.naturalHeight),
+                std::max(node.minSecond,node.horizontal?b.naturalWidth:b.naturalHeight));
+            const int first=d.range.first(d.ratio),next=first+d.range.handle;
+            handle.left=x+(node.horizontal?first:0); handle.top=y+(node.horizontal?0:first);
+            handle.width=node.horizontal?d.range.handle:width; handle.height=node.horizontal?height:d.range.handle;
+            handle.visible=true; handle.port=port;
+            place(a,x,y,node.horizontal?first:width,node.horizontal?height:first,port);
+            place(b,x+(node.horizontal?next:0),y+(node.horizontal?0:next),node.horizontal?width-next:width,node.horizontal?height:height-next,port);
+            return;
+        }
         if (node.item >= 0) {
             auto& item = items[node.item];
             item.left=x; item.top=y; item.width=width; item.height=height;
@@ -211,6 +240,7 @@ public:
     std::function<void(int index)> activate;
     std::function<void(int index,int direction)> stepTab, stepNumber;
     std::function<void(int index,int value)> slide, choose;
+    std::function<void(int index,double ratio)> divide;
     std::function<void(int index, const std::string& value)> edited;
     std::function<void(int index)> editFinished;
     std::function<void()> closePanel;
