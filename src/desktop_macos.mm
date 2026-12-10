@@ -689,6 +689,15 @@ public:
                         [combo itemAtIndex:j].title=[NSString stringWithUTF8String:item.combo->options[j].c_str()];
                     combo.target=content; combo.action=@selector(comboChanged:);
                     ctrl=combo;
+                } else if (item.progress>=0) {
+                    auto* bar=[NSProgressIndicator new];
+                    bar.indeterminate=NO; bar.minValue=0; bar.maxValue=100;
+                    ctrl=bar;
+                } else if (item.checkbox || item.radio) {
+                    auto* button=[NSButton new];
+                    [button setButtonType:item.radio ? NSButtonTypeRadio : NSButtonTypeSwitch];
+                    button.target=content; button.action=@selector(pressed:);
+                    ctrl=button;
                 } else if (item.divider) {
                     ctrl=[XNFormDivider new];
                 } else if (item.slider) {
@@ -742,6 +751,12 @@ public:
                 if (item.combo->index<0) [combo selectItem:nil];
                 else [combo selectItemAtIndex:item.combo->index];
                 combo.bezelColor=color(item.background);
+            } else if (item.progress>=0) {
+                ((NSProgressIndicator*)ctrl).doubleValue=item.progress;
+            } else if (item.checkbox || item.radio) {
+                auto* button=(NSButton*)ctrl;
+                button.title=caption;
+                button.state=item.selected ? NSControlStateValueOn : NSControlStateValueOff;
             } else if (item.divider) {
                 auto* divider=(XNFormDivider*)ctrl;
                 divider->line=color(item.border);

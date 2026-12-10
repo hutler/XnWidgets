@@ -9,6 +9,7 @@
 #include <memory>
 #include <algorithm>
 #include "form_axis.hpp"
+#include "xn/ui.hpp"
 #include "split_layout.hpp"
 namespace xn::dock { struct NativeHandle; }
 
@@ -73,6 +74,8 @@ struct Item {
     std::optional<ComboState> combo;
     bool swatch=false;
     std::optional<DividerState> divider;
+    bool checkbox=false,radio=false;
+    int progress=-1;
     FormRect rect() const { return {left,top,width,height}; }
 };
 struct FormNode {
@@ -81,7 +84,9 @@ struct FormNode {
     bool horizontal = false, grow = false;
     int naturalWidth = 0, naturalHeight = 0,compressHeight=0;
     int minFirst=0,minSecond=0;
-    enum Kind { linear, group, pages, scroll, split } kind=linear;
+    enum Kind { linear, group, pages, scroll, split, tilesLayout, frame, section } kind=linear;
+    int columns=0; // Zero wraps cells at their natural width.
+    ui::BoxLayout box;
     int port=-1,selected=-1,inset=0,header=0;
 };
 struct ScrollPort {
@@ -109,7 +114,7 @@ struct Content {
             } else if (item.button) {
                 const int caption = textWidth(item.text) + fontSize * 2 + (item.icon ? item.iconSize + fontSize / 2 : 0);
                 node.naturalWidth = (item.iconOnly || item.stepButton) ? node.naturalHeight : std::max(node.naturalWidth, caption);
-            } else if (!item.editable && !item.tiles && !item.slider && !item.swatch) node.naturalWidth = textWidth(item.text);
+            } else if (!item.editable && !item.tiles && !item.slider && !item.swatch && item.progress<0) node.naturalWidth = textWidth(item.text);
             return;
         }
         int along = node.gap * std::max(0, static_cast<int>(node.children.size()) - 1), across = 0;
@@ -117,6 +122,26 @@ struct Content {
             measure(child, textWidth);
             along += node.horizontal ? child.naturalWidth : child.naturalHeight;
             across = std::max(across, node.horizontal ? child.naturalHeight : child.naturalWidth);
+        }
+        if (node.kind==FormNode::tilesLayout) {
+            int widest=0;
+            for (const auto& c:node.children) widest=std::max(widest,c.naturalWidth);
+            int cols=std::min(std::max(1,node.columns),std::max(1,int(node.children.size())));
+            node.naturalWidth=cols*widest+(cols-1)*node.gap;
+            node.naturalHeight=heightAt(node,node.naturalWidth);
+            return;
+        }
+        if (node.kind==FormNode::frame) {
+            const auto& b=node.box;
+            node.naturalWidth=bounded(node.children.front().naturalWidth+2*b.padding,b.minWidth,b.maxWidth);
+            node.naturalHeight=heightAt(node,node.naturalWidth);
+            return;
+        }
+        if (node.kind==FormNode::section) {
+            const auto& item=items[node.item];
+            node.naturalWidth=std::max(textWidth(item.text)+fontSize*3,item.selected ? across : 0);
+            node.naturalHeight=heightAt(node,node.naturalWidth);
+            return;
         }
         if (node.kind==FormNode::split) {
             const auto& a=node.children.front(); const auto& b=node.children.back();
@@ -165,7 +190,81 @@ struct Content {
         place(root,padding,padding,std::max(0,width-2*padding),std::max(0,height-2*padding),-1);
     }
 private:
+    static int bounded(int size,int minimum,int maximum) {
+        return std::max(minimum,maximum>0 ? std::min(maximum,size) : size);
+    }
+    static int fit(int extent,int natural,int low,int high,ui::Align align) {
+        return std::min(extent,bounded(align==ui::Align::stretch ? extent : natural,low,high));
+    }
+    static int alignOffset(int extent,int size,ui::Align align) {
+        return align==ui::Align::end ? extent-size : align==ui::Align::center ? (extent-size)/2 : 0;
+    }
+    template<class Cell>
+    int cells(const FormNode& node,int width,Cell cell) const {
+        if (node.children.empty()) return 0;
+        const int cols=std::clamp(node.columns,1,int(node.children.size()));
+        const int available=std::max(0,width-(cols-1)*node.gap);
+        int column=0,left=0,top=0,line=0;
+        for (const auto& child:node.children) {
+            if (column && (node.columns ? column==cols : left+child.naturalWidth>width)) {
+                top+=line+node.gap; left=column=line=0;
+            }
+            const int w=node.columns ? available/cols+(column<available%cols) : std::min(width,child.naturalWidth);
+            const int h=heightAt(child,w);
+            cell(child,FormRect{std::min(left,width),top,w,h});
+            line=std::max(line,h); left+=w+node.gap; ++column;
+        }
+        return top+line;
+    }
+    int heightAt(const FormNode& n,int width) const {
+        if (n.kind==FormNode::tilesLayout) return cells(n,width,[](const auto&,FormRect){});
+        if (n.kind==FormNode::frame) {
+            const auto& b=n.box;
+            int w=fit(width,n.naturalWidth,b.minWidth,b.maxWidth,b.horizontal);
+            return bounded(2*b.padding+heightAt(n.children.front(),std::max(0,w-2*b.padding)),b.minHeight,b.maxHeight);
+        }
+        if (n.kind==FormNode::section)
+            return n.header+(items[n.item].selected ? n.gap+heightAt(n.children.front(),width) : 0);
+        if (n.kind==FormNode::group) return n.header+n.inset+heightAt(n.children.front(),std::max(0,width-2*n.inset));
+        if (n.kind==FormNode::scroll) return std::min(n.header,heightAt(n.children.front(),width));
+        if (n.kind==FormNode::pages) {
+            int h=0;
+            for (size_t i=1;i<n.children.size();++i) h=std::max(h,heightAt(n.children[i],width));
+            return h+heightAt(n.children.front(),width);
+        }
+        if (n.kind==FormNode::split) {
+            const auto& a=n.children.front(); const auto& b=n.children.back();
+            if (!n.horizontal) return std::max(n.minFirst,heightAt(a,width))+n.gap+std::max(n.minSecond,heightAt(b,width));
+            auto range=ui::splitRange(width,n.gap,std::max(a.naturalWidth,n.minFirst),std::max(b.naturalWidth,n.minSecond));
+            int first=range.first(items[n.item].divider->ratio);
+            return std::max(heightAt(a,first),heightAt(b,range.available-first));
+        }
+        if (n.children.empty()) return n.naturalHeight;
+        ui::detail::FormAxis axis{std::max(0,width-n.naturalWidth),int(std::count_if(n.children.begin(),n.children.end(),[](auto& c){return c.grow;}))};
+        int h=n.horizontal ? 0 : n.gap*(int(n.children.size())-1),offset=0;
+        for (const auto& c:n.children) {
+            if (!n.horizontal) { h+=heightAt(c,width); continue; }
+            int w=axis.take(c.naturalWidth,c.grow,width-offset);
+            h=std::max(h,heightAt(c,w)); offset+=w+n.gap;
+        }
+        return h;
+    }
     void place(const FormNode& node, int x, int y, int width, int height,int port) {
+        if (node.kind==FormNode::tilesLayout) {
+            cells(node,width,[&](const auto& child,FormRect cell) {
+                place(child,x+cell.x,y+std::min(cell.y,height),cell.w,std::clamp(height-cell.y,0,cell.h),port);
+            });
+            return;
+        }
+        if (node.kind==FormNode::frame) {
+            const auto& b=node.box;
+            const int w=fit(width,node.naturalWidth,b.minWidth,b.maxWidth,b.horizontal);
+            const int h=fit(height,heightAt(node,w),b.minHeight,b.maxHeight,b.vertical);
+            place(node.children.front(),x+alignOffset(width,w,b.horizontal)+std::min(w,b.padding),
+                  y+alignOffset(height,h,b.vertical)+std::min(h,b.padding),
+                  std::max(0,w-2*b.padding),std::max(0,h-2*b.padding),port);
+            return;
+        }
         if (node.kind==FormNode::split) {
             auto& handle=items[node.item]; auto& d=*handle.divider;
             const auto& a=node.children.front(); const auto& b=node.children.back();
@@ -184,6 +283,11 @@ private:
             auto& item = items[node.item];
             item.left=x; item.top=y; item.width=width; item.height=height;
             item.visible=true; item.port=port;
+            if (node.kind==FormNode::section) {
+                item.height=std::min(height,node.header);
+                int top=std::min(height,item.height+node.gap);
+                if (item.selected) place(node.children.front(),x,y+top,width,height-top,port);
+            }
             if (node.kind==FormNode::group)
                 place(node.children.front(),x+node.inset,y+node.header,std::max(0,width-2*node.inset),
                       std::max(0,height-node.header-node.inset),port);
@@ -200,21 +304,24 @@ private:
             auto& p=ports[node.port];
             p.visible=true; p.parent=port; p.bounds={x,y,width,height};
             auto& child=node.children.front();
-            p.documentHeight=std::max(height,child.naturalHeight);
+            int bodyHeight=heightAt(child,width);
+            if (bodyHeight>height) bodyHeight=heightAt(child,std::max(0,width-node.inset));
+            p.documentHeight=std::max(height,bodyHeight);
             p.offset=std::clamp(p.offset,0,p.limit());
             place(child,0,0,std::max(0,width-(p.limit()?node.inset:0)),p.documentHeight,node.port);
             return;
         }
         const int extent = node.horizontal ? width : height;
-        ui::detail::FormAxis axis{std::max(0, extent - (node.horizontal ? node.naturalWidth : node.naturalHeight)),
+        const int natural=node.horizontal ? node.naturalWidth : heightAt(node,width);
+        ui::detail::FormAxis axis{std::max(0, extent - natural),
             static_cast<int>(std::count_if(node.children.begin(),node.children.end(),[](const FormNode& c){return c.grow;}))};
-        int offset=0,shortage=node.horizontal ? 0 : std::max(0,node.naturalHeight-height);
+        int offset=0,shortage=node.horizontal ? 0 : std::max(0,natural-height);
         for (const auto& child : node.children) {
             int shrink=std::min(shortage,child.compressHeight);
             shortage-=shrink;
-            const int length=axis.take(node.horizontal ? child.naturalWidth : child.naturalHeight-shrink,child.grow,extent-offset);
+            const int length=axis.take(node.horizontal ? child.naturalWidth : heightAt(child,width)-shrink,child.grow,extent-offset);
             if (node.horizontal) {
-                const int h=std::min(height,child.naturalHeight);
+                const int h=std::min(height,heightAt(child,length));
                 place(child,x+offset,y+(height-h)/2,length,h,port);
             } else place(child,x,y+offset,width,length,port);
             offset+=length+node.gap;

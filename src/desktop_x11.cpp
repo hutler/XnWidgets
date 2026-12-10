@@ -873,6 +873,33 @@ private:
             const bool focused = static_cast<int>(i) == focus_, pressed = static_cast<int>(i) == pressed_;
             const auto background = pressed && item.button ? content_.accent : item.background;
             const int row = !item.enabled ? 3 : (item.selected || (item.editable ? focused && hasFocus_ : pressed)) ? 2 : static_cast<int>(i) == hover_ ? 1 : 0;
+            if (item.progress>=0) {
+                int h=std::max(1,item.height/3), y=item.top+(item.height-h)/2;
+                XSetForeground(display,gc_,color(item.border).pixel);
+                XFillRectangle(display,handle,gc_,x,y,w,h);
+                XSetForeground(display,gc_,color(item.selection).pixel);
+                XFillRectangle(display,handle,gc_,x,y,int(int64_t(w)*item.progress/100),h);
+                continue;
+            }
+            if (item.checkbox || item.radio) {
+                const int size=std::min({w,item.height,content_.fontSize});
+                const int y=item.top+(item.height-size)/2;
+                XSetForeground(display,gc_,color(focused && hasFocus_ ? content_.accent : item.foreground).pixel);
+                if (item.radio) {
+                    XDrawArc(display,handle,gc_,x,y,size-1,size-1,0,360*64);
+                    if (item.selected && size>4) XFillArc(display,handle,gc_,x+2,y+2,size-4,size-4,0,360*64);
+                } else {
+                    XDrawRectangle(display,handle,gc_,x,y,size-1,size-1);
+                    if (item.selected) {
+                        XDrawLine(display,handle,gc_,x+2,y+size/2,x+size/2,y+size-3);
+                        XDrawLine(display,handle,gc_,x+size/2,y+size-3,x+size-2,y+2);
+                    }
+                }
+                if (draw_ && font_) XftDrawStringUtf8(draw_,&color(item.foreground),font_,x+size+pad(),
+                    item.top+(item.height+font_->ascent-font_->descent)/2,
+                    reinterpret_cast<const FcChar8*>(item.text.data()),int(item.text.size()));
+                continue;
+            }
             if (item.divider) {
                 const bool horizontal=item.divider->horizontal;
                 XSetForeground(display,gc_,color(focused && hasFocus_ ? content_.accent : item.border).pixel);

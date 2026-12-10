@@ -103,6 +103,39 @@ int main() {
         host.slide(hex+2,0xff);
         require(host.content.items[hex].text=="#123456" && !host.content.items[hex+2].enabled &&
                 changes.size()==4,"unfinished input is restored and a disabled picker keeps its value");
+        Form layout;
+        layout.padding=0;
+        layout.content=scrollArea(column({
+            flow({button(11,L"one"),button(12,L"two"),button(13,L"three")},4),
+            section(14,L"Fields",propertyGrid({{L"Caption",textField(15,L"value")}},66,3)),
+            grid(2,{checkBox(16,L"Check",false),radioButton(17,L"A",true,true),
+                    radioButton(18,L"B",false),radioButton(19,L"C",true,true)},4),
+            progressBar(20,25)
+        },3),100);
+        changes.clear();
+        layout.onChange=[&](FormView&,Id id){changes.push_back(id);};
+        require(supportsDesktopForm(layout),"containers and controls supported");
+        auto layoutView=mountDesktopForm(std::move(layout),host);
+        auto& c=host.content;
+        c.arrange(305,240);
+        require(c.items[2].top==c.items[0].top,"three buttons fit on a line");
+        c.arrange(195,120);
+        require(c.items[2].top>c.items[0].top && c.items[3].top>=c.items[2].top+c.items[2].height,
+                "wrapped flow reserves space for the next section");
+        require(c.items[4].width==66 && c.items[5].left==69,"property grid aligns editor after label");
+        require(c.items[6].top==c.items[7].top && c.items[8].top>c.items[6].top,"grid preserves two columns");
+        layoutView->focus(15);
+        layoutView->setChecked(14,false);
+        require(!c.items[5].visible && host.focused==3 && changes.empty(),"collapse rescues editor focus silently");
+        layoutView->focus(15);
+        require(layoutView->checked(14) && c.items[5].visible && layoutView->text(15)==L"value","focus expands containing section");
+        host.activate(8);
+        require(!layoutView->checked(17) && layoutView->checked(18) && layoutView->checked(19),"radio groups stay independent");
+        host.activate(6);
+        layoutView->setChecked(16,false);
+        layoutView->setProgressValue(20,130);
+        require(!layoutView->checked(16) && layoutView->progressValue(20)==100 && changes==std::vector<Id>{18,16},
+                "user activation notifies and programmatic updates are silent");
         return 0;
     } catch (const std::exception& e) {std::cerr<<e.what()<<'\n'; return 1;}
 }
