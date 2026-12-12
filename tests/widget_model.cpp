@@ -1,9 +1,18 @@
 #include "xn/ui.hpp"
 #include "xn/properties.hpp"
+#include "xn/extensions/search_field.hpp"
 #include <stdexcept>
 
 int main() {
     using namespace xn::ui;
+    const xn::SearchField search{40,41};
+    auto filter=search.widget(L"Reset",L"Camera");
+    if (filter.children.size()!=2 || filter.children[0].id!=40 || !filter.children[0].grow ||
+        filter.children[0].text!=L"Camera" || !filter.children[0].clearOnEscape ||
+        filter.children[1].id!=41 || filter.children[1].text!=L"Reset" || !filter.children[1].enabled ||
+        search.widget().children[1].enabled || textField(2,L"Name").clearOnEscape) return 13;
+    auto mixed=checkBox(44,L"Visible",CheckState::mixed);
+    if (!mixed.mixed || mixed.checked || checkBox(44,L"Visible",true).mixed) return 14;
     PropertyBinding<double> scale{[]{ return 1.; },[](double){ return true; }};
     auto scaleProperty = numberProperty(1,L"Scale",scale,{0.5,4,0.25});
     if (PropertySet({scaleProperty}).grid().children.empty()) return 9;

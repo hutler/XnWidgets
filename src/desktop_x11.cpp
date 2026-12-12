@@ -646,6 +646,11 @@ bool X11Window::editKey(XKeyEvent& e,KeySym key) {
         if (!item.multiline) return false;
         replace("\n"); return true;
     } else if (key==XK_Escape) {
+        if (item.clearOnEscape && !s.empty() && !(e.state&(ControlMask|ShiftMask|Mod1Mask|Mod4Mask))) {
+            cur.anchor=0; cur.caret=s.size();
+            replace({});
+            return true;
+        }
         return false;
     } else {
         if (ctrl || (e.state&Mod1Mask)) return false;

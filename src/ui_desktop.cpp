@@ -584,6 +584,7 @@ private:
             }
             item.editable = editable(w.type);
             item.navigateText = w.type==Type::textField && form.onTextNavigate;
+            item.clearOnEscape = w.type==Type::textField && w.clearOnEscape;
             if (w.type==Type::slider) {
                 item.slider=desktop::SliderState{w.sliderMin,w.sliderMax,w.sliderPosition};
                 item.selection=colors.accent;

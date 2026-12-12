@@ -1,6 +1,7 @@
 #include "automation_scenario.hpp"
 #include "xn/dock.hpp"
 #include "xn/extensions/multi_edit.hpp"
+#include "xn/extensions/search_field.hpp"
 #include "xn/history.hpp"
 #include "xn/properties.hpp"
 #include "object_store.hpp"
@@ -246,21 +247,18 @@ int runInspector(xn::dock::Workspace& workspace,const std::filesystem::path& dir
     auto nodes = treeNodes(objects);
     const auto row = std::find_if(nodes.begin(), nodes.end(), [selected](const auto& node) { return node.id == selected; });
     const int selectedRow = row == nodes.end() ? -1 : static_cast<int>(row - nodes.begin());
-    auto searchBox = ui::textField(searchField,L"");
-    searchBox.grow = true;
-    auto clear = ui::button(clearSearch,L"Clear");
-    clear.enabled = false;
-    hierarchy.content = ui::column({ui::label(searchCaption,searchLabel), ui::row({std::move(searchBox),std::move(clear)}),
+    const SearchField search{searchField,clearSearch};
+    hierarchy.content = ui::column({ui::label(searchCaption,searchLabel),search.widget(),
                                     ui::treeView(tree,std::move(nodes),selectedRow),historyButtons()});
     hierarchy.onChange = [&](ui::FormView& view, ui::Id control) {
         if (control == tree) { syncInspector(view); return; }
-        if (control != searchField) return;
+        if (!search.handleChange(view,control)) return;
         auto nextQuery = view.text(searchField);
         if (nextQuery == query) return;
         const auto currentId = view.selectedTreeId(tree);
         if (!beforeSearch) {
             auto viewport = view.treeViewport(tree);
-            if (!viewport) { view.setTextSilently(searchField,query); return; }
+            if (!viewport) { search.setSilently(view,query); return; }
             beforeSearch = inspector::TreeLocation{currentId,std::move(*viewport)};
         }
         auto rows = treeNodes(objects);
@@ -276,22 +274,19 @@ int runInspector(xn::dock::Workspace& workspace,const std::filesystem::path& dir
         }
         if (!view.setTreeNodes(tree,std::move(rows))) {
             if (query.empty()) beforeSearch.reset();
-            view.setTextSilently(searchField,query);
+            search.setSilently(view,query);
             return;
         }
         query = std::move(nextQuery);
         view.setSelectedTreeId(tree,target);
         view.setTreeViewport(tree,viewport);
         if (query.empty()) beforeSearch.reset();
-        view.setEnabled(clearSearch,!query.empty());
         view.setText(searchLabel,noMatches ? L"&Search by name (no matches)" : searchCaption);
         syncInspector(view); // Programmatic changes to the keyed tree are silent.
     };
     auto actionHandler = [&](ui::FormView& view, ui::Id action) {
-        if (action == clearSearch) {
-            view.setText(searchField,L"");
-            view.focus(searchField);
-        } else if (action==chooseGroup) {
+        if (search.handleAction(view,action)) return;
+        if (action==chooseGroup) {
             auto ids=pickGroup(view,objects,group.selection(),selected);
             if (!ids.empty()) selectGroup(std::move(ids));
         } else if (action==single) selectGroup({});
@@ -299,6 +294,13 @@ int runInspector(xn::dock::Workspace& workspace,const std::filesystem::path& dir
         else catalog.invoke(action);
     };
     hierarchy.onAction = actionHandler;
+    int queryChanges=0;
+    if (check) {
+        hierarchy.onChange=[&,filter=hierarchy.onChange](ui::FormView& view,ui::Id id) {
+            if (id==searchField) ++queryChanges;
+            filter(view,id);
+        };
+    }
 
     ui::Form inspector;
     inspector.content = ui::column({properties.grid(),ui::label(L"",errorLabel),
@@ -379,6 +381,12 @@ int runInspector(xn::dock::Workspace& workspace,const std::filesystem::path& dir
                     objects.at(100).name!=L"Shared" || !catalog.invoke(undo) ||
                     objects.at(cameraId).name!=L"Camera" || objects.at(lightId).name!=L"Key light" ||
                     objects.at(100).name!=L"Set dressing" || !inspectorView->text(nameField).empty())) outcome=25;
+                hierarchyView->setText(searchField,L"Camera");
+                if (!outcome && (queryChanges!=1 || selected!=cameraId)) outcome=26;
+                actionHandler(*hierarchyView,clearSearch);
+                actionHandler(*hierarchyView,clearSearch);
+                if (!outcome && (queryChanges!=2 || selected!=lightId || !query.empty() ||
+                    !hierarchyView->text(searchField).empty())) outcome=27;
             }
             workspace.requestClose();
         };

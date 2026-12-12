@@ -71,7 +71,7 @@ struct Item {
     int port=-1;
     bool visible=true,group=false,tab=false,toggle=false,selected=false;
     std::optional<SliderState> slider;
-    bool steppable=false, stepButton=false, navigateText=false;
+    bool steppable=false, stepButton=false, navigateText=false, clearOnEscape=false;
     std::optional<ComboState> combo;
     bool swatch=false;
     std::optional<DividerState> divider;

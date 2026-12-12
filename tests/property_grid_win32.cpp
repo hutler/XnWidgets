@@ -377,6 +377,22 @@ void checkWalkthrough(const wchar_t* exe, std::wstring& desktop) {
     auto typeSearch = [&](const wchar_t* text) {
         SendMessageW(search,WM_SETTEXT,0,reinterpret_cast<LPARAM>(text));
     };
+    auto searchFocused=[&] {
+        GUITHREADINFO info{sizeof(GUITHREADINFO)};
+        return GetGUIThreadInfo(GetWindowThreadProcessId(search,nullptr),&info) && info.hwndFocus==search;
+    };
+    const auto fullTreeCount=TreeView_GetCount(tree);
+    typeSearch(L"Camera");
+    require(TreeView_GetCount(tree)==0 && !IsWindowEnabled(name),"start Escape check on an empty result");
+    SendMessageW(hierarchy,WM_NEXTDLGCTL,reinterpret_cast<WPARAM>(search),TRUE);
+    require(searchFocused() && (SendMessageW(search,WM_GETDLGCODE,VK_ESCAPE,0)&DLGC_WANTMESSAGE),
+            "focused search claims Escape while there is text");
+    SendMessageW(search,WM_KEYDOWN,VK_ESCAPE,1);
+    require(value(search).empty() && !IsWindowEnabled(clear),"Escape clears filter and disables Clear");
+    require(searchFocused(),"Escape keeps focus in search");
+    require(value(name)==L"Rim light","Escape restores selection");
+    require(TreeView_GetCount(tree)==fullTreeCount,"Escape restores full tree");
+    require(!(SendMessageW(search,WM_GETDLGCODE,VK_ESCAPE,0)&DLGC_WANTMESSAGE),"empty field yields Escape");
     typeSearch(L"rOp 27");
     root = TreeView_GetRoot(tree);
     set = TreeView_GetChild(tree,root);
@@ -403,7 +419,7 @@ void checkWalkthrough(const wchar_t* exe, std::wstring& desktop) {
     set = TreeView_GetNextSibling(tree,light);
     foreground = TreeView_GetChild(tree,set);
     background = TreeView_GetNextSibling(tree,foreground);
-    require(value(search).empty() && !IsWindowEnabled(clear) && TreeView_GetSelection(tree) == light &&
+    require(value(search).empty() && searchFocused() && !IsWindowEnabled(clear) && TreeView_GetSelection(tree) == light &&
             value(name) == L"Rim light" && TreeView_GetFirstVisible(tree) == prop(foreground,20) &&
             std::abs(GetScrollPos(tree,SB_HORZ) - horizontal) <= 1 &&
             !(TreeView_GetItemState(tree,background,TVIS_EXPANDED) & TVIS_EXPANDED),

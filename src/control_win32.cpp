@@ -512,6 +512,14 @@ LRESULT CALLBACK Control::procedure(HWND w, UINT msg, WPARAM wp, LPARAM lp, UINT
         RemoveWindowSubclass(w, procedure, id);
         return DefSubclassProc(w, msg, wp, lp);
     }
+    if (wp==VK_ESCAPE && (msg==WM_GETDLGCODE || msg==WM_KEYDOWN) &&
+        c.widget->type==Type::textField && c.widget->clearOnEscape &&
+        GetKeyState(VK_CONTROL)>=0 && GetKeyState(VK_SHIFT)>=0 && GetKeyState(VK_MENU)>=0 &&
+        GetWindowTextLengthW(w)>0) {
+        if (msg==WM_GETDLGCODE) return DefSubclassProc(w,msg,wp,lp) | DLGC_WANTMESSAGE;
+        SetWindowTextW(w,L"");
+        return 0;
+    }
     if (c.stepButtons[1]) {
         if (msg == WM_SIZE || msg == WM_SETFONT || msg == WM_ENABLE) {
             const auto result = DefSubclassProc(w, msg, wp, lp);

@@ -159,6 +159,7 @@ struct Widget {
     // Native tree and table context requests, including keyboard invocation.
     std::function<void(MenuPoint)> onContext;
     bool mixed = false; // Check boxes only. User input resolves mixed to checked.
+    bool clearOnEscape = false; // Clear a nonempty single-line text field before dialog cancellation.
     bool showsIconOnly() const { return iconOnly && icon && icon->rasterFor(1); }
 };
 

@@ -22,7 +22,7 @@ cmake --build build/inspector --target XnObjectInspector
 ./build/inspector/XnObjectInspector
 ```
 
-Copy the contents of the [example directory](../examples/object-inspector) to start your own project. It contains the [application](../examples/object-inspector/main.cpp), [name search](../examples/object-inspector/tree_search.hpp), [property store](../examples/object-inspector/object_store.hpp) and [CMake project](../examples/object-inspector/CMakeLists.txt). Configure the copy with `cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DXNWIDGETS_SOURCE_DIR="C:/src/XnWidgets"`, substituting your checkout path. Link `xn_workspace`, `xn_properties`, `xn_history`, `xn_multi_edit` and `xn_automation` for this example. Run the [local automation check](automation.md) with `--automation-check` to exercise the mounted panels without saving any changes.
+Copy the contents of the [example directory](../examples/object-inspector) to start your own project. It contains the [application](../examples/object-inspector/main.cpp), [name search](../examples/object-inspector/tree_search.hpp), [property store](../examples/object-inspector/object_store.hpp) and [CMake project](../examples/object-inspector/CMakeLists.txt). Configure the copy with `cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DXNWIDGETS_SOURCE_DIR="C:/src/XnWidgets"`, substituting your checkout path. Link `xn_workspace`, `xn_properties`, `xn_history`, `xn_multi_edit`, `xn_search_field` and `xn_automation` for this example. Run the [local automation check](automation.md) with `--automation-check` to exercise the mounted panels without saving any changes.
 
 ## 2. Give objects stable IDs
 
@@ -49,6 +49,8 @@ if (!inspector) return;
 ```
 
 Call `properties.load(*inspector, objects.count(selected) != 0)` when the workspace opens and after selection changes. The loader populates fields silently and clears and disables them for a folder. Selecting a different object leaves document history untouched.
+
+The [search field](search-field.md) routes **Clear** and **Esc** through a single change handler. Save the tree viewport before the first nonempty query and restore it when the query becomes empty. Keep the matching rules in the application.
 
 ## 4. Send property edits back to the model
 
