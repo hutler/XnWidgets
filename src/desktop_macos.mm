@@ -22,7 +22,7 @@
 }
 @end
 
-static bool routeEditorStep(NSView* sender,NSInteger index,NSEvent* event);
+static bool routeEditorKey(NSView* sender,NSInteger index,NSEvent* event,bool navigate);
 @interface XNFormText : NSTextView
 @property BOOL multiline;
 @property BOOL steppable;
@@ -34,7 +34,7 @@ static bool routeEditorStep(NSView* sender,NSInteger index,NSEvent* event);
 - (void)keyDown:(NSEvent*)event {
     const auto modifiers=NSEventModifierFlagCommand|NSEventModifierFlagControl|NSEventModifierFlagShift|NSEventModifierFlagOption;
     if ((self.steppable || (self.navigateText && !self.hasMarkedText && !(event.modifierFlags&modifiers))) &&
-        routeEditorStep(self,self.itemIndex,event)) return;
+        routeEditorKey(self,self.itemIndex,event,self.navigateText)) return;
     if (!routeFormTab(self,event)) [super keyDown:event];
 }
 - (BOOL)becomeFirstResponder {
@@ -125,10 +125,13 @@ static XNContentView* formRoot(NSView* sender) {
     while (parent && ![parent isKindOfClass:XNContentView.class]) parent=parent.superview;
     return (XNContentView*)parent;
 }
-static bool routeEditorStep(NSView* sender,NSInteger index,NSEvent* event) {
-    if (event.keyCode!=126 && event.keyCode!=125) return false;
+static bool routeEditorKey(NSView* sender,NSInteger index,NSEvent* event,bool navigate) {
     auto* root=formRoot(sender);
-    if (!root || !root->owner || !root->owner->stepEditor) return false;
+    if (!root || !root->owner) return false;
+    // NSTextView can consume Escape and Return before the dialog buttons see them.
+    if (navigate && root->owner->dialogKey && (event.keyCode==53 || event.keyCode==36 || event.keyCode==76))
+        return root->owner->dialogKey(event.keyCode==53 ? ui::ButtonRole::cancel : ui::ButtonRole::accept);
+    if (!root->owner->stepEditor || (event.keyCode!=126 && event.keyCode!=125)) return false;
     root->owner->stepEditor(int(index),event.keyCode==126 ? -1 : 1);
     return true;
 }

@@ -463,7 +463,20 @@ void Control::paintEditBorder(HDC dc) const {
 }
 
 LRESULT Control::drawTableHeader(const NMCUSTOMDRAW& draw) const {
-    if (draw.dwDrawStage == CDDS_PREPAINT) return CDRF_NOTIFYITEMDRAW;
+    if (draw.dwDrawStage == CDDS_PREPAINT) return CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT;
+    if (draw.dwDrawStage == CDDS_POSTPAINT) {
+        // The native header paints the space beyond its last column in the system color.
+        HWND header = draw.hdr.hwndFrom;
+        RECT last{}, tail{};
+        GetClientRect(header, &tail);
+        if (Header_GetItemRect(header, Header_GetItemCount(header)-1, &last) && last.right < tail.right) {
+            tail.left = last.right;
+            auto old = SetDCBrushColor(draw.hdc, native(appearance->colors.raised));
+            FillRect(draw.hdc, &tail, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+            SetDCBrushColor(draw.hdc, old);
+        }
+        return CDRF_DODEFAULT;
+    }
     if (draw.dwDrawStage != CDDS_ITEMPREPAINT || !widget->table ||
         draw.dwItemSpec >= widget->table->columns.size()) return CDRF_DODEFAULT;
     auto& palette = appearance->colors;

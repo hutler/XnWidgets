@@ -105,14 +105,20 @@ void checkPalette(NSWindow* host,void (^finish)(bool)) {
     auto* timer=[NSTimer timerWithTimeInterval:.08 repeats:YES block:^(NSTimer* t) {
         NSWindow* dialog=NSApp.modalWindow;
         if (++ticks>50) {
-            NSLog(@"Palette timeout stage=%d title=%@ modal=%@",stage,host.title,dialog.title);
-            [t invalidate]; [dialog close]; finish(false); return;
+            NSLog(@"Palette timeout stage=%d title=%@ modal=%@ visible=%d first=%@ owner=%@ caret=%@",
+                  stage,host.title,dialog.title,dialog.visible,dialog.firstResponder,field.window.firstResponder,
+                  NSStringFromRange(field.selectedRange));
+            [t invalidate];
+            if (dialog) { [NSApp abortModal]; [dialog close]; }
+            [NSTimer scheduledTimerWithTimeInterval:.1 repeats:NO block:^(NSTimer*) { finish(false); }];
+            return;
         }
         if (stage%2==0) {
             if (![dialog.title isEqual:@"Command Palette"] || ![dialog.firstResponder isKindOfClass:NSTextView.class]) return;
             auto* search=(NSTextView*)dialog.firstResponder;
             NSString* query=stage==0 ? @"zzzz" : stage==2 ? @"тЕкСтУр" : @"New Asset";
             [search insertText:query replacementRange:NSMakeRange(0,0)];
+            NSLog(@"Palette stage=%d query=%@ key=%@",stage,search.string,NSApp.keyWindow.title);
             if (stage==4) {
                 postKey(dialog,NSDownArrowFunctionKey,125);
                 postKey(dialog,NSUpArrowFunctionKey,126);
