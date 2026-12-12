@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 if [[ ${1:-} != --private-display ]]; then
-    exec xvfb-run -a bash "$0" --private-display "$@"
+    exec xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' bash "$0" --private-display "$@"
 fi
 shift
 "$1" &

@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
-if [[ ${1:-} != --private ]]; then exec xvfb-run -a bash "$0" --private "$@"; fi
+if [[ ${1:-} != --private ]]; then
+    # Keep the display alive when the first xdotool probe disconnects before the app opens.
+    exec xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' bash "$0" --private "$@"
+fi
 shift
 "$1" &
 pid=$!
@@ -8,6 +11,12 @@ trap 'kill "$pid" 2>/dev/null || true' EXIT
 wait_for() {
     for ((attempt=0;attempt<80;attempt++)); do
         if "$@"; then return 0; fi
+        if ! kill -0 "$pid" 2>/dev/null; then
+            status=0
+            wait "$pid" || status=$?
+            echo "Studio Menus exited with status $status while waiting for $*" >&2
+            return 1
+        fi
         sleep .04
     done
     echo "Timed out: $*" >&2

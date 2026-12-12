@@ -134,13 +134,13 @@ void checkCatalogue() {
             require(commands == 2 && view.progressValue(amount) == 20, "toolbar and menu share one action");
             view.focus(step);
             std::array<BYTE, 256> original{}, pressed{};
-            GetKeyboardState(original.data());
-            pressed = original;
+            require(GetKeyboardState(original.data()), "save test thread keyboard state");
+            // The synthetic shortcut has no Shift or Alt, regardless of earlier input.
             pressed[VK_CONTROL] = 0x80;
-            SetKeyboardState(pressed.data());
+            require(SetKeyboardState(pressed.data()), "set test thread Ctrl modifier");
             PostMessageW(tool, WM_KEYDOWN, L'K', 1);
             drain(root);
-            SetKeyboardState(original.data());
+            require(SetKeyboardState(original.data()), "restore test thread keyboard state");
             require(commands == 3, "Ctrl+K dispatches once");
             view.setProgressValue(amount, 150);
             require(view.progressValue(amount) == 100, "progress upper bound");
