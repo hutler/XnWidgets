@@ -78,6 +78,8 @@ public:
             if (font_) XftFontClose(display, font_);
             std::string name = "sans:pixelsize=" + std::to_string(content.fontSize);
             font_ = XftFontOpenName(display, DefaultScreen(display), name.c_str());
+            // A menu action can itself change the scale. Keep its dispatcher alive.
+            if (comboPopup_) comboPopup_->setFont(font_);
         }
         cursors_.resize(content.items.size());
         for (size_t i=0;i<content.items.size();++i) if (content.items[i].editable) {
@@ -801,7 +803,10 @@ private:
                 text_->copy(s.substr(cur.begin(),cur.end()-cur.begin()),e.time);
                 if (key==XK_x) replace({});
             }
-        } else if (ctrl && key==XK_v) text_->paste(focus_,e.time);
+        } else if (ctrl && key==XK_v) {
+            if (auto local=text_->paste(focus_,e.time)) replace(std::move(*local));
+            return true;
+        }
         else if (ctrl && key==XK_a) { cur.anchor=0; cur.caret=s.size(); }
         else if (key==XK_Home) cur.move(ctrl ? 0 : lineStart(s,cur.caret),shift);
         else if (key==XK_End) cur.move(ctrl ? s.size() : lineEnd(s,cur.caret),shift);
@@ -1161,7 +1166,8 @@ int open(const std::string& title, int width, int height, const std::function<vo
     if (!window.closed) XMapWindow(d,handle);
     while (!window.closed) {
         XEvent event;
-        XNextEvent(d, &event);
+        if (parent) TextServices::nextDialogEvent(d,event);
+        else XNextEvent(d, &event);
         if (XFilterEvent(&event,None)) continue;
         if (event.type == ClientMessage && event.xclient.message_type == protocols &&
             static_cast<Atom>(event.xclient.data.l[0]) == deleteWindow) window.close();

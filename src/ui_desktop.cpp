@@ -20,6 +20,15 @@ std::string utf8(const std::wstring& text) {
 bool editable(Type t) { return t == Type::textField || t == Type::numberField || t == Type::multiline; }
 bool container(Type t) { return t==Type::row || t==Type::column || t==Type::toolbar || t==Type::grid || t==Type::flow || t==Type::frame; }
 bool checkable(Type t) { return t==Type::toggleButton || t==Type::checkBox || t==Type::radioButton || t==Type::section; }
+const Widget* dialogButton(const Widget& w,ButtonRole role) {
+    if (!w.enabled || (w.type==Type::section && !w.checked)) return nullptr;
+    if (w.type==Type::button && w.role==role) return &w;
+    for (size_t i=0;i<w.children.size();++i) {
+        if (w.type==Type::tabs && int(i)!=w.selectedIndex) continue;
+        if (auto* button=dialogButton(w.children[i],role)) return button;
+    }
+    return nullptr;
+}
 int rowHeight(const Widget& w) {
     if (w.type==Type::section) return 32+(w.checked ? 6+rowHeight(w.children.front()) : 0);
     if (w.type==Type::frame) {
@@ -144,7 +153,7 @@ public:
             if (form.onAction) form.onAction(*this,id);
         };
         host.dialogKey=[this,standalone](ButtonRole role) {
-            for (auto* w:controls) if (w->type==Type::button && w->role==role && w->enabled) {
+            if (auto* w=dialogButton(form.content,role)) {
                 if (form.onAction) form.onAction(*this,w->id);
                 return true;
             }

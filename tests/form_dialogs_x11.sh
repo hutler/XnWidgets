@@ -31,5 +31,25 @@ xdotool windowfocus --sync "$w" key ctrl+k
 d=$(visible '^Color$')
 xdotool windowfocus --sync "$d" key Escape
 visible '^Color cancelled$' >/dev/null
+for scale in 150 100; do
+    xdotool windowfocus --sync "$w" key ctrl+l
+    visible "^Scale $scale$" >/dev/null
+    xdotool key F10
+    for ((i=0;i<80;i++)); do if popup; then break; fi; sleep .04; done
+    popup || { echo "Missing menu at scale $scale" >&2; exit 1; }
+    xdotool key Escape
+done
+xdotool windowfocus --sync "$w" key ctrl+u
+visible '^Copy source$' >/dev/null
+xdotool key ctrl+a ctrl+c ctrl+e
+d=$(visible '^Edit value$')
+# A separate X client must also be able to read the parent selection during the dialog.
+[[ "$(timeout 3s xclip -selection clipboard -o)" == "Привет Ω" ]]
+xdotool windowfocus --sync "$d" key ctrl+a BackSpace ctrl+v Return
+visible '^17 Привет Ω$' >/dev/null
+xdotool windowfocus --sync "$w" key ctrl+e
+d=$(visible '^Edit value$')
+xdotool windowfocus --sync "$d" key ctrl+a ctrl+v Escape
+visible '^0 Привет Ω$' >/dev/null
 xdotool windowfocus --sync "$w" key ctrl+q
 wait "$pid"; trap - EXIT

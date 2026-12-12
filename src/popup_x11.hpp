@@ -113,6 +113,7 @@ class X11Popup {
     }
 public:
     X11Popup(Display* display, GC gc, XftFont* font) : display_(display), gc_(gc), font_(font) {}
+    void setFont(XftFont* font) { font_=font; }
     void close() {
         if (!window_) return;
         XUngrabPointer(display_,CurrentTime);

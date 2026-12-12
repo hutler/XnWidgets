@@ -2,6 +2,8 @@
 #include <X11/Xatom.h>
 #include <X11/Xutil.h>
 #include <clocale>
+#include <cerrno>
+#include <poll.h>
 #include <codecvt>
 #include <cstring>
 #include <locale>
@@ -9,6 +11,9 @@
 
 namespace xn::desktop {
 namespace {
+// A modal form has a separate connection. The UI thread still owns the clipboard
+// even when the copying field belongs to a sibling panel or an outer dialog.
+thread_local TextServices* clipboardOwner=nullptr;
 bool continuation(char c) { return (static_cast<unsigned char>(c) & 0xc0) == 0x80; }
 size_t utf16Units(const std::string& s) {
     size_t count = 0;
@@ -78,7 +83,11 @@ TextServices::TextServices(Display* d, ::Window w) : display_(d), window_(w),
     if (context_ && !XGetICValues(context_,XNFilterEvents,&mask,nullptr) && XGetWindowAttributes(d,w,&attr))
         XSelectInput(d,w,attr.your_event_mask|mask);
 }
-TextServices::~TextServices() { if (context_) XDestroyIC(context_); if (method_) XCloseIM(method_); }
+TextServices::~TextServices() {
+    if (clipboardOwner==this) clipboardOwner=nullptr;
+    if (context_) XDestroyIC(context_);
+    if (method_) XCloseIM(method_);
+}
 void TextServices::focus(bool active) {
     if (!context_) return;
     if (active) XSetICFocus(context_); else XUnsetICFocus(context_);
@@ -103,12 +112,33 @@ std::string TextServices::lookup(XKeyEvent& event, KeySym& sym) {
 }
 void TextServices::copy(const std::string& value,Time time) {
     copied_=value; XSetSelectionOwner(display_,clipboard_,window_,time);
+    if (XGetSelectionOwner(display_,clipboard_)==window_) clipboardOwner=this;
 }
 void TextServices::cancelPaste() { recipient_=-1; incremental_=false; incoming_.clear(); }
-void TextServices::paste(int field,Time time) {
-    if (recipient_>=0) return;
+std::optional<std::string> TextServices::paste(int field,Time time) {
+    if (recipient_>=0) return {};
+    // Avoid queuing a reply to a dialog that might be closed before it arrives.
+    if (clipboardOwner && XGetSelectionOwner(display_,clipboard_)==clipboardOwner->window_)
+        return clipboardOwner->copied_;
     recipient_=field; requestTime_=time; latin1_=false;
     XConvertSelection(display_,clipboard_,utf8_,transfer_,window_,time);
+    return {};
+}
+void TextServices::nextDialogEvent(Display* dialog,XEvent& event) {
+    auto* owner=clipboardOwner;
+    if (owner && owner->display_!=dialog) {
+        Display* d=owner->display_;
+        pollfd fds[]={{ConnectionNumber(dialog),POLLIN,0},{ConnectionNumber(d),POLLIN,0}};
+        // Only serve selection requests. Leave input and other callbacks suspended.
+        while (!XPending(dialog)) {
+            XEvent request;
+            if (XCheckTypedWindowEvent(d,owner->window_,SelectionRequest,&request)) {
+                std::string unused;
+                owner->selection(request,unused);
+            } else if (poll(fds,2,-1)<0 && errno!=EINTR) break;
+        }
+    }
+    XNextEvent(dialog,&event);
 }
 int TextServices::selection(XEvent& e,std::string& result) {
     if (e.type==SelectionRequest) {

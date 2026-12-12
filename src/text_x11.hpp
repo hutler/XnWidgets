@@ -1,6 +1,7 @@
 #pragma once
 #include <X11/Xlib.h>
 #include <algorithm>
+#include <optional>
 #include <string>
 
 namespace xn::desktop {
@@ -34,7 +35,9 @@ public:
     void focus(bool);
     std::string lookup(XKeyEvent&, KeySym&);
     void copy(const std::string&, Time);
-    void paste(int field, Time);
+    // Same-thread transfers complete immediately. Other owners reply via selection().
+    std::optional<std::string> paste(int field,Time);
+    static void nextDialogEvent(Display*,XEvent&);
     void cancelPaste();
     // Returns a field index only when its pending paste is complete.
     int selection(XEvent&, std::string& result);
