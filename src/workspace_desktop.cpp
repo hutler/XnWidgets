@@ -311,13 +311,15 @@ struct Session {
         return true;
     }
     void close(int host) {
-        auto it = hosts.find(host);
-        if (quit || it == hosts.end()) return;
+        if (quit || !hosts.count(host)) return;
         const bool primary = host == 1;
         const auto decision = callbacks.decide({primary ? CloseSource::primaryWindow : CloseSource::floatingWindow, primary});
         if (decision == CloseDecision::cancel) return;
         clearDrag();
         if (primary || decision == CloseDecision::exitWorkspace) { quit = true; return; }
+        // The application can redock the last tab or reset the layout while deciding.
+        auto it = hosts.find(host);
+        if (it == hosts.end()) return;
         auto* target = layout(hosts.at(1),platform->bounds(1)).front().group;
         auto merge = [&](auto& visit,Node& n)->void {
             if (n.first) { visit(visit,*n.first); visit(visit,*n.second); return; }
@@ -506,6 +508,7 @@ int Workspace::run(std::vector<std::vector<PanelId>> windows,const WorkspaceEven
     }
     if (ok) {
         s.platform->events.close=[&](int h){ s.close(h); };
+        s.platform->events.stopping=[&]{ return s.quit; };
         s.platform->events.resized=[&](int h){
             s.arrange(h);
             if (s.dragScreen) s.track(*s.dragScreen);

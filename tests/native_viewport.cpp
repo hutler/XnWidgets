@@ -3,6 +3,8 @@
 #include "xn/extensions/curves.hpp"
 #include <cstdio>
 #include <cmath>
+#include <chrono>
+#include <thread>
 #ifdef _WIN32
 #include "win32_demo.hpp"
 #elif defined(__APPLE__)
@@ -216,6 +218,67 @@ bool checkCommands() {
                           invoked.c_str(),appRequests,floatingRequests,closing,destroyed,ticks);
     return ok;
 }
+bool closeDuringLayoutChange(bool reset) {
+    using namespace std::chrono;
+    const auto path=std::filesystem::temp_directory_path() /
+        ("xn-close-"+std::to_string(steady_clock::now().time_since_epoch().count())+".layout");
+    bool ok=true;
+    for (bool restart : {false,true}) {
+        Workspace w(L"Close during layout change");
+        NativePanel main, inspector;
+        NativeHandle a{},b{};
+        main.onCreate=[&](auto& v){a=v.handle;};
+        inspector.onCreate=[&](auto& v){b=v.handle;};
+        if (!w.addPanel({1,L"Main",main}) || !w.addPanel({2,L"Inspector",inspector}) || !w.setLayoutFile(path)) return false;
+        int ticks=0, requests=0;
+        WorkspaceEvents events;
+        events.onOpened=[&]{
+            ok &= parent(a)!=0 && parent(a)==parent(b);
+            if (restart) w.requestClose();
+            else ok &= w.floatPanel(2) && parent(a)!=parent(b);
+        };
+        events.onCloseRequest=[&](CloseRequest r) {
+            if (r.source==CloseSource::floatingWindow) {
+                ++requests;
+                ok &= reset ? w.resetLayout() : w.dockPanel(2,1,Placement::tabs);
+            }
+            return CloseDecision::proceed;
+        };
+        events.onTick=[&]{
+            if (++ticks==2) closeWindow(b);
+            if (requests || ticks>50) {
+                ok &= requests==1 && parent(a)==parent(b);
+                w.requestClose();
+            }
+        };
+        // A corrupt saved layout would fall back to two distinct windows on restart.
+        ok &= (restart ? w.run({{1},{2}},events) : w.run({{1,2}},events))==0;
+        ok &= requests==(restart ? 0 : 1);
+    }
+    std::error_code ignored;
+    std::filesystem::remove(path,ignored);
+    if (!ok) std::fprintf(stderr,"close during %s failed\n",reset ? "reset" : "redock");
+    return ok;
+}
+#ifndef _WIN32
+bool slowFrame() {
+    Workspace w(L"Over-budget frames");
+    NativePanel panel;
+    int ticks=0,frames=0,commands=0;
+    panel.onFrame=[&](auto& v) {
+        if (++frames==3) postShortcut(v.handle,'S');
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    };
+    if (!w.addPanel({1,L"Viewport",panel}) ||
+        !w.setCommands({{{L'S'},[&]{++commands; w.requestClose();}}})) return false;
+    WorkspaceEvents events;
+    events.frameIntervalMs=1;
+    events.onTick=[&]{if (++ticks>120) w.requestClose();};
+    int result=w.run({{1}},events);
+    if (!commands) std::fprintf(stderr,"Input starved during %d frames\n",frames);
+    return !result && commands==1 && ticks<=120;
+}
+#endif
 bool check() {
     Workspace w(L"Native viewport contract");
     NativeViewport state;
@@ -244,7 +307,11 @@ bool check() {
     if (!(ok && !result && created==1 && destroyed==1 && ticks==9))
         std::fprintf(stderr,"ok=%d result=%d created=%d destroyed=%d ticks=%d frames=%d width=%d\n",
                      ok,result,created,destroyed,ticks,frames,width);
-    return ok && !result && created==1 && destroyed==1 && ticks==9;
+    if (!(ok && !result && created==1 && destroyed==1 && ticks==9)) return false;
+#ifndef _WIN32
+    if (!slowFrame()) return false;
+#endif
+    return closeDuringLayoutChange(true) && closeDuringLayoutChange(false);
 }
 }
 int main() {

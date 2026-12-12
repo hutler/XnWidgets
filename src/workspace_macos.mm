@@ -558,9 +558,10 @@ public:
     void destroyChild(PanelId id) override { [children_.at(id) removeFromSuperview]; children_.erase(id); }
     void dispatchUntil(std::chrono::steady_clock::time_point deadline) override {
         using namespace std::chrono;
-        while (steady_clock::now()<deadline) {
+        for (unsigned handled=0;canDispatch(handled,deadline);++handled) {
             @autoreleasepool {
-                NSDate* until=[NSDate dateWithTimeIntervalSinceNow:duration<double>(deadline-steady_clock::now()).count()];
+                auto remaining=duration<double>(deadline-steady_clock::now()).count();
+                NSDate* until=remaining>0 ? [NSDate dateWithTimeIntervalSinceNow:remaining] : [NSDate distantPast];
                 auto* e=[NSApp nextEventMatchingMask:NSEventMaskAny untilDate:until inMode:NSDefaultRunLoopMode dequeue:YES];
                 if (!e) break;
                 if (!shortcut(e)) [NSApp sendEvent:e];

@@ -798,12 +798,14 @@ void Session::closeHost(Host& closing) {
     const auto decision=callbacks.decide({closing.keepWhenEmpty ? CloseSource::primaryWindow : CloseSource::floatingWindow,exits});
     if (decision==CloseDecision::cancel) return;
     cancelDrag();
-    cancelInput(closing);
+    // resetLayout or dockPanel may already have destroyed this host in onCloseRequest.
+    if (closing.hwnd) cancelInput(closing);
     if (exits || decision==CloseDecision::exitWorkspace) {
         quitRequested = true;
         PostThreadMessageW(GetCurrentThreadId(), WM_NULL, 0, 0);
         return;
     }
+    if (!closing.hwnd) return;
     for (Host& other : hosts) {
         if (&other == &closing || !other.hwnd) continue;
         Node& target = *areas(other).front().group;

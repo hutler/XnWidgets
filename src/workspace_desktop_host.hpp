@@ -30,6 +30,7 @@ struct DesktopEvents {
     std::function<bool()> cancel;
     std::function<bool(ui::Shortcut)> command;
     std::function<void()> quit;
+    std::function<bool()> stopping;
 };
 // UI-thread bridge. Geometry uses the host's local drawing units. The viewport state uses pixels.
 class DesktopHost {
@@ -68,6 +69,13 @@ public:
     virtual NativeViewport state(PanelId panel) const = 0;
     virtual void destroyChild(PanelId panel) = 0;
     virtual void dispatchUntil(std::chrono::steady_clock::time_point deadline) = 0;
+protected:
+    // A slow frame can exhaust the time budget before the first event. In that case
+    // serve a bounded batch of ready events without waiting for more input.
+    bool canDispatch(unsigned handled, std::chrono::steady_clock::time_point deadline) const {
+        return !(events.stopping && events.stopping()) &&
+               (handled < 32 || std::chrono::steady_clock::now() < deadline);
+    }
 };
 std::unique_ptr<DesktopHost> openDesktopHost();
 }

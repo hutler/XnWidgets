@@ -476,10 +476,11 @@ public:
     }
     void dispatchUntil(std::chrono::steady_clock::time_point deadline) override {
         using namespace std::chrono;
-        while (steady_clock::now()<deadline) {
+        for (unsigned handled=0;canDispatch(handled,deadline);++handled) {
             if (XPending(display_)) { XEvent e; XNextEvent(display_,&e); dispatch(e); }
             else {
                 const auto ms=ceil<milliseconds>(deadline-steady_clock::now()).count();
+                if (ms<=0) break;
                 pollfd fd{ConnectionNumber(display_),POLLIN,0};
                 if (poll(&fd,1,static_cast<int>(std::clamp<long long>(ms,0,INT_MAX)))<=0) break;
             }
