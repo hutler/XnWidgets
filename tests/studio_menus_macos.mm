@@ -86,6 +86,60 @@ bool check(NSWindow* w) {
         isARepeat:NO keyCode:17] atStart:NO];
     return true;
 }
+void postKey(NSWindow* w,unichar key,unsigned short code,NSEventModifierFlags flags=0) {
+    NSString* chars=[NSString stringWithCharacters:&key length:1];
+    [NSApp postEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+        modifierFlags:flags timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:w.windowNumber
+        context:nil characters:chars charactersIgnoringModifiers:chars isARepeat:NO keyCode:code] atStart:NO];
+}
+void checkPalette(NSWindow* host,void (^finish)(bool)) {
+    NSTextView* field=nil;
+    for (NSWindow* w in NSApp.windows) {
+        if (w!=host && w.visible) field=(NSTextView*)find(w.contentView,NSClassFromString(@"XNFormText"));
+        if (field) break;
+    }
+    if (!field || field.window==host || field.window.firstResponder!=field) { finish(false); return; }
+    [field insertText:@"Oak" replacementRange:NSMakeRange(0,field.string.length)];
+    field.selectedRange=NSMakeRange(1,0);
+    __block int stage=0, ticks=0;
+    auto* timer=[NSTimer timerWithTimeInterval:.08 repeats:YES block:^(NSTimer* t) {
+        NSWindow* dialog=NSApp.modalWindow;
+        if (++ticks>50) {
+            NSLog(@"Palette timeout stage=%d title=%@ modal=%@",stage,host.title,dialog.title);
+            [t invalidate]; [dialog close]; finish(false); return;
+        }
+        if (stage%2==0) {
+            if (![dialog.title isEqual:@"Command Palette"] || ![dialog.firstResponder isKindOfClass:NSTextView.class]) return;
+            auto* search=(NSTextView*)dialog.firstResponder;
+            NSString* query=stage==0 ? @"zzzz" : stage==2 ? @"тЕкСтУр" : @"New Asset";
+            [search insertText:query replacementRange:NSMakeRange(0,0)];
+            if (stage==4) {
+                postKey(dialog,NSDownArrowFunctionKey,125);
+                postKey(dialog,NSUpArrowFunctionKey,126);
+                postKey(dialog,NSDownArrowFunctionKey,125);
+            }
+            if (stage==0) postKey(dialog,27,53);
+            else postKey(dialog,13,36);
+            ++stage;
+        } else if (!dialog) {
+            if (stage==1) {
+                if (![host.title containsString:@"t 303"] || field.window.firstResponder!=field ||
+                    !NSEqualRanges(field.selectedRange,NSMakeRange(1,0))) return;
+                [field insertText:@"X" replacementRange:NSMakeRange(NSNotFound,0)];
+                if (![field.string isEqual:@"OXak"]) return;
+                [field insertText:@"" replacementRange:NSMakeRange(0,field.string.length)];
+            } else if (stage==3 && ![host.title containsString:@"Texture 304"]) return;
+            if (stage==5) {
+                [t invalidate]; finish([host.title containsString:@"Texture 305"]); return;
+            }
+            ++stage;
+            postKey(field.window,'p',35,NSEventModifierFlagCommand);
+        }
+    }];
+    [NSRunLoop.currentRunLoop addTimer:timer forMode:NSModalPanelRunLoopMode];
+    [NSRunLoop.currentRunLoop addTimer:timer forMode:NSDefaultRunLoopMode];
+    postKey(field.window,'p',35,NSEventModifierFlagCommand);
+}
 }
 int main() {
     @autoreleasepool {
@@ -97,9 +151,9 @@ int main() {
                 if (!check(w)) { [w performClose:nil]; break; }
                 // Return control to the real workspace event loop for Command+T.
                 [NSTimer scheduledTimerWithTimeInterval:.25 repeats:NO block:^(NSTimer*) {
-                    passed=[w.title containsString:@"t 303"];
                     NSLog(@"After Command+T: %@",w.title);
-                    [w performClose:nil];
+                    if (![w.title containsString:@"t 303"]) { [w performClose:nil]; return; }
+                    checkPalette(w,^(bool ok) { passed=ok; [w performClose:nil]; });
                 }];
                 break;
             }

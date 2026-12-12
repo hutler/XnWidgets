@@ -20,6 +20,7 @@ public:
 
     // All commands in registration order, or only those in the requested group.
     std::vector<ui::Command> list(std::wstring_view context = {}) const;
+    std::wstring context(ui::Id id) const;
     ui::MenuState state(ui::Id id) const;
     bool invoke(ui::Id id) const; // Unknown or currently disabled commands return false.
 

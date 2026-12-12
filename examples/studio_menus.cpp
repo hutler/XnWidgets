@@ -1,4 +1,4 @@
-#include "xn/extensions/commands.hpp"
+#include "xn/extensions/command_palette.hpp"
 #include <algorithm>
 
 int runExample() {
@@ -6,7 +6,7 @@ int runExample() {
     using Entry=ui::MenuEntry;
     enum { browser=1, details=2 };
     enum { tiles=10, toolsButton, selectedLabel, prefix };
-    enum { material=76001, texture, removeAsset, largeTiles, floatBrowser, quit };
+    enum { material=76001, texture, removeAsset, largeTiles, floatBrowser, quit, palette };
     ui::Theme theme;
     theme.mode=ui::ThemeMode::dark;
     dock::Workspace studio(L"Studio Menus",[&]{return theme;});
@@ -31,7 +31,7 @@ int runExample() {
         grid->setItems(assets); grid->select(key); report(name);
     };
     const std::vector<ui::Id> toolbarIds{texture,largeTiles};
-    std::function<void()> refreshToolbar;
+    std::function<void()> refreshToolbar, openPalette;
     const commands::Catalog catalog({
         {{material,L"Material"},[&]{create(L"Material");},{},L"assets"},
         {{texture,L"Texture",{L'T'},L"New texture (Ctrl+T)"},[&]{create(L"Texture");},{},L"assets"},
@@ -49,12 +49,28 @@ int runExample() {
             refreshToolbar();
         },[&]{return ui::MenuState{true,large};},L"view"},
         {{floatBrowser,L"Float Content Browser"},[&]{studio.floatPanel(browser);},{},L"view"},
-        {{quit,L"Quit"},[&]{studio.requestClose();}}
+        {{quit,L"Quit"},[&]{studio.requestClose();}},
+        {{palette,L"Command Palette (Ctrl+P)",{L'P'}},[&]{openPalette();}}
     });
+    openPalette=[&]{
+        commands::PaletteOptions options;
+        options.theme=theme;
+        options.launcher=palette;
+        options.entries={
+            {material,L"New Asset",L"create material создать материал новый ресурс"},
+            {texture,L"New Asset",L"create texture создать текстуру текстура новый ресурс"},
+            {removeAsset,L"Edit",L"remove удалить ресурс правка"},
+            {largeTiles,L"View",L"big icons вид крупные плитки миниатюры"},
+            {floatBrowser,L"View",L"detach undock вид отстыковать браузер ресурсов"},
+            {quit,L"File",L"exit close файл выход закрыть"}
+        };
+        commands::showPalette(*studio.form(browser),catalog,options);
+    };
     refreshToolbar=[&]{catalog.refreshToolbar(*studio.form(browser),toolbarIds);};
     const auto actions=catalog.menuActions();
     const auto newAsset=Entry::submenu(L"New Asset",{catalog.menuItem(material),catalog.menuItem(texture)});
-    const ui::MenuItems tools{catalog.menuItem(largeTiles),catalog.menuItem(floatBrowser)};
+    const ui::MenuItems tools{catalog.menuItem(largeTiles),catalog.menuItem(floatBrowser),
+                              Entry::separator(),catalog.menuItem(palette)};
     const ui::MenuItems context{newAsset,Entry::separator(),catalog.menuItem(removeAsset)};
     ui::TileOptions options;
     options.onContext=[&](const ui::TileEvent& e) {

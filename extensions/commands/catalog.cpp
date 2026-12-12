@@ -56,6 +56,11 @@ std::vector<ui::Command> Catalog::list(std::wstring_view context) const {
     return items;
 }
 
+std::wstring Catalog::context(ui::Id id) const {
+    const auto* action = find(id);
+    return action ? action->context : std::wstring{};
+}
+
 ui::MenuState Catalog::state(ui::Id id) const {
     const auto* action = find(id);
     if (!action) return {false, false};

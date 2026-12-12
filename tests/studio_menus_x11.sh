@@ -74,3 +74,31 @@ xdotool mousemove --window "$float" 148 84 click 1
 wait_for title 'Texture 302'
 xdotool mousemove --window "$float" 445 84 click 1 key t ctrl+t
 wait_for title 't 303'
+
+palette() { xdotool search --onlyvisible --name '^Command Palette$' >/dev/null; }
+owner_focused() { ! palette && [[ $(xdotool getwindowfocus -f) == "$before" ]]; }
+before=$(xdotool getwindowfocus -f)
+xdotool key ctrl+a o a k Home Right ctrl+p
+wait_for palette
+xdotool key z z z Return
+palette # Empty results must not execute a command.
+xdotool key Escape
+wait_for owner_focused
+xdotool key x ctrl+t
+wait_for title 'oxak 304'
+
+xdotool key ctrl+a BackSpace ctrl+p
+wait_for palette
+printf 'тЕкСтУр' | xclip -selection clipboard -i >/dev/null 2>&1
+xdotool key ctrl+v
+# Append a character and read back a different value from the active dialog.
+xdotool key End
+xdotool key space ctrl+a ctrl+c
+copied() { [[ $(timeout 2s xclip -selection clipboard -o) == 'тЕкСтУр ' ]]; }
+wait_for copied
+xdotool key Return
+wait_for title 'Texture 305'
+xdotool key ctrl+p
+wait_for palette
+xdotool key n e w space a s s e t Down Up Down Return
+wait_for title 'Texture 306'

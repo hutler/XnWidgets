@@ -317,8 +317,9 @@ void X11Window::event(XEvent& e) {
                 if (dir && divide) { divide(focus_,d.moved(dir*std::max(1,d.range.handle))); break; }
             }
             if (item.slider && sliderKey(focus_,*item.slider,key)) break;
-            if (item.steppable && (key==XK_Up || key==XK_Down) && stepNumber) {
-                stepNumber(focus_,key==XK_Up ? 1 : -1); break;
+            if ((key==XK_Up || key==XK_Down) && stepEditor &&
+                (item.steppable || (item.navigateText && !(e.xkey.state&(ShiftMask|ControlMask|Mod1Mask|Mod4Mask))))) {
+                stepEditor(focus_,key==XK_Up ? -1 : 1); break;
             }
         }
         if (key==XK_Escape && canFocus(pressed_) && content_.items[pressed_].tiles) {

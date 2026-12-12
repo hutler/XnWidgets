@@ -22,16 +22,19 @@
 }
 @end
 
-static bool routeNumberStep(NSView* sender,NSInteger index,NSEvent* event);
+static bool routeEditorStep(NSView* sender,NSInteger index,NSEvent* event);
 @interface XNFormText : NSTextView
 @property BOOL multiline;
 @property BOOL steppable;
+@property BOOL navigateText;
 @property NSInteger limit;
 @property NSInteger itemIndex;
 @end
 @implementation XNFormText
 - (void)keyDown:(NSEvent*)event {
-    if (self.steppable && routeNumberStep(self,self.itemIndex,event)) return;
+    const auto modifiers=NSEventModifierFlagCommand|NSEventModifierFlagControl|NSEventModifierFlagShift|NSEventModifierFlagOption;
+    if ((self.steppable || (self.navigateText && !self.hasMarkedText && !(event.modifierFlags&modifiers))) &&
+        routeEditorStep(self,self.itemIndex,event)) return;
     if (!routeFormTab(self,event)) [super keyDown:event];
 }
 - (BOOL)becomeFirstResponder {
@@ -122,11 +125,11 @@ static XNContentView* formRoot(NSView* sender) {
     while (parent && ![parent isKindOfClass:XNContentView.class]) parent=parent.superview;
     return (XNContentView*)parent;
 }
-static bool routeNumberStep(NSView* sender,NSInteger index,NSEvent* event) {
+static bool routeEditorStep(NSView* sender,NSInteger index,NSEvent* event) {
     if (event.keyCode!=126 && event.keyCode!=125) return false;
     auto* root=formRoot(sender);
-    if (!root || !root->owner || !root->owner->stepNumber) return false;
-    root->owner->stepNumber(int(index),event.keyCode==126 ? 1 : -1);
+    if (!root || !root->owner || !root->owner->stepEditor) return false;
+    root->owner->stepEditor(int(index),event.keyCode==126 ? -1 : 1);
     return true;
 }
 bool xn::desktop::routeFormTab(NSView* sender,NSEvent* event) {
@@ -687,6 +690,7 @@ public:
                 XNEditorBox* box = (XNEditorBox*)ctrl;
                 auto* editor = box.editor;
                 editor.steppable=item.steppable;
+                editor.navigateText=item.navigateText;
                 box->skin.set(model.artwork, &ui::SkinArtwork::fields); box->skinScale = model.scale;
                 box.border = color(item.border); box.needsDisplay = YES;
                 editor.editable = item.enabled; editor.selectable = item.enabled;

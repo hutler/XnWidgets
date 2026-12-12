@@ -71,7 +71,7 @@ struct Item {
     int port=-1;
     bool visible=true,group=false,tab=false,toggle=false,selected=false;
     std::optional<SliderState> slider;
-    bool steppable=false, stepButton=false;
+    bool steppable=false, stepButton=false, navigateText=false;
     std::optional<ComboState> combo;
     bool swatch=false;
     std::optional<DividerState> divider;
@@ -355,7 +355,7 @@ public:
     virtual void resized() {}
     virtual void topmost(bool) = 0;
     std::function<void(int index)> activate;
-    std::function<void(int index,int direction)> stepTab, stepNumber;
+    std::function<void(int index,int direction)> stepTab, stepEditor;
     std::function<void(int index,int value)> slide, choose;
     std::function<void(int index,double ratio)> divide;
     std::function<void(int index, const std::string& value)> edited;

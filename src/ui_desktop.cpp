@@ -130,7 +130,12 @@ public:
             refresh();
             if (form.onChange) form.onChange(*this,w.id);
         };
-        host.stepNumber=[this](int i,int direction) {stepNumber(i,direction>0);};
+        host.stepEditor=[this](int i,int direction) {
+            auto& field=*controls.at(i);
+            if (field.type==Type::textField && form.onTextNavigate)
+                form.onTextNavigate(*this,field.id,direction);
+            else stepNumber(i,direction<0);
+        };
         host.edited = [this](int i, const std::string& value) {
             auto& w = *controls.at(i);
             if (w.type==Type::colorPicker) {
@@ -565,6 +570,7 @@ private:
                 item.surface=p.surface; item.selection=p.selection; item.onSelection=p.onSelection; item.muted=p.muted;
             }
             item.editable = editable(w.type);
+            item.navigateText = w.type==Type::textField && form.onTextNavigate;
             if (w.type==Type::slider) {
                 item.slider=desktop::SliderState{w.sliderMin,w.sliderMax,w.sliderPosition};
                 item.selection=colors.accent;

@@ -298,6 +298,8 @@ struct Form {
     Theme theme;
     int height = 0; // Preferred logical client height. Zero uses the measured content height.
     std::vector<Menu> menus;
+    // Optional. Plain Up (-1) and Down (+1) in single-line text fields leave the caret in place.
+    std::function<void(FormView&, Id, int)> onTextNavigate;
 };
 
 int run(Form form);

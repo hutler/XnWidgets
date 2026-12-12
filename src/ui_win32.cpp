@@ -59,6 +59,7 @@ public:
     HWND window() const override { return window_; }
 
     static INT_PTR CALLBACK procedure(HWND window, UINT msg, WPARAM wp, LPARAM lp);
+    static LRESULT CALLBACK textNavigation(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR);
 
 private:
     Form form_;
@@ -117,7 +118,16 @@ private:
     void expand(Item& item, bool expanded);
     int progressValue(Id id) const override;
     void setProgressValue(Id id, int value) override;
-    int showDialog(Form form) override { return runWindow(std::move(form), GetAncestor(window_, GA_ROOT)); }
+    int showDialog(Form form) override {
+        HWND owner = GetAncestor(window_, GA_ROOT);
+        HWND previous = GetFocus();
+        const int result = runWindow(std::move(form), owner);
+        // A workspace can focus its chrome when the modal dialog reactivates the host.
+        // Direct focus preserves the edit selection, unlike tab traversal.
+        if (previous && GetActiveWindow() == owner && IsChild(owner, previous) &&
+            IsWindowVisible(previous) && IsWindowEnabled(previous)) SetFocus(previous);
+        return result;
+    }
     void closeWithResult(int result) override {
         if (embedded_) PostMessageW(GetParent(window_), WM_CLOSE, 0, 0);
         else EndDialog(window_, result);
@@ -559,6 +569,8 @@ bool Dialog::build(Widget& w, Item& item, HWND parent, win32::ScrollArea* host) 
     if (!item.window) return false;
     controls_.push_back({&w, item.window, &form_.theme, &appearance_, &form_.scale, w.style});
     if (!controls_.back().attach()) return false;
+    if (w.type == Type::textField && form_.onTextNavigate &&
+        !SetWindowSubclass(item.window, textNavigation, w.id, reinterpret_cast<DWORD_PTR>(this))) return false;
     item.control = &controls_.back();
     if (!actions_.attach(item.window, w)) return false;
     if (w.type==Type::tiles) {
@@ -1140,6 +1152,18 @@ bool Dialog::initialize(HWND window) {
     setTopmost(form_.topmost);
     if (nativeControl(IDOK)) SendMessageW(window, DM_SETDEFID, IDOK, 0);
     return true;
+}
+
+LRESULT CALLBACK Dialog::textNavigation(HWND window, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR data) {
+    if (msg == WM_NCDESTROY) RemoveWindowSubclass(window, textNavigation, id);
+    if ((msg == WM_GETDLGCODE || msg == WM_KEYDOWN) && (wp == VK_UP || wp == VK_DOWN) &&
+        GetKeyState(VK_CONTROL) >= 0 && GetKeyState(VK_SHIFT) >= 0 && GetKeyState(VK_MENU) >= 0) {
+        if (msg == WM_GETDLGCODE) return DefSubclassProc(window, msg, wp, lp) | DLGC_WANTARROWS;
+        auto* self = reinterpret_cast<Dialog*>(data);
+        self->form_.onTextNavigate(*self, static_cast<Id>(id), wp == VK_UP ? -1 : 1);
+        return 0;
+    }
+    return DefSubclassProc(window, msg, wp, lp);
 }
 
 INT_PTR CALLBACK Dialog::procedure(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
