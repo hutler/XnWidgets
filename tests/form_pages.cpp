@@ -60,9 +60,9 @@ int main() {
         const auto field=host.focused;
         require(!host.content.items[field+1].enabled && !host.content.items[field+2].enabled,
                 "incomplete numeric drafts disable both step buttons");
-        host.stepNumber(field,1);
+        host.stepEditor(field,-1); // Up increments numeric fields.
         view->setTextSilently(6,L"1,75");
-        host.stepNumber(field,1);
+        host.stepEditor(field,-1);
         require(view->number(6)==2 && !host.content.items[field+2].enabled &&
                 changes==std::vector<Id>{5,6},"a bounded decimal step publishes the value exactly once");
         changes.clear();
