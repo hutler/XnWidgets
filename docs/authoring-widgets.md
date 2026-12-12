@@ -1,5 +1,14 @@
 # Add a widget or editor extension
 
+Start with a composition of existing controls. When a feature has its own editing rules, file format or dependencies, put it in an optional target that the application links explicitly. A shared native primitive belongs in the core when it needs window, focus, layout or input support across hosts. Keep dependencies such as image decoders and serialization libraries local to the target that uses them.
+
+Check that a tool using only forms and docking still builds independently. CI runs this configuration on all three platforms.
+
+```sh
+cmake -S . -B plain-build -DBUILD_TESTING=OFF -DXN_BUILD_EXAMPLES=OFF -DXN_BUILD_SKINS=OFF -DXN_BUILD_NODE_JSON=OFF -DXN_BUILD_I18N_JSON=OFF
+cmake --build plain-build --config Release --target xn_ui xn_workspace
+```
+
 | What the application needs | Starting point | First check |
 | --- | --- | --- |
 | A reusable combination of existing form controls | A function returning `xn::ui::Widget` | Instantiate it twice with different IDs |

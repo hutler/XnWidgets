@@ -19,6 +19,20 @@ auto objectId = view.selectedTreeId(1);    // 42
 
 For virtual tables with editable rows, see the [keyed table walkthrough](build-a-tool.md).
 
+## Activate a record
+
+Use `onChange` to update an inspector when selection changes. Use `onAction` to open a record. Enter activates the selected item while the list, table or tree has focus, even in a form with a default button. Double-clicking a row or tree leaf activates it. Double-clicking a branch toggles expansion. If the record under the pointer changes between clicks, activation is cancelled.
+
+```cpp
+form.onAction = [&](xn::ui::FormView& view, xn::ui::Id widget) {
+    if (widget == documentsTable) {
+        if (auto key = view.selectedTableRowId(widget)) openDocument(key);
+    }
+};
+```
+
+## Refresh a record
+
 Use `view.setTreeText(tree, objectId, label)` to rename one keyed node. It preserves selection and updates children in collapsed branches. Use `setTreeNodes` when filtering, inserting or reordering rows.
 
 After changing a record read by an existing virtual table's cell callback, call `view.refreshTableRow(table, recordId)` on the UI thread. The table requests that row's current values on repaint. Keep the provider's data alive for the lifetime of the table. Both keyed operations return false for an unknown ID.
