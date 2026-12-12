@@ -1,18 +1,12 @@
 #import <AppKit/AppKit.h>
 #include "desktop_host.hpp"
-#include "tile_peer.hpp"
-#include "desktop_collection.hpp"
+#include "collection_macos.hpp"
 #include "skin_macos.hpp"
 #include "xn/ui.hpp"
 #include "xn/native_panel.hpp"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
-
-static NSColor* color(std::uint32_t rgb) {
-    return [NSColor colorWithSRGBRed:((rgb >> 16) & 255) / 255.0 green:((rgb >> 8) & 255) / 255.0
-                                blue:(rgb & 255) / 255.0 alpha:1];
-}
 
 @interface XNCloseDelegate : NSObject <NSWindowDelegate>
 @property(nonatomic) BOOL closed;
@@ -28,7 +22,6 @@ static NSColor* color(std::uint32_t rgb) {
 }
 @end
 
-static bool routeFormTab(NSView* sender,NSEvent* event);
 static bool routeNumberStep(NSView* sender,NSInteger index,NSEvent* event);
 @interface XNFormText : NSTextView
 @property BOOL multiline;
@@ -115,205 +108,6 @@ static bool routeNumberStep(NSView* sender,NSInteger index,NSEvent* event);
 }
 @end
 
-static NSBitmapImageRep* rasterRep(const xn::ui::IconRaster& raster) {
-    auto* rep=[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr
-        pixelsWide:raster.width pixelsHigh:raster.height bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
-        isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bitmapFormat:NSBitmapFormatAlphaNonpremultiplied
-        bytesPerRow:raster.width*4 bitsPerPixel:32];
-    if (rep) {
-        auto* pixel=rep.bitmapData;
-        for (auto argb : raster.pixels) {
-            *pixel++=(argb>>16)&255; *pixel++=(argb>>8)&255;
-            *pixel++=argb&255; *pixel++=argb>>24;
-        }
-    }
-    return rep;
-}
-
-@interface XNTileView : NSView <NSTextFieldDelegate> {
-@public std::shared_ptr<xn::ui::detail::TilePeer> grid;
-    std::shared_ptr<xn::ui::detail::DesktopCollection> collection;
-    xn::ui::Palette palette;
-    double scale;
-    NSFont* font;
-    BOOL enabled;
-    NSTextField* nameField;
-    BOOL endingFocus;
-}
-- (void)bindRename;
-@end
-@implementation XNTileView
-- (void)setFrameSize:(NSSize)size {
-    [super setFrameSize:size];
-    if (collection && scale>0) collection->resize(int(size.width),int(size.height),scale);
-    if (grid && scale>0) grid->resize(int(size.width),int(size.height),scale);
-}
-- (void)bindRename {
-    __weak XNTileView* weakView=self;
-    grid->openEditor=[weakView](xn::ui::detail::TileRect r,const std::wstring& value) {
-        XNTileView* view=weakView;
-        if (!view || !view->enabled || !view.window || view.isHiddenOrHasHiddenAncestor) return false;
-        auto* field=[[NSTextField alloc] initWithFrame:NSMakeRect(r.x,r.y,r.w,r.h)];
-        field.stringValue=[[NSString alloc] initWithBytes:value.data() length:value.size()*sizeof(wchar_t)
-                                                  encoding:NSUTF32LittleEndianStringEncoding];
-        field.font=view->font;
-        field.bezeled=NO;
-        field.cell.usesSingleLineMode=YES;
-        field.textColor=color(view->palette.text);
-        field.backgroundColor=color(view->palette.background);
-        field.drawsBackground=YES;
-        view->nameField=field;
-        [view addSubview:field];
-        if (![view.window makeFirstResponder:field]) {
-            [field removeFromSuperview]; view->nameField=nil; return false;
-        }
-        [field selectText:nil];
-        field.delegate=view;
-        [NSNotificationCenter.defaultCenter addObserver:view selector:@selector(nameWindowResigned:)
-            name:NSWindowDidResignKeyNotification object:view.window];
-        return true;
-    };
-    grid->positionEditor=[weakView](xn::ui::detail::TileRect r) {
-        XNTileView* view=weakView;
-        if (view) view->nameField.frame=NSMakeRect(r.x,r.y,r.w,r.h);
-    };
-    grid->closeEditor=[weakView] {
-        XNTileView* view=weakView;
-        if (!view) return;
-        [NSNotificationCenter.defaultCenter removeObserver:view name:NSWindowDidResignKeyNotification object:nil];
-        auto* field=view->nameField;
-        field.delegate=nil;
-        if (!view->endingFocus && field.currentEditor && view.window.firstResponder==field.currentEditor)
-            [view.window makeFirstResponder:view];
-        [field removeFromSuperview];
-        view->nameField=nil;
-    };
-}
-- (void)nameWindowResigned:(NSNotification*)note { grid->cancelRename(); }
-- (void)controlTextDidEndEditing:(NSNotification*)note {
-    endingFocus=YES; grid->cancelRename(); endingFocus=NO;
-}
-- (BOOL)control:(NSControl*)control textView:(NSTextView*)editor doCommandBySelector:(SEL)command {
-    if (editor.hasMarkedText) return NO;
-    if (command==@selector(cancelOperation:)) { grid->cancelRename(); return YES; }
-    if (command!=@selector(insertNewline:)) return NO;
-    NSData* bytes=[editor.string dataUsingEncoding:NSUTF32LittleEndianStringEncoding];
-    std::wstring value(bytes.length/sizeof(wchar_t),L'\0');
-    [bytes getBytes:value.data() length:bytes.length];
-    grid->submitRename(value);
-    return YES;
-}
-- (BOOL)isFlipped { return YES; }
-- (BOOL)acceptsFirstResponder { return enabled; }
-- (BOOL)becomeFirstResponder { self.needsDisplay=YES; return [super becomeFirstResponder]; }
-- (BOOL)resignFirstResponder {
-    if (grid) grid->cancel();
-    if (collection) collection->release();
-    self.needsDisplay=YES;
-    return [super resignFirstResponder];
-}
-- (void)drawRect:(NSRect)dirty {
-    if (!grid && !collection) return;
-    using namespace xn::ui::detail;
-    if (collection) collection->resize(int(NSWidth(self.bounds)),int(NSHeight(self.bounds)),scale);
-    else grid->resize(int(NSWidth(self.bounds)),int(NSHeight(self.bounds)),scale);
-    auto rect=[](TileRect r){return NSMakeRect(r.x,r.y,r.w,r.h);};
-    TilePainter painter;
-    painter.fill=[&](TileRect r,xn::ui::Color ink){ [color(ink) setFill]; NSRectFill(rect(r)); };
-    painter.text=[&](TileRect r,const std::wstring& value,xn::ui::Color ink) {
-        NSString* str=[[NSString alloc] initWithBytes:value.data() length:value.size()*sizeof(wchar_t)
-                                             encoding:NSUTF32LittleEndianStringEncoding];
-        NSMutableParagraphStyle* style=[NSMutableParagraphStyle new];
-        style.lineBreakMode=NSLineBreakByTruncatingTail;
-        [str drawInRect:rect(r) withAttributes:@{NSFontAttributeName:font, NSForegroundColorAttributeName:color(ink),
-                                               NSParagraphStyleAttributeName:style}];
-    };
-    painter.image=[&](TileRect r,const xn::ui::IconRaster& raster,xn::ui::Color) {
-        auto* rep=rasterRep(raster);
-        if (!rep) return;
-        NSImage* image=[[NSImage alloc] initWithSize:NSMakeSize(r.w,r.h)];
-        rep.size=image.size;
-        [image addRepresentation:rep];
-        [image drawInRect:rect(r) fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:nil];
-    };
-    if (collection) collection->paint(painter,palette,self.window.firstResponder==self,self.window.backingScaleFactor);
-    else grid->paint(painter,palette,self.window.firstResponder==self,self.window.backingScaleFactor);
-}
-- (xn::ui::TilePointer)pointerForEvent:(NSEvent*)e {
-    NSPoint local=[self convertPoint:e.locationInWindow fromView:nil];
-    NSPoint screen=[self.window convertPointToScreen:e.locationInWindow];
-    return {int(local.x),int(local.y),int(screen.x),int(screen.y)};
-}
-- (void)mouseDown:(NSEvent*)e {
-    if (!enabled) return;
-    [self.window makeFirstResponder:self];
-    if (collection) {
-        auto p=[self pointerForEvent:e];
-        if (e.modifierFlags & NSEventModifierFlagControl) collection->context(p);
-        else collection->press(p.x,p.y,e.clickCount==2);
-        return;
-    }
-    grid->resize(int(NSWidth(self.bounds)),int(NSHeight(self.bounds)),scale);
-    if (e.modifierFlags & NSEventModifierFlagControl) {
-        grid->context([self pointerForEvent:e]);
-        return;
-    }
-    grid->press([self pointerForEvent:e],e.modifierFlags & NSEventModifierFlagCommand,
-                e.modifierFlags & NSEventModifierFlagShift,e.clickCount==2);
-}
-- (void)mouseDragged:(NSEvent*)e {
-    if (!enabled) return;
-    auto p=[self pointerForEvent:e];
-    if (collection) collection->move(p.y); else grid->move(p);
-}
-- (void)mouseUp:(NSEvent*)e {
-    if (!enabled) return;
-    if (collection) collection->release(); else grid->release([self pointerForEvent:e]);
-}
-- (void)rightMouseDown:(NSEvent*)e {
-    if (!enabled) return;
-    if (self.menu) { [super rightMouseDown:e]; return; }
-    [self.window makeFirstResponder:self];
-    if (collection) collection->context([self pointerForEvent:e]); else grid->context([self pointerForEvent:e]);
-}
-- (void)scrollWheel:(NSEvent*)e {
-    if (!enabled) return;
-    double unit=e.hasPreciseScrollingDeltas ? 32. : 1.;
-    if (collection) collection->scroll(-e.scrollingDeltaY/unit,-e.scrollingDeltaX/unit);
-    else grid->scroll(-e.scrollingDeltaY/unit);
-}
-- (void)keyDown:(NSEvent*)e {
-    using K=xn::ui::detail::TileKey;
-    NSString* chars=e.charactersIgnoringModifiers;
-    if (!enabled || chars.length!=1) { [super keyDown:e]; return; }
-    const bool range=e.modifierFlags & NSEventModifierFlagShift;
-    if (routeFormTab(self,e)) return;
-    if (range && [chars characterAtIndex:0]==NSF10FunctionKey && collection && collection->onContext) {
-        auto point=[self.window convertPointToScreen:[self convertPoint:NSMakePoint(0,NSHeight(self.bounds)) toView:nil]];
-        collection->context({0,0,int(point.x),int(point.y)},true); return;
-    }
-    if (range && [chars characterAtIndex:0]==NSF10FunctionKey && grid &&
-        grid->keyboardContext([self](int x,int y) {
-            auto point=[self.window convertPointToScreen:[self convertPoint:NSMakePoint(x,y) toView:nil]];
-            return xn::ui::MenuPoint{int(std::lround(point.x)),int(std::lround(point.y))};
-        })) return;
-    auto send=[&](K key){ if (collection) collection->key(key); else grid->key(key,range); };
-    switch([chars characterAtIndex:0]) {
-    case 0x1b: if (grid) grid->cancel(); break;
-    case NSLeftArrowFunctionKey: send(K::left); break;
-    case NSRightArrowFunctionKey: send(K::right); break;
-    case NSUpArrowFunctionKey: send(K::up); break;
-    case NSDownArrowFunctionKey: send(K::down); break;
-    case NSHomeFunctionKey: send(K::home); break;
-    case NSEndFunctionKey: send(K::end); break;
-    case NSPageUpFunctionKey: send(K::pageUp); break;
-    case NSPageDownFunctionKey: send(K::pageDown); break;
-    case NSCarriageReturnCharacter: case NSEnterCharacter: send(K::enter); break;
-    default: [super keyDown:e]; break;
-    }
-}
-@end
-
 @interface XNContentView : NSView <NSTextViewDelegate> {
 @public
     xn::desktop::Window* owner;
@@ -335,7 +129,7 @@ static bool routeNumberStep(NSView* sender,NSInteger index,NSEvent* event) {
     root->owner->stepNumber(int(index),event.keyCode==126 ? 1 : -1);
     return true;
 }
-static bool routeFormTab(NSView* sender,NSEvent* event) {
+bool xn::desktop::routeFormTab(NSView* sender,NSEvent* event) {
     if (event.keyCode!=48 || (event.modifierFlags &
         (NSEventModifierFlagCommand|NSEventModifierFlagOption|NSEventModifierFlagControl))) return false;
     NSArray<NSView*>* stops=formRoot(sender).tabStops;
@@ -451,12 +245,12 @@ static bool routeFormTab(NSView* sender,NSEvent* event) {
 - (BOOL)performKeyEquivalent:(NSEvent*)event {
     // A default NSButton must not also claim Return from the focused collection.
     auto* responder=self.window.firstResponder;
-    if ([responder isKindOfClass:XNTileView.class] && [(NSView*)responder isDescendantOf:self] &&
+    if ([responder respondsToSelector:@selector(xnHandlesReturn)] && [(NSView*)responder isDescendantOf:self] &&
         !(event.modifierFlags & (NSEventModifierFlagCommand|NSEventModifierFlagOption|NSEventModifierFlagControl)) &&
         event.charactersIgnoringModifiers.length==1) {
         auto key=[event.charactersIgnoringModifiers characterAtIndex:0];
         auto* view=(XNTileView*)responder;
-        if (view->enabled && view->collection && (key==NSCarriageReturnCharacter || key==NSEnterCharacter)) {
+        if ([view xnHandlesReturn] && (key==NSCarriageReturnCharacter || key==NSEnterCharacter)) {
             [view keyDown:event];
             return YES;
         }
@@ -703,7 +497,7 @@ public:
         NSView* v = controls[i];
         [v scrollRectToVisible:v.bounds];
         if ([v isKindOfClass:XNEditorBox.class]) v = ((XNEditorBox*)v).editor;
-        if (([v isKindOfClass:XNTileView.class] && ((XNTileView*)v)->enabled) ||
+        if (([v respondsToSelector:@selector(xnCollectionEnabled)] && [(XNTileView*)v xnCollectionEnabled]) ||
             ([v isKindOfClass:NSControl.class] && ((NSControl*)v).enabled) ||
             ([v isKindOfClass:NSTextView.class] && ((NSTextView*)v).editable)) [content.window makeFirstResponder:v];
     }
@@ -791,7 +585,8 @@ public:
                     slider.target=content; slider.action=@selector(sliderChanged:);
                     ctrl=slider;
                 } else if (item.tiles || item.collection) {
-                    ctrl=[XNTileView new];
+                    auto create=(item.tiles ? tileViewFactory : rowViewFactory).load(std::memory_order_relaxed);
+                    ctrl=create();
                 } else if (item.button) {
                     XNSkinButton* button = [[XNSkinButton alloc] initWithFrame:NSZeroRect];
                     [button setButtonType:NSButtonTypeMomentaryPushIn];
@@ -860,19 +655,7 @@ public:
                 slider.trackFillColor=color(item.selection);
                 if (caption.length) [slider setAccessibilityLabel:caption];
             } else if (item.tiles || item.collection) {
-                auto* tile=(XNTileView*)ctrl;
-                tile->collection=item.collection;
-                if (tile->grid!=item.tiles) {
-                    tile->grid=item.tiles;
-                    [tile bindRename];
-                }
-                tile->scale=model.scale; tile->font=font; tile->enabled=item.enabled;
-                tile->palette={item.background,item.surface,item.surface,item.selection,item.foreground,item.muted,
-                               item.border,model.accent,item.foreground,item.onSelection};
-                tile.needsDisplay=YES;
-                if (tile->grid) tile->grid->resize(int(NSWidth(tile.bounds)),int(NSHeight(tile.bounds)),model.scale);
-                else tile->collection->resize(int(NSWidth(tile.bounds)),int(NSHeight(tile.bounds)),model.scale);
-                tile->nameField.font=font;
+                [(XNTileView*)ctrl configure:item scale:model.scale font:font accent:model.accent];
             } else if (item.button) {
                 XNSkinButton* button = (XNSkinButton*)ctrl;
                 button.tabHeader=item.tab;

@@ -1,35 +1,31 @@
 #pragma once
-#include "tile_peer.hpp"
+#include "collection_peer.hpp"
 #include <unordered_map>
 
 namespace xn::ui::detail {
-inline bool isDesktopCollection(Type t) { return t==Type::list || t==Type::tree || t==Type::table; }
-
 // The model keeps row indices independent of the visible traversal. Table cells are
 // requested only while painting. Programmatic changes never emit a selection event.
-class DesktopCollection {
+class DesktopCollection final : public CollectionPeer {
 public:
-    bool initialize(const Widget& w);
-    bool setNodes(std::vector<TreeNode> nodes);
-    bool setLabel(Id key,std::wstring text);
-    bool setRows(TableRows rows);
-    bool refreshRow(Id key);
-    bool selectId(Id id);
-    Id selectedId() const;
-    int selected() const { return selected_; }
-    void select(int row);
-    std::optional<TreeViewport> viewport() const;
-    bool restore(const TreeViewport& viewport);
-    void resize(int width,int height,double scale);
-    void scroll(double rows,double columns=0);
-    void press(int x,int y,bool twice=false);
-    void move(int y);
-    void release() { thumbInset_=-1; }
-    void key(TileKey key);
-    void paint(const TilePainter&,const Palette&,bool focused,double density=1) const;
-    void context(TilePointer point,bool keyboard=false);
-    std::function<void()> changed,activated,invalidate;
-    std::function<void(MenuPoint)> onContext;
+    bool initialize(const Widget& w) override;
+    bool setNodes(std::vector<TreeNode> nodes) override;
+    bool setLabel(Id key,std::wstring text) override;
+    bool setRows(TableRows rows) override;
+    bool refreshRow(Id key) override;
+    bool selectId(Id id) override;
+    Id selectedId() const override;
+    int selected() const override { return selected_; }
+    void select(int row) override;
+    std::optional<TreeViewport> viewport() const override;
+    bool restore(const TreeViewport& viewport) override;
+    void resize(int width,int height,double scale) override;
+    void scroll(double rows,double columns=0) override;
+    void press(int x,int y,bool twice=false) override;
+    void move(int y) override;
+    void release() override { thumbInset_=-1; }
+    void key(TileKey key) override;
+    void paint(const TilePainter&,const Palette&,bool focused,double density=1) const override;
+    void context(TilePointer point,bool keyboard=false) override;
 private:
     struct Tree {
         std::vector<TreeNode> nodes;

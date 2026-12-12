@@ -4,11 +4,17 @@
 #include "tile_peer.hpp"
 
 namespace xn::ui::win32 {
-class TileControl {
+struct TileHost {
+    virtual ~TileHost() = default;
+    std::shared_ptr<detail::TilePeer> grid;
+};
+using TileHostFactory = std::unique_ptr<TileHost> (*)(Control&);
+inline std::atomic<TileHostFactory> tileHostFactory{nullptr};
+
+class TileControl final : public TileHost {
 public:
     explicit TileControl(Control& control) : control_(control) {}
     bool attach();
-    std::shared_ptr<detail::TilePeer> grid;
 private:
     Control& control_;
     HWND editor_=nullptr;

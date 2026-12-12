@@ -120,40 +120,6 @@ Widget toolbar(std::vector<Command> commands, ToolbarDisplay display, int gap) {
     return result;
 }
 
-Widget listBox(Id id, std::vector<std::wstring> values, int selected) {
-    auto result = comboBox(id, std::move(values), selected);
-    result.type = Type::list;
-    result.grow = true;
-    return result;
-}
-
-Widget treeView(Id id, std::vector<TreeNode> nodes, int selected) {
-    Widget result{Type::tree, id};
-    result.nodes = std::make_shared<const std::vector<TreeNode>>(std::move(nodes));
-    result.selectedIndex = selected;
-    result.grow = true;
-    return result;
-}
-
-TableModel TableModel::keyed(std::vector<TableColumn> columns, TableRows rows) {
-    auto ids = std::make_shared<const std::vector<Id>>(std::move(rows.ids));
-    const int count = ids->size() <= static_cast<size_t>(std::numeric_limits<int>::max()) ?
-        static_cast<int>(ids->size()) : -1;
-    TableModel model{std::move(columns), count, {}, ids};
-    if (rows.cell) model.cell = [ids, cell = std::move(rows.cell)](int index, int column) {
-        return cell(ids->at(index), column);
-    };
-    return model;
-}
-
-Widget tableView(Id id, TableModel model, int selected) {
-    Widget result{Type::table, id};
-    result.table = std::make_shared<const TableModel>(std::move(model));
-    result.selectedIndex = selected;
-    result.grow = true;
-    return result;
-}
-
 Widget progressBar(Id id, int percent) {
     Widget result{Type::progress, id};
     result.sliderPosition = std::clamp(percent, 0, 100);

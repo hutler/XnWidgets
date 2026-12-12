@@ -1,6 +1,6 @@
 #include "form_desktop.hpp"
 #include "tile_peer.hpp"
-#include "desktop_collection.hpp"
+#include "collection_peer.hpp"
 #include "number_step.hpp"
 #include "color_picker_desktop.hpp"
 #include <algorithm>
@@ -8,6 +8,7 @@
 #include <codecvt>
 #include <cstdio>
 #include <locale>
+#include <map>
 #include <type_traits>
 
 namespace xn::ui {
@@ -339,8 +340,8 @@ private:
     desktop::Window& host;
     std::vector<Widget*> controls;
     std::map<Id,std::shared_ptr<detail::TilePeer>> grids;
-    std::map<Id,std::shared_ptr<detail::DesktopCollection>> collections;
-    detail::DesktopCollection* collection(Id id,std::optional<Type> type={}) const {
+    std::map<Id,std::shared_ptr<detail::CollectionPeer>> collections;
+    detail::CollectionPeer* collection(Id id,std::optional<Type> type={}) const {
         auto it=collections.find(id);
         return it!=collections.end() && (!type || find(id)->type==*type) ? it->second.get() : nullptr;
     }
@@ -372,7 +373,7 @@ private:
             if (w.type==Type::colorPicker) controls.insert(controls.end(),detail::DesktopColorPicker::partCount-1,&w);
             if (w.type==Type::numberField && w.numberRange) controls.insert(controls.end(),2,&w);
             if (detail::isDesktopCollection(w.type)) {
-                auto c=std::make_shared<detail::DesktopCollection>();
+                auto c=detail::collectionFactory.load(std::memory_order_relaxed)();
                 c->initialize(w);
                 w.nodes.reset(); w.table.reset(); w.options.clear();
                 c->changed=[this,id=w.id]{ if (form.onChange) form.onChange(*this,id); };
@@ -606,7 +607,10 @@ private:
     }
 };
 bool supported(const Widget& w) {
-    if (detail::isDesktopCollection(w.type)) return w.id>0 && detail::DesktopCollection{}.initialize(w);
+    if (detail::isDesktopCollection(w.type)) {
+        auto mount=detail::collectionFactory.load(std::memory_order_relaxed);
+        return w.id>0 && mount && mount()->initialize(w);
+    }
     if (w.type==Type::numberField && w.numberRange) {
         const auto& r=*w.numberRange;
         return std::isfinite(r.minimum) && std::isfinite(r.maximum) && std::isfinite(r.step) && r.minimum<=r.maximum && r.step>0;

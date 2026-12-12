@@ -32,7 +32,7 @@ struct Item {
     std::unique_ptr<win32::ScrollArea> scroll;
     std::unique_ptr<win32::TabPages> tabs;
     HWND sectionPage = nullptr;
-    std::unique_ptr<win32::Collection> collection;
+    std::unique_ptr<win32::CollectionPeer> collection;
     win32::Control* control = nullptr;
     double ratio = 0.5;
     std::shared_ptr<const ControlStyle> style;
@@ -75,7 +75,7 @@ private:
     win32::Actions actions_;
     int nextNativeId_ = 16;
     std::deque<Control> controls_; // Native subclasses hold pointers to these entries.
-    std::map<Id,std::unique_ptr<win32::TileControl>> tileControls_;
+    std::map<Id,std::unique_ptr<win32::TileHost>> tileControls_;
     TileView* tiles(Id id) override {
         auto it=tileControls_.find(id);
         return it==tileControls_.end() ? nullptr : it->second->grid.get();
@@ -128,7 +128,7 @@ private:
     void setColorValue(Id id, Color value) override;
     int selectedIndex(Id id) const override;
     void setSelectedIndex(Id id, int index) override;
-    win32::Collection* collection(Id id, Type type) const;
+    win32::CollectionPeer* collection(Id id, Type type) const;
     bool setTreeNodes(Id id, std::vector<TreeNode> nodes) override {
         auto* view = collection(id,Type::tree);
         return view && view->setTreeNodes(std::move(nodes));
@@ -298,7 +298,7 @@ void Dialog::setColorValue(Id id, Color value) {
     }
 }
 
-win32::Collection* Dialog::collection(Id id, Type type) const {
+win32::CollectionPeer* Dialog::collection(Id id, Type type) const {
     for (auto* item : collections_)
         if (id > 0 && item->widget->id == id && item->widget->type == type) return item->collection.get();
     return nullptr;
@@ -562,14 +562,18 @@ bool Dialog::build(Widget& w, Item& item, HWND parent, win32::ScrollArea* host) 
     item.control = &controls_.back();
     if (!actions_.attach(item.window, w)) return false;
     if (w.type==Type::tiles) {
-        auto tile=std::make_unique<win32::TileControl>(*item.control);
-        if (!tile->attach()) return false;
+        auto mount=win32::tileHostFactory.load(std::memory_order_relaxed);
+        if (!mount) return false;
+        auto tile=mount(*item.control);
+        if (!tile) return false;
         tile->grid->changed=[this,id=w.id]{ if (form_.onChange) form_.onChange(*this,id); };
         tile->grid->activated=[this,id=w.id]{ if (form_.onAction) form_.onAction(*this,id); };
         tileControls_[w.id]=std::move(tile);
     }
     if (win32::isCollection(w.type)) {
-        item.collection = std::make_unique<win32::Collection>();
+        auto mount=win32::collectionFactory.load(std::memory_order_relaxed);
+        if (!mount) return false;
+        item.collection=mount();
         collections_.push_back(&item);
         if (!item.collection->initialize(item.window, w)) return false;
         item.collection->activated=[this,c=item.collection.get(),id=w.id] {

@@ -3,33 +3,14 @@
 #include <cmath>
 #include <limits>
 
-namespace xn::ui {
-namespace {
-std::shared_ptr<detail::TilePeer> mountTiles(const Widget& w) {
-    auto grid=std::make_shared<detail::TileGrid>(w.tileOptions);
+namespace xn::ui::detail {
+std::shared_ptr<TilePeer> mountTiles(const Widget& w) {
+    auto grid=std::make_shared<TileGrid>(w.tileOptions);
     grid->setTileWidth(w.tileWidth);
     if (w.tileItems) grid->setItems(*w.tileItems);
     return grid;
 }
-}
 
-Widget tileView(Id id, TileItems items, int tileWidth) {
-    return tileView(id,std::move(items),tileWidth,{});
-}
-Widget tileView(Id id, TileItems items, int tileWidth, TileOptions options) {
-    Widget result{Type::tiles,id};
-    detail::tileFactory.store(mountTiles, std::memory_order_relaxed);
-    result.tileItems=std::make_shared<const TileItems>(std::move(items));
-    result.tileWidth=tileWidth;
-    if (options.multiple || options.onDrag || options.onContext || options.onRenameRequest)
-        result.tileOptions=std::make_shared<const TileOptions>(std::move(options));
-    result.minViewportHeight=240;
-    result.grow=true;
-    return result;
-}
-}
-
-namespace xn::ui::detail {
 int TileGrid::px(int n) const { return std::max(1,int(std::lround(n*scale_))); }
 int TileGrid::maxFirst() const {
     const auto count=static_cast<int>(model_.items.size());

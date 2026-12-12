@@ -189,3 +189,13 @@ LRESULT CALLBACK TileControl::procedure(HWND w,UINT msg,WPARAM wp,LPARAM lp,UINT
     return DefSubclassProc(w,msg,wp,lp);
 }
 }
+
+namespace xn::ui::detail {
+void enableTiles() {
+    win32::tileHostFactory.store([](win32::Control& control) -> std::unique_ptr<win32::TileHost> {
+        auto host=std::make_unique<win32::TileControl>(control);
+        if (!host->attach()) return {};
+        return host;
+    }, std::memory_order_relaxed);
+}
+}

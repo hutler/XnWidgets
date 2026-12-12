@@ -38,5 +38,6 @@ public:
 // static linkers can leave the entire tile model in the archive. Form
 // descriptions can be built on different threads, independently of mounting.
 using TileFactory = std::shared_ptr<TilePeer> (*)(const Widget&);
+std::shared_ptr<TilePeer> mountTiles(const Widget&);
 inline std::atomic<TileFactory> tileFactory{nullptr};
 }

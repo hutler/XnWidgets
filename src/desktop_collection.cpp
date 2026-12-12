@@ -307,3 +307,9 @@ void DesktopCollection::paint(const TilePainter& p,const Palette& colors,bool fo
     p.fill({0,0,1,height_},border); p.fill({width_-1,0,1,height_},border);
 }
 }
+
+namespace xn::ui::detail {
+std::shared_ptr<CollectionPeer> mountCollection() {
+    return std::make_shared<DesktopCollection>();
+}
+}

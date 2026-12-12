@@ -3,33 +3,59 @@
 #include "xn/ui.hpp"
 #include "theme_win32.hpp"
 #include <commctrl.h>
+#include <atomic>
 #include <unordered_map>
 
 namespace xn::ui::win32 {
 inline bool isCollection(Type type) { return type == Type::list || type == Type::tree || type == Type::table; }
 
-class Collection {
+class CollectionPeer {
 public:
-    ~Collection();
-    bool initialize(HWND window, Widget& widget);
-    bool setTreeNodes(std::vector<TreeNode> nodes);
-    bool setTreeText(Id id, std::wstring text);
-    Id selectedTreeId() const;
-    bool selectTreeId(Id id);
-    std::optional<TreeViewport> treeViewport() const;
-    bool setTreeViewport(const TreeViewport& viewport);
-    bool setTableRows(TableRows rows);
-    bool refreshTableRow(Id id);
-    Id selectedTableRowId() const;
-    bool selectTableRowId(Id id);
-    int selected() const;
-    void select(int index);
-    LRESULT notify(NMHDR& event);
-    bool selectionChanged();
-    Id selectionToken() const { return rowToken(selected()); }
+    virtual ~CollectionPeer() = default;
+    virtual bool initialize(HWND window, Widget& widget) = 0;
+    virtual bool setTreeNodes(std::vector<TreeNode> nodes) = 0;
+    virtual bool setTreeText(Id id, std::wstring text) = 0;
+    virtual Id selectedTreeId() const = 0;
+    virtual bool selectTreeId(Id id) = 0;
+    virtual std::optional<TreeViewport> treeViewport() const = 0;
+    virtual bool setTreeViewport(const TreeViewport& viewport) = 0;
+    virtual bool setTableRows(TableRows rows) = 0;
+    virtual bool refreshTableRow(Id id) = 0;
+    virtual Id selectedTableRowId() const = 0;
+    virtual bool selectTableRowId(Id id) = 0;
+    virtual int selected() const = 0;
+    virtual void select(int index) = 0;
+    virtual LRESULT notify(NMHDR& event) = 0;
+    virtual bool selectionChanged() = 0;
+    virtual Id selectionToken() const = 0;
+    virtual void arrange(double scale) = 0;
+    virtual void applyColors(const ControlPaint& colors, bool highContrast) = 0;
     std::function<void()> activated;
-    void arrange(double scale);
-    void applyColors(const ControlPaint& colors, bool highContrast);
+};
+using CollectionFactory = std::unique_ptr<CollectionPeer> (*)();
+inline std::atomic<CollectionFactory> collectionFactory{nullptr};
+
+class Collection final : public CollectionPeer {
+public:
+    ~Collection() override;
+    bool initialize(HWND window, Widget& widget) override;
+    bool setTreeNodes(std::vector<TreeNode> nodes) override;
+    bool setTreeText(Id id, std::wstring text) override;
+    Id selectedTreeId() const override;
+    bool selectTreeId(Id id) override;
+    std::optional<TreeViewport> treeViewport() const override;
+    bool setTreeViewport(const TreeViewport& viewport) override;
+    bool setTableRows(TableRows rows) override;
+    bool refreshTableRow(Id id) override;
+    Id selectedTableRowId() const override;
+    bool selectTableRowId(Id id) override;
+    int selected() const override;
+    void select(int index) override;
+    LRESULT notify(NMHDR& event) override;
+    bool selectionChanged() override;
+    Id selectionToken() const override { return rowToken(selected()); }
+    void arrange(double scale) override;
+    void applyColors(const ControlPaint& colors, bool highContrast) override;
 private:
     HWND window_ = nullptr;
     Widget* widget_ = nullptr;

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(XnWidgets VERSION 0.41.0 LANGUAGES CXX)
+project(XnWidgets VERSION 0.42.0 LANGUAGES CXX)
 
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR AND NOT DEFINED CMAKE_MSVC_RUNTIME_LIBRARY)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -43,14 +43,19 @@ add_library(xn_theme STATIC src/theme.cpp)
 target_include_directories(xn_theme PUBLIC include)
 target_compile_features(xn_theme PUBLIC cxx_std_17)
 
-add_library(xn_ui_model STATIC src/ui.cpp src/tile_grid.cpp)
+# Both front ends share model code. Only xn_ui binds the native control factories.
+add_library(xn_ui_core STATIC src/ui.cpp src/table_model.cpp src/tile_grid.cpp)
+target_link_libraries(xn_ui_core PUBLIC xn_theme)
+set(xn_control_factories src/collection_view.cpp src/tile_view.cpp)
+add_library(xn_ui_model STATIC ${xn_control_factories})
 add_library(xn_properties STATIC EXCLUDE_FROM_ALL src/properties.cpp)
-target_link_libraries(xn_properties PUBLIC xn_ui_model)
+target_link_libraries(xn_properties PUBLIC xn_ui_core)
 add_library(xn_history INTERFACE)
 target_include_directories(xn_history INTERFACE include)
 target_compile_features(xn_history INTERFACE cxx_std_17)
-target_link_libraries(xn_ui_model PUBLIC xn_theme)
+target_link_libraries(xn_ui_model PUBLIC xn_ui_core)
 if(MSVC)
+    target_compile_options(xn_ui_core PRIVATE /utf-8 /W4)
     target_compile_options(xn_ui_model PRIVATE /utf-8 /W4)
 endif()
 
@@ -124,7 +129,7 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     if(APPLE)
         enable_language(OBJCXX)
         find_library(XN_APPKIT AppKit REQUIRED)
-        add_library(xn_desktop STATIC src/desktop_macos.mm)
+        add_library(xn_desktop STATIC src/desktop_macos.mm src/canvas_macos.mm src/collection_macos.mm src/tile_macos.mm)
         set_target_properties(xn_desktop PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED YES)
         target_compile_options(xn_desktop PRIVATE -fobjc-arc)
         target_link_libraries(xn_desktop PRIVATE ${XN_APPKIT})
@@ -132,15 +137,16 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
         find_package(X11 REQUIRED)
         find_package(PkgConfig REQUIRED)
         pkg_check_modules(XFT REQUIRED IMPORTED_TARGET xft)
-        add_library(xn_desktop STATIC src/desktop_x11.cpp src/text_x11.cpp src/x11_monitors.cpp)
+        add_library(xn_desktop STATIC src/desktop_x11.cpp src/text_x11.cpp src/x11_monitors.cpp
+            src/canvas_x11.cpp src/collection_x11.cpp src/tile_x11.cpp)
         target_link_libraries(xn_desktop PRIVATE X11::X11 X11::Xrender PkgConfig::XFT)
     endif()
     target_sources(xn_desktop PRIVATE src/desktop_collection.cpp)
     target_compile_features(xn_desktop PUBLIC cxx_std_17)
-    target_link_libraries(xn_desktop PUBLIC xn_ui_model)
+    target_link_libraries(xn_desktop PUBLIC xn_ui_core)
     target_include_directories(xn_desktop PUBLIC src)
     add_library(xn_ui STATIC src/ui_desktop.cpp)
-    target_link_libraries(xn_ui PUBLIC xn_ui_model PRIVATE xn_desktop)
+    target_link_libraries(xn_ui PUBLIC xn_ui_core PRIVATE xn_desktop)
     if(BUILD_TESTING)
         add_executable(xn_form_pages_test tests/form_pages.cpp)
         target_include_directories(xn_form_pages_test PRIVATE src)
@@ -232,7 +238,7 @@ if(WIN32)
     target_compile_features(xn_ui PUBLIC cxx_std_17)
     target_compile_definitions(xn_ui PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN
         _WIN32_WINNT=0x0A00)
-    target_link_libraries(xn_ui PUBLIC xn_ui_model PRIVATE user32 gdi32 dwmapi advapi32 comctl32 comdlg32)
+    target_link_libraries(xn_ui PUBLIC xn_ui_core PRIVATE user32 gdi32 dwmapi advapi32 comctl32 comdlg32)
 
     add_library(xn_workspace STATIC src/workspace_layout_io.cpp src/workspace_win32.cpp src/workspace_layout_win32.cpp src/dock_overlay_win32.cpp)
     target_compile_definitions(xn_workspace PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN
@@ -243,6 +249,11 @@ if(WIN32)
         target_compile_options(xn_workspace PRIVATE /utf-8 /W4)
         target_compile_options(xn_dock PRIVATE /W4)
     endif()
+endif()
+
+if(TARGET xn_ui)
+    target_sources(xn_ui PRIVATE ${xn_control_factories})
+    target_compile_definitions(xn_ui PRIVATE XN_NATIVE_CONTROLS)
 endif()
 
 if(BUILD_TESTING AND TARGET xn_skins)
@@ -648,12 +659,12 @@ if(TARGET xn_ui)
     endif()
     target_link_libraries(XnBasic PRIVATE xn_ui)
     if(BUILD_TESTING)
-        # Compare a forms-only executable with a positive control on the same linker.
+        # Compare a basic form, a collection form and a tile form on the same linker.
         # Unity builds and LTO can replace archive member names with synthetic ones.
-        if(TARGET XnContentBrowser AND NOT CMAKE_UNITY_BUILD AND NOT CMAKE_INTERPROCEDURAL_OPTIMIZATION
+        if(TARGET XnContentBrowser AND TARGET XnGallery AND NOT CMAKE_UNITY_BUILD AND NOT CMAKE_INTERPROCEDURAL_OPTIMIZATION
            AND NOT CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE
            AND (MSVC OR APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
-            foreach(app IN ITEMS XnBasic XnContentBrowser)
+            foreach(app IN ITEMS XnBasic XnContentBrowser XnGallery)
                 set(map_file "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>-${app}.map")
                 if(MSVC)
                     target_link_options(${app} PRIVATE "/MAP:${map_file}")
@@ -665,6 +676,7 @@ if(TARGET xn_ui)
             endforeach()
             add_test(NAME tile_link_footprint COMMAND ${CMAKE_COMMAND}
                 "-DBASIC=$<TARGET_FILE:XnBasic>" "-DBROWSER=$<TARGET_FILE:XnContentBrowser>"
+                "-DGALLERY=$<TARGET_FILE:XnGallery>" "-DSYSTEM=${CMAKE_SYSTEM_NAME}"
                 "-DMAP_PREFIX=${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>-" -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/tile_link.cmake)
         endif()
         if(WIN32)

@@ -17,7 +17,7 @@ namespace xn::dock { struct NativeHandle; }
 union _XEvent;
 #endif
 
-namespace xn::ui { struct Icon; struct SkinArtwork; namespace detail { class TilePeer; class DesktopCollection; } }
+namespace xn::ui { struct Icon; struct SkinArtwork; namespace detail { class TilePeer; class CollectionPeer; } }
 
 namespace xn::desktop {
 struct FormRect {
@@ -66,7 +66,7 @@ struct Item {
     bool editable = false, multiline = false;
     int maxLength = 0;
     std::shared_ptr<ui::detail::TilePeer> tiles;
-    std::shared_ptr<ui::detail::DesktopCollection> collection;
+    std::shared_ptr<ui::detail::CollectionPeer> collection;
     std::uint32_t surface=0,selection=0,onSelection=0,muted=0;
     int port=-1;
     bool visible=true,group=false,tab=false,toggle=false,selected=false;

@@ -1,0 +1,36 @@
+#pragma once
+#include "tile_peer.hpp"
+
+namespace xn::ui::detail {
+inline bool isDesktopCollection(Type t) { return t==Type::list || t==Type::tree || t==Type::table; }
+
+class CollectionPeer {
+public:
+    virtual ~CollectionPeer() = default;
+    virtual bool initialize(const Widget& w) = 0;
+    virtual bool setNodes(std::vector<TreeNode> nodes) = 0;
+    virtual bool setLabel(Id key,std::wstring text) = 0;
+    virtual bool setRows(TableRows rows) = 0;
+    virtual bool refreshRow(Id key) = 0;
+    virtual bool selectId(Id id) = 0;
+    virtual Id selectedId() const = 0;
+    virtual int selected() const = 0;
+    virtual void select(int row) = 0;
+    virtual std::optional<TreeViewport> viewport() const = 0;
+    virtual bool restore(const TreeViewport& viewport) = 0;
+    virtual void resize(int width,int height,double scale) = 0;
+    virtual void scroll(double rows,double columns=0) = 0;
+    virtual void press(int x,int y,bool twice=false) = 0;
+    virtual void move(int y) = 0;
+    virtual void release() = 0;
+    virtual void key(TileKey key) = 0;
+    virtual void paint(const TilePainter&,const Palette&,bool focused,double density=1) const = 0;
+    virtual void context(TilePointer point,bool keyboard=false) = 0;
+    std::function<void()> changed,activated,invalidate;
+    std::function<void(MenuPoint)> onContext;
+};
+
+using CollectionFactory = std::shared_ptr<CollectionPeer> (*)();
+inline std::atomic<CollectionFactory> collectionFactory{nullptr};
+std::shared_ptr<CollectionPeer> mountCollection();
+}

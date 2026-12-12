@@ -562,3 +562,11 @@ void Collection::applyColors(const ControlPaint& c, bool highContrast) {
     }
 }
 }
+
+namespace xn::ui::detail {
+void enableCollections() {
+    win32::collectionFactory.store([]() -> std::unique_ptr<win32::CollectionPeer> {
+        return std::make_unique<win32::Collection>();
+    }, std::memory_order_relaxed);
+}
+}
