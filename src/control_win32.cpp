@@ -330,7 +330,8 @@ void Control::paintButton(HDC dc) const {
     const bool section = widget->type == Type::section;
     const bool push = widget->type == Type::button || toggle || picker || section;
     const bool radio = widget->type == Type::radioButton;
-    const bool checked = isCheckable(widget->type) && SendMessageW(window, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    const auto state = isCheckable(widget->type) ? SendMessageW(window, BM_GETCHECK, 0, 0) : BST_UNCHECKED;
+    const bool checked = state == BST_CHECKED;
     SetDCBrushColor(dc, native(push ? p.background : c.background));
     FillRect(dc, &r, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
     if (push) {
@@ -348,7 +349,10 @@ void Control::paintButton(HDC dc) const {
         const int size = std::min<int>(px(16), r.bottom);
         RECT icon{1, (r.bottom - size) / 2, size + 1, (r.bottom + size) / 2};
         box(dc, icon, checked ? c.accent : c.background, checked ? c.accent : c.border, px(3), radio);
-        if (checked && radio) {
+        if (state == BST_INDETERMINATE) {
+            InflateRect(&icon,-size/4,-(size-px(2))/2);
+            box(dc, icon, c.text, c.text, 0);
+        } else if (checked && radio) {
             InflateRect(&icon, -size / 3, -size / 3);
             box(dc, icon, p.onAccent, p.onAccent, 0, true);
         } else if (checked) {

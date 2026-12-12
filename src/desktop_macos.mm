@@ -634,7 +634,9 @@ public:
             } else if (item.checkbox || item.radio) {
                 auto* button=(NSButton*)ctrl;
                 button.title=caption;
-                button.state=item.selected ? NSControlStateValueOn : NSControlStateValueOff;
+                button.allowsMixedState=item.mixed;
+                button.state=item.mixed ? NSControlStateValueMixed :
+                             item.selected ? NSControlStateValueOn : NSControlStateValueOff;
             } else if (item.divider) {
                 auto* divider=(XNFormDivider*)ctrl;
                 divider->line=color(item.border);

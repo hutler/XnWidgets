@@ -1,5 +1,6 @@
 #include "automation_scenario.hpp"
 #include "xn/dock.hpp"
+#include "xn/extensions/multi_edit.hpp"
 #include "xn/history.hpp"
 #include "xn/properties.hpp"
 #include "object_store.hpp"
@@ -17,6 +18,7 @@ constexpr dock::PanelId hierarchyPanel = 1, inspectorPanel = 2;
 constexpr ui::Id tree = 1, nameField = 2, visibleField = 3;
 constexpr ui::Id searchField = 4, clearSearch = 5, searchLabel = 6;
 constexpr ui::Id undo = 7, redo = 8, errorLabel = 9;
+constexpr ui::Id chooseGroup = 11, single = 12, applyName = 13;
 constexpr auto searchCaption = L"&Search by name";
 constexpr ui::Id rootId = 10, cameraId = 40, lightId = 70;
 
@@ -41,6 +43,47 @@ std::vector<ui::TreeNode> treeNodes(const Objects& objects) {
                          object.name.empty() ? L"(unnamed)" : object.name, {}, {}, id});
     }
     return nodes;
+}
+
+std::wstring validateName(const std::wstring& name) {
+    if (name.size() > inspector::nameLimit || name.find_first_of(L"\r\n\0",0,3) != name.npos)
+        return L"Use a single line of up to 256 characters.";
+    return {};
+}
+
+std::vector<ui::Id> pickGroup(ui::FormView& owner,const Objects& objects,
+                              const std::vector<ui::Id>& current,ui::Id primary) {
+    // The sample's object IDs start at 40. Reserve low IDs for dialog controls.
+    constexpr ui::Id accept=1, cancel=2, count=3;
+    std::vector<ui::Widget> boxes;
+    std::vector<ui::Id> ids;
+    for (const auto& [id,object] : objects) {
+        const bool included=current.empty() ? id==primary :
+            std::find(current.begin(),current.end(),id)!=current.end();
+        if (included) ids.push_back(id);
+        boxes.push_back(ui::checkBox(id,std::to_wstring(id)+L"   "+object.name,included));
+    }
+    auto label=[&]{ return std::to_wstring(ids.size())+L" selected  (choose at least 2)"; };
+    ui::Form dialog;
+    dialog.title=L"Choose objects";
+    dialog.height=440;
+    auto edit=ui::button(accept,L"Edit group",ui::ButtonRole::accept);
+    edit.enabled=ids.size()>=2;
+    dialog.content=ui::column({ui::label(label(),count),ui::scrollArea(ui::column(std::move(boxes))),
+        ui::row({ui::space(),ui::button(cancel,L"Cancel",ui::ButtonRole::cancel),std::move(edit)})});
+    dialog.onChange=[&](ui::FormView& view,ui::Id id) {
+        if (!objects.count(id)) return;
+        if (view.checked(id)) ids.push_back(id);
+        else ids.erase(std::remove(ids.begin(),ids.end(),id),ids.end());
+        view.setText(count,label());
+        view.setEnabled(accept,ids.size()>=2);
+    };
+    dialog.onAction=[&](ui::FormView& view,ui::Id id) {
+        if (id==cancel) view.closeWithResult(0);
+        else if (id==accept && ids.size()>=2) view.closeWithResult(1);
+    };
+    if (owner.showDialog(std::move(dialog))!=1) ids.clear();
+    return ids;
 }
 }
 
@@ -113,28 +156,83 @@ int runInspector(xn::dock::Workspace& workspace,const std::filesystem::path& dir
         ui::textProperty(nameField,L"&Name",{
             [&]{ return objects.at(selected).name; },
             [&](const std::wstring& name){ return editValue(rename,objects.at(selected).name,name,nameField); },
-            [](const std::wstring& name) -> std::wstring {
-                if (name.size() > inspector::nameLimit || name.find_first_of(L"\r\n") != name.npos)
-                    return L"Use a single line of up to 256 characters.";
-                return {};
-            }},inspector::nameLimit),
+            validateName},inspector::nameLimit),
         ui::flagProperty(visibleField,L"&Visible",{
             [&]{ return objects.at(selected).visible; },
             [&](bool value){ return editValue(visibility,objects.at(selected).visible,value,0); }},L"Show object")
     });
+    multi_edit::Editor group(history,{
+        [&](ui::Id id,ui::Id field) -> std::optional<multi_edit::Value> {
+            const auto it=objects.find(id);
+            if (it==objects.end()) return {};
+            if (field==nameField) return it->second.name;
+            if (field==visibleField) return it->second.visible;
+            return {};
+        },
+        [&](ui::Id field,const multi_edit::Changes& changes) {
+            // Stage the small demo document and refresh the tree only once per rename.
+            auto next=objects;
+            for (const auto& change : changes) {
+                auto& object=next.at(change.object);
+                if (field==nameField) object.name=std::get<std::wstring>(change.after);
+                else object.visible=std::get<bool>(change.after);
+            }
+            if (field==nameField) {
+                auto* view=workspace.form(hierarchyPanel);
+                auto rows=treeNodes(next);
+                if (beforeSearch) rows=inspector::findByName(std::move(rows),query,selected,true).rows;
+                if (!view || !view->setTreeNodes(tree,std::move(rows))) return false;
+            }
+            objects.swap(next);
+            propertiesChanged=true;
+            return true;
+        },
+        [](ui::Id,ui::Id field,const multi_edit::Value& value) {
+            return field==nameField ? validateName(std::get<std::wstring>(value)) : std::wstring{};
+        }
+    });
+    multi_edit::Snapshot names,flags;
+    bool nameDraft=false;
+    auto loadInspector = [&] {
+        auto* view=workspace.form(inspectorPanel);
+        if (!view) return;
+        const bool grouped=!group.selection().empty();
+        nameDraft=false;
+        view->setEnabled(single,grouped);
+        view->setEnabled(applyName,false);
+        if (!grouped) {
+            properties.load(*view,objects.count(selected)!=0);
+            view->setText(errorLabel,L"");
+            return;
+        }
+        names=group.inspect(nameField);
+        flags=group.inspect(visibleField);
+        names.load(*view);
+        flags.load(*view);
+        view->setText(errorLabel,std::to_wstring(group.selection().size())+
+            (names.state()==multi_edit::State::mixed ? L" selected, names differ" : L" selected"));
+    };
+    auto selectGroup = [&](std::vector<ui::Id> ids) {
+        if (group.select(std::move(ids))) loadInspector();
+    };
     auto syncInspector = [&](ui::FormView& view) {
         const auto next = view.selectedTreeId(tree);
         if (next != selected) history.endGroup();
         selected = next;
-        auto* inspector = workspace.form(inspectorPanel);
-        if (!inspector) return;
-        properties.load(*inspector,objects.count(selected) != 0);
-        inspector->setText(errorLabel,L"");
+        if (!group.selection().empty()) group.select({});
+        loadInspector();
+    };
+    auto commitGroup = [&](ui::FormView& view,const multi_edit::Snapshot& snapshot,multi_edit::Value value) {
+        auto* hierarchy=workspace.form(hierarchyPanel);
+        if (!hierarchy) return;
+        if (hierarchy->selectedTreeId(tree)!=selected) { syncInspector(*hierarchy); return; }
+        const auto result=group.commit(snapshot,std::move(value));
+        loadInspector();
+        if (!result) view.setText(errorLabel,result.message.empty() ? L"Group edit rejected." : result.message);
+        updateButtons();
     };
     auto replay = [&](bool backwards) {
-        if (backwards ? history.undo() : history.redo()) {
-            if (auto* view = workspace.form(hierarchyPanel)) syncInspector(*view);
-        }
+        if (backwards ? history.undo() : history.redo()) loadInspector();
         updateButtons();
     };
     commands::Catalog catalog({
@@ -193,17 +291,36 @@ int runInspector(xn::dock::Workspace& workspace,const std::filesystem::path& dir
         if (action == clearSearch) {
             view.setText(searchField,L"");
             view.focus(searchField);
-        } else catalog.invoke(action);
+        } else if (action==chooseGroup) {
+            auto ids=pickGroup(view,objects,group.selection(),selected);
+            if (!ids.empty()) selectGroup(std::move(ids));
+        } else if (action==single) selectGroup({});
+        else if (action==applyName && nameDraft) commitGroup(view,names,view.text(nameField));
+        else catalog.invoke(action);
     };
     hierarchy.onAction = actionHandler;
 
     ui::Form inspector;
-    inspector.content = ui::column({properties.grid(),ui::label(L"",errorLabel),historyButtons()});
+    inspector.content = ui::column({properties.grid(),ui::label(L"",errorLabel),
+        ui::row({ui::button(chooseGroup,L"Group..."),ui::button(single,L"Single"),ui::button(applyName,L"Apply name")}),
+        historyButtons()});
     inspector.onAction = actionHandler;
-    inspector.onChange = [&](ui::FormView& view, ui::Id control) {
+    auto inspectorChanged = [&](ui::FormView& view, ui::Id control) {
+        if (!group.selection().empty()) {
+            if (control==nameField) {
+                nameDraft=true;
+                view.setEnabled(applyName,true);
+                view.setEnabled(visibleField,false);
+                view.setText(errorLabel,L"Apply name to "+std::to_wstring(group.selection().size())+L" objects");
+            } else if (control==visibleField && !nameDraft && view.checkState(control)!=ui::CheckState::mixed) {
+                commitGroup(view,flags,view.checked(control));
+            }
+            return;
+        }
         if (!objects.count(selected)) return;
         if (auto error = properties.edit(view,control)) view.setText(errorLabel,*error);
     };
+    inspector.onChange=inspectorChanged;
 
     if (!workspace.addPanel({hierarchyPanel, L"Objects", std::move(hierarchy)}) ||
         !workspace.addPanel({inspectorPanel, L"Inspector", std::move(inspector)})) return 1;
@@ -244,6 +361,24 @@ int runInspector(xn::dock::Workspace& workspace,const std::filesystem::path& dir
                 if (!outcome && (!app.perform(app.snapshot(),{inspectorPanel,nameField},automation::Edit{L"Fill"}) ||
                     !inspectorView->checked(visibleField) || objects.at(lightId).visible ||
                     !app.perform(app.snapshot(),{0,undo},automation::Invoke{}))) outcome = 22;
+                selectGroup({cameraId,lightId,100});
+                auto mixed=[&] {
+                    return inspectorView->checkState(visibleField)==ui::CheckState::mixed &&
+                           !inspectorView->checked(visibleField) && objects.at(cameraId).visible &&
+                           !objects.at(lightId).visible && objects.at(100).visible;
+                };
+                if (!outcome && (!mixed() || !inspectorView->text(nameField).empty() || history.canUndo())) outcome=23;
+                inspectorView->setChecked(visibleField,true);
+                inspectorChanged(*inspectorView,visibleField);
+                if (!outcome && (!objects.at(lightId).visible || !inspectorView->checked(visibleField) ||
+                    !catalog.invoke(undo) || !mixed() || history.canUndo() ||
+                    !catalog.invoke(redo) || !objects.at(lightId).visible)) outcome=24;
+                inspectorView->setText(nameField,L"Shared");
+                actionHandler(*inspectorView,applyName);
+                if (!outcome && (objects.at(cameraId).name!=L"Shared" || objects.at(lightId).name!=L"Shared" ||
+                    objects.at(100).name!=L"Shared" || !catalog.invoke(undo) ||
+                    objects.at(cameraId).name!=L"Camera" || objects.at(lightId).name!=L"Key light" ||
+                    objects.at(100).name!=L"Set dressing" || !inspectorView->text(nameField).empty())) outcome=25;
             }
             workspace.requestClose();
         };

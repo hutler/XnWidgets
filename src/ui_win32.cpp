@@ -115,6 +115,19 @@ private:
     std::wstring text(Id id) const override;
     bool checked(Id id) const override { return SendMessageW(control(id), BM_GETCHECK, 0, 0) == BST_CHECKED; }
     void setChecked(Id id, bool checked) override;
+    CheckState checkState(Id id) const override {
+        auto state = SendMessageW(control(id), BM_GETCHECK, 0, 0);
+        return state == BST_INDETERMINATE ? CheckState::mixed :
+               state == BST_CHECKED ? CheckState::checked : CheckState::unchecked;
+    }
+    void setCheckState(Id id, CheckState state) override {
+        if (state != CheckState::mixed) return setChecked(id,state == CheckState::checked);
+        for (const auto& c : controls_)
+            if (c.widget->id == id && c.widget->type == Type::checkBox) {
+                SendMessageW(c.window, BM_SETCHECK, BST_INDETERMINATE, 0);
+                return;
+            }
+    }
     void expand(Item& item, bool expanded);
     int progressValue(Id id) const override;
     void setProgressValue(Id id, int value) override;
@@ -502,7 +515,8 @@ bool Dialog::build(Widget& w, Item& item, HWND parent, win32::ScrollArea* host) 
         break;
     case Type::checkBox: case Type::toggleButton:
         cls = L"BUTTON";
-        style |= WS_TABSTOP | BS_AUTOCHECKBOX;
+        // BS_AUTO3STATE would cycle through mixed on ordinary clicks.
+        style |= WS_TABSTOP | (w.type == Type::checkBox ? BS_3STATE : BS_AUTOCHECKBOX);
         if (w.type == Type::toggleButton) style |= BS_PUSHLIKE;
         break;
     case Type::section:
@@ -617,7 +631,7 @@ bool Dialog::build(Widget& w, Item& item, HWND parent, win32::ScrollArea* host) 
         SendMessageW(item.window, EM_SETLIMITTEXT, std::max(1, w.maxLength), 0);
     if (w.type == Type::numberField && w.numberRange && !addStepButtons(controls_.back())) return false;
     if (win32::isCheckable(w.type))
-        SendMessageW(item.window, BM_SETCHECK, w.checked, 0);
+        SendMessageW(item.window, BM_SETCHECK, w.type == Type::checkBox && w.mixed ? BST_INDETERMINATE : w.checked, 0);
     if (!w.enabled) {
         EnableWindow(item.window, FALSE);
         if (w.id > 0) actions_.enable(w.id, false);
@@ -1317,6 +1331,10 @@ INT_PTR CALLBACK Dialog::procedure(HWND window, UINT msg, WPARAM wp, LPARAM lp) 
             if (code == EN_CHANGE && self->silentText_ && self->silentText_ == c.widget->id) return TRUE;
             if (c.widget->type == Type::comboBox) {
                 if (c.comboNotification(code) && self->form_.onChange) self->form_.onChange(*self, c.widget->id);
+            } else if (c.widget->type == Type::checkBox && code == BN_CLICKED) {
+                const bool checked = SendMessageW(child,BM_GETCHECK,0,0) == BST_CHECKED;
+                SendMessageW(child,BM_SETCHECK,checked ? BST_UNCHECKED : BST_CHECKED,0);
+                if (self->form_.onChange) self->form_.onChange(*self,c.widget->id);
             } else if (c.widget->type == Type::section && code == BN_CLICKED) {
                 for (auto* item : self->sections_) if (item->window == child)
                     self->expand(*item, self->checked(c.widget->id));

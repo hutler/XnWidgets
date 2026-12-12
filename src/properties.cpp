@@ -72,8 +72,10 @@ std::optional<std::wstring> PropertySet::edit(FormView& view, Id id) const {
         if (field.row.editor.id != id) continue;
         if (auto* text = std::get_if<PropertyBinding<std::wstring>>(&field.binding))
             return commit(*text,view.text(id));
-        if (auto* flag = std::get_if<PropertyBinding<bool>>(&field.binding))
+        if (auto* flag = std::get_if<PropertyBinding<bool>>(&field.binding)) {
+            if (view.checkState(id)==CheckState::mixed) return L"Choose a value.";
             return commit(*flag,view.checked(id));
+        }
         const auto value = view.number(id);
         if (!value) return L"Enter a number.";
         const auto range = field.row.editor.numberRange.value();

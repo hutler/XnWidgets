@@ -75,7 +75,7 @@ struct Item {
     std::optional<ComboState> combo;
     bool swatch=false;
     std::optional<DividerState> divider;
-    bool checkbox=false,radio=false;
+    bool checkbox=false,radio=false,mixed=false;
     ui::ButtonRole role=ui::ButtonRole::normal;
     std::vector<ui::Command> contextMenu;
     int progress=-1;

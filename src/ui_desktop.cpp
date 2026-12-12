@@ -287,9 +287,21 @@ public:
         if (auto* w = find(id)) { w->style = std::move(style); refresh(); }
     }
     bool checked(Id id) const override { auto* w=find(id); return w && checkable(w->type) && w->checked; }
+    CheckState checkState(Id id) const override {
+        auto* w=find(id);
+        if (w && w->type==Type::checkBox && w->mixed) return CheckState::mixed;
+        return FormView::checkState(id);
+    }
+    void setCheckState(Id id,CheckState state) override {
+        if (state!=CheckState::mixed) return setChecked(id,state==CheckState::checked);
+        auto* w=find(id);
+        if (!w || w->type!=Type::checkBox || w->mixed) return;
+        w->checked=false; w->mixed=true; refresh();
+    }
     void setChecked(Id id,bool checked) override {
         auto* w=find(id);
-        if (!w || !checkable(w->type) || w->type==Type::radioButton || w->checked==checked) return;
+        if (!w || !checkable(w->type) || w->type==Type::radioButton || (w->checked==checked && !w->mixed)) return;
+        w->mixed=false;
         int focused=host.focusedItem();
         const bool rescue=w->type==Type::section && !checked && focused>=0 && controls.at(focused)->id &&
             locate(w->children.front(),controls[focused]->id)==controls[focused];
@@ -553,6 +565,7 @@ private:
             }
             if (w.type==Type::checkBox || w.type==Type::radioButton) {
                 item.checkbox=w.type==Type::checkBox; item.radio=!item.checkbox; item.selected=w.checked;
+                item.mixed=item.checkbox && w.mixed;
             }
             if (w.type==Type::toggleButton) {
                 item.toggle=true; item.selected=w.checked;

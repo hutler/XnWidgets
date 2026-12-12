@@ -207,6 +207,12 @@ Widget checkBox(Id id, std::wstring caption, bool checked) {
     return result;
 }
 
+Widget checkBox(Id id, std::wstring caption, CheckState state) {
+    auto result = checkBox(id,std::move(caption),state == CheckState::checked);
+    result.mixed = state == CheckState::mixed;
+    return result;
+}
+
 Widget toggleButton(Id id, std::wstring caption, bool checked) {
     auto result = checkBox(id, std::move(caption), checked);
     result.type = Type::toggleButton;

@@ -7,7 +7,7 @@ Build a two-window tool with an object tree and a property grid. Editing a name 
 Use Windows 10/11, CMake 3.20+ and Visual Studio 2022 with **Desktop development with C++**. Run these commands in PowerShell. If you already have this release checked out, start at the first CMake command in the repository root.
 
 ```powershell
-git clone --branch v0.46.0 --depth 1 https://github.com/hutler/XnWidgets.git
+git clone --branch v0.47.0 --depth 1 https://github.com/hutler/XnWidgets.git
 cd XnWidgets
 cmake -S examples/object-inspector -B build/inspector -G "Visual Studio 17 2022" -A x64
 cmake --build build/inspector --config Release --target XnObjectInspector
@@ -22,7 +22,7 @@ cmake --build build/inspector --target XnObjectInspector
 ./build/inspector/XnObjectInspector
 ```
 
-Copy the contents of the [example directory](../examples/object-inspector) to start your own project. It contains the [application](../examples/object-inspector/main.cpp), [name search](../examples/object-inspector/tree_search.hpp), [property store](../examples/object-inspector/object_store.hpp) and [CMake project](../examples/object-inspector/CMakeLists.txt). Configure the copy with `cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DXNWIDGETS_SOURCE_DIR="C:/src/XnWidgets"`, substituting your checkout path. Link `xn_workspace`, `xn_properties`, `xn_history` and `xn_automation` for this example. Run the [local automation check](automation.md) with `--automation-check` to exercise the mounted panels without saving any changes.
+Copy the contents of the [example directory](../examples/object-inspector) to start your own project. It contains the [application](../examples/object-inspector/main.cpp), [name search](../examples/object-inspector/tree_search.hpp), [property store](../examples/object-inspector/object_store.hpp) and [CMake project](../examples/object-inspector/CMakeLists.txt). Configure the copy with `cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DXNWIDGETS_SOURCE_DIR="C:/src/XnWidgets"`, substituting your checkout path. Link `xn_workspace`, `xn_properties`, `xn_history`, `xn_multi_edit` and `xn_automation` for this example. Run the [local automation check](automation.md) with `--automation-check` to exercise the mounted panels without saving any changes.
 
 ## 2. Give objects stable IDs
 
@@ -67,6 +67,8 @@ xn::ui::PropertySet properties({
 The example binds the name and visibility to the selected object's ID. Its name writer updates the tree with `setTreeText(tree, id, label)` before committing the name. An empty name displays as **(unnamed)** and remains editable. When a search is active, the example rebuilds the filtered rows because a renamed object can enter or leave the results. Rejected input stays visible until corrected or another object is selected.
 
 Both panels expose Undo and Redo for one document-owned `xn::History`. Each successful write records callbacks capturing the edited object's ID and its old and new values. Consecutive name changes are grouped until selection changes or a different command is recorded. History lasts for the current process.
+
+For more than one object, **Group...** opens a checklist keyed by object ID. Use [group editing](multi-edit.md) to load mixed values silently and commit all changes as one history entry. **Single** returns to the current tree row.
 
 ## 5. Restore and save across launches
 

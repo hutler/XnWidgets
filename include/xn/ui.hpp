@@ -14,6 +14,7 @@ namespace xn::ui {
 
 using Id = int; // Positive, unique within a form. Zero denotes an anonymous label or container.
 enum class ButtonRole { normal, accept, cancel };
+enum class CheckState { unchecked, checked, mixed };
 enum class ToolbarDisplay { iconsAndText, iconsOnly };
 
 struct NumberRange {
@@ -157,6 +158,7 @@ struct Widget {
     std::shared_ptr<const TileOptions> tileOptions;
     // Native tree and table context requests, including keyboard invocation.
     std::function<void(MenuPoint)> onContext;
+    bool mixed = false; // Check boxes only. User input resolves mixed to checked.
     bool showsIconOnly() const { return iconOnly && icon && icon->rasterFor(1); }
 };
 
@@ -199,6 +201,7 @@ std::wstring formatColor(Color color); // #RRGGBB
 // Single choice, in the supplied order. An out-of-range index leaves the selection empty.
 Widget comboBox(Id id, std::vector<std::wstring> options, int selectedIndex = 0);
 Widget checkBox(Id id, std::wstring caption, bool checked);
+Widget checkBox(Id id, std::wstring caption, CheckState state);
 // A two-state push button. User activation changes checked() and fires Form::onChange.
 Widget toggleButton(Id id, std::wstring caption, bool checked = false);
 Widget radioButton(Id id, std::wstring caption, bool checked, bool startsGroup = false);
@@ -272,6 +275,13 @@ public:
     virtual void close() = 0;
     // Set a toggle button or check box without firing onChange.
     virtual void setChecked(Id, bool) {}
+    // Mixed describes a selection with different values. checked() is false while mixed.
+    virtual CheckState checkState(Id id) const {
+        return checked(id) ? CheckState::checked : CheckState::unchecked;
+    }
+    virtual void setCheckState(Id id, CheckState value) {
+        if (value != CheckState::mixed) setChecked(id,value == CheckState::checked);
+    }
     // User changes (including dragging) fire onChange. The setter clamps silently to the range.
     virtual std::optional<int> sliderValue(Id) const { return {}; }
     virtual void setSliderValue(Id, int) {}

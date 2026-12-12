@@ -256,6 +256,47 @@ void checkWalkthrough(const wchar_t* exe, std::wstring& desktop) {
     auto light = TreeView_GetNextSibling(tree, camera);
     require(root && camera && light && name && visible, "walkthrough controls mounted");
     require(TreeView_GetSelection(tree) == camera && value(name) == L"Camera", "initial camera selection");
+    auto historyButton = [](HWND form, const wchar_t* caption) {
+        return FindWindowExW(FindWindowExW(form,nullptr,TOOLBARCLASSNAMEW,nullptr),nullptr,L"Button",caption);
+    };
+    const HWND undo = historyButton(hierarchy,L"Undo"), redo = historyButton(fields,L"Redo");
+    HWND choose=FindWindowExW(fields,nullptr,L"Button",L"Group...");
+    HWND single=FindWindowExW(fields,nullptr,L"Button",L"Single");
+    HWND applyName=FindWindowExW(fields,nullptr,L"Button",L"Apply name");
+    require(choose && single && applyName && PostMessageW(choose,BM_CLICK,0,0),"open group picker");
+    HWND picker=demo.window(L"#32770",L"Choose objects");
+    HWND area=FindWindowExW(picker,nullptr,L"XnWidgets.ScrollArea",nullptr);
+    HWND accept=FindWindowExW(picker,nullptr,L"Button",L"Edit group");
+    require(area && accept && !IsWindowEnabled(accept),"group requires two objects");
+    for (auto caption : {L"70   Key light",L"100   Set dressing"}) {
+        HWND member=FindWindowExW(area,nullptr,L"Button",caption);
+        require(member!=nullptr,"stable ID in group picker");
+        SendMessageW(member,BM_CLICK,0,0);
+    }
+    require(IsWindowEnabled(accept),"edit selected group");
+    SendMessageW(accept,BM_CLICK,0,0);
+    flushEdits();
+    auto flag=[&]{ return SendMessageW(visible,BM_GETCHECK,0,0); };
+    require(flag()==BST_INDETERMINATE && value(name).empty() && !IsWindowEnabled(applyName) &&
+            !IsWindowEnabled(undo),"mixed selection does not write");
+    SendMessageW(visible,WM_KEYDOWN,VK_SPACE,1);
+    SendMessageW(visible,WM_KEYUP,VK_SPACE,1);
+    require(flag()==BST_CHECKED && IsWindowEnabled(undo),"Space resolves a mixed value to checked");
+    SendMessageW(undo,BM_CLICK,0,0);
+    require(flag()==BST_INDETERMINATE && !IsWindowEnabled(undo),"one Undo restores different flags");
+    SendMessageW(visible,BM_CLICK,0,0);
+    require(flag()==BST_CHECKED,"click resolves mixed to checked");
+    SendMessageW(visible,BM_CLICK,0,0);
+    require(flag()==BST_UNCHECKED,"second click clears the group");
+    SendMessageW(undo,BM_CLICK,0,0);
+    SendMessageW(undo,BM_CLICK,0,0);
+    SendMessageW(redo,BM_CLICK,0,0);
+    require(flag()==BST_CHECKED,"redo group visibility");
+    SendMessageW(undo,BM_CLICK,0,0);
+    SendMessageW(name,WM_SETTEXT,0,reinterpret_cast<LPARAM>(L"Draft"));
+    require(IsWindowEnabled(applyName) && !IsWindowEnabled(undo),"explicit group name commit required");
+    SendMessageW(single,BM_CLICK,0,0);
+    require(flag()==BST_CHECKED && value(name)==L"Camera" && !IsWindowEnabled(applyName),"discard draft on selection change");
     require(selectRow(light) && value(name) == L"Key light" &&
             SendMessageW(visible, BM_GETCHECK, 0, 0) == BST_UNCHECKED, "light has its own fields");
     SendMessageW(name, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"Rim light"));
@@ -289,10 +330,6 @@ void checkWalkthrough(const wchar_t* exe, std::wstring& desktop) {
     HWND floating = demo.window(host, L"Inspector — Object Inspector");
     require(GetParent(fields) == floating && selectRow(light) &&
             value(name) == L"Rim light", "floating inspector still follows the tree");
-    auto historyButton = [](HWND form, const wchar_t* caption) {
-        return FindWindowExW(FindWindowExW(form,nullptr,TOOLBARCLASSNAMEW,nullptr),nullptr,L"Button",caption);
-    };
-    const HWND undo = historyButton(hierarchy,L"Undo"), redo = historyButton(fields,L"Redo");
     require(undo && redo && IsWindowEnabled(undo) && !IsWindowEnabled(redo), "shared history in both panels");
     SendMessageW(undo,BM_CLICK,0,0);
     require(value(name) == L"Rim light" && selectRow(camera) && value(name) == L"Camera",

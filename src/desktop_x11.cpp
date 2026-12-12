@@ -805,7 +805,9 @@ void X11Window::paint() {
                 if (item.selected && size>4) XFillArc(display,handle,gc_,x+2,y+2,size-4,size-4,0,360*64);
             } else {
                 XDrawRectangle(display,handle,gc_,x,y,size-1,size-1);
-                if (item.selected) {
+                if (item.mixed && size>3) {
+                    XFillRectangle(display,handle,gc_,x+size/4,y+size/2-1,size/2,2);
+                } else if (item.selected) {
                     XDrawLine(display,handle,gc_,x+2,y+size/2,x+size/2,y+size-3);
                     XDrawLine(display,handle,gc_,x+size/2,y+size-3,x+size-2,y+2);
                 }

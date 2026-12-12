@@ -64,14 +64,25 @@ int main(int argc,char** argv) {
             case 2:
                 require(h->selectedTreeId(1)==70 && inspector->text(2)==L"Key light","native Down selects light and loads properties");
                 require(workspace.floatPanel(2) && workspace.form(2)==inspector,"float keeps form");
-                inspector->setText(2,name);
-                inspector->focus(7); return;
+                inspector->setCheckState(3,xn::ui::CheckState::mixed);
+                require(!inspector->checked(3) && inspector->checkState(3)==xn::ui::CheckState::mixed,
+                        "mixed checkbox loaded without a model change");
+                inspector->focus(3); return;
             case 3: press(false); return;
             case 4:
-                require(inspector->text(2)==L"Key light","undo restores name in floating inspector");
-                inspector->focus(8); return;
+                require(inspector->checkState(3)==xn::ui::CheckState::checked,"native activation checks a mixed box");
+                inspector->focus(7); return;
             case 5: press(false); return;
             case 6:
+                require(inspector->checkState(3)==xn::ui::CheckState::unchecked,"undo restores original light visibility");
+                inspector->setText(2,name);
+                inspector->focus(7); return;
+            case 7: press(false); return;
+            case 8:
+                require(inspector->text(2)==L"Key light","undo restores name in floating inspector");
+                inspector->focus(8); return;
+            case 9: press(false); return;
+            case 10:
                 require(inspector->text(2)==name,"redo restores Unicode name");
                 require(h->setTreeViewport(1,{{10,100,110},129,0}) && viewport().firstVisibleId==129,"scrolled branch");
                 h->setText(4,L"СВЕТ");
