@@ -6,6 +6,7 @@ XnWidgets is an AI-first C++17 library for building native desktop tools. A codi
 
 - **Selective static linking.** A simple form can leave out both row collections and asset tiles. The widget factories link their native controls automatically. [How to check a build](docs/authoring-widgets.md#keep-optional-controls-out-of-simple-forms)
 - **Shared commands.** Describe an action once for menus, toolbar buttons and workspace shortcuts. Check availability against the current selection even when focus moves to a floating window. [Command catalog](docs/commands.md)
+- **Command palette.** Press Ctrl+P in Studio Menus, search in English or Russian and choose a command with the arrow keys. Escape returns to the previous text insertion point. [Palette guide](docs/command-palette.md)
 - **Multi-window docking.** Drag panels between windows and monitors with drop previews. Restore tabs, split sizes, floating windows and hidden panels after a restart. [Docking guide](docs/docking.md)
 - **Forms and widgets.** Compose rows, columns, fixed-column grids and wrapping rows inside tabs, scroll areas and collapsible sections. Resize adjacent panes with a standalone splitter. Edit text, numbers, selections and colors in standalone windows or dock panels. [Settings](examples/settings.cpp) · [Splitter](examples/splitter.cpp)
 - **Property inspectors and virtual tables.** Bind fields to a selected object, undo edits and restore the tree position when reopening a tool. Query visible table cells on demand and update rows by stable ID. [Object Inspector](examples/object-inspector) · [100,000-row gallery](examples/gallery.cpp)
@@ -56,6 +57,7 @@ The [platform readiness assessment](docs/platform-readiness.md) describes the te
 | Native render targets and a UI-thread frame pump | `xn_workspace` | [Windows, X11 and AppKit viewport guide](docs/native-viewport.md) |
 | Workspace keyboard commands and unsaved-document prompts | `xn_workspace` | [Commands and close requests](docs/workspace-commands.md) |
 | One action for a toolbar, popup, menu bar and shortcut | `xn_commands` and `xn_workspace` | [Command catalog](docs/commands.md) and [Studio Menus](examples/studio_menus.cpp) |
+| Search available actions by caption, alias or section | `xn_command_palette` | [Command palette](docs/command-palette.md) |
 | Multi-select object tree and application-controlled drag/drop | `xn_keyed_tree` | [Cross-platform keyed tree](docs/keyed-tree.md) |
 | Document undo and redo | `xn_history` | [Inspector walkthrough](docs/build-a-dockable-inspector.md) and [editor gestures](examples/tools.cpp) |
 | A custom-drawn panel | `xn_surface` for drawing and input, `xn_workspace` to host it | [Scene panel](examples/workspace.cpp) |
@@ -79,7 +81,7 @@ Extract the release archive and run `XnGallery` to browse the widgets, `XnObject
 | `XnGizmo` | Move, rotate and scale a box using 3D handles. Switch to local axes after rotating, or enable snapping. |
 | `XnObjectInspector` | Type **prop 27** in **Search by name** to see both matching props with their parent branches. Choose **Clear** to restore your previous selection, open branches and scroll position. |
 | `XnGallery` | On **Коллекции**, select a document in the 100,000-row virtual table. **Добавить…** inserts after the selection, **Изменить…** edits the name and status, and **Удалить** removes the selected document. Edits live for this session. On **Свойства**, edit a name, numeric scale, visibility and color. |
-| `XnStudioMenus` | Choose File → New Asset → Texture, click Texture in the toolbar, then float Content Browser and press Ctrl+T while editing the name prefix. On macOS you can also use Command+T. |
+| `XnStudioMenus` | Float Content Browser from Tools, type in Name prefix and press Ctrl+P. Search for `текстур` or `new asset`. Use ↑/↓ and Enter or press Esc to resume typing. On macOS Command+P also works. |
 | `XnSettings` | Edit the window title and scale in **Общие**, then change the theme and accent in **Оформление**. Shrink the window and scroll either page. Switch back to see the draft and click **Применить** to save. Drag the scale slider or enter a fractional percentage in the numeric field. Apply and reopen to restore it. Select a theme from the drop-down list to preview its colors. Apply and reopen to restore the selection and palette. In **Своя**, use the color picker to preview the accent. On Linux and macOS, drag an RGB channel or enter an exact hex value. **Применить** saves the accent for the next launch. |
 | `XnSplitter` | Drag a divider independently of the docking system. |
 | `XnTools` | In **Граф**, double-click **Обработка** to edit the signal chain inside. Click **Назад** or press Backspace to return. Right-click to add a node at either level. In **Секвенсер**, drag a clip by its center to move it or by its ends to trim it. |

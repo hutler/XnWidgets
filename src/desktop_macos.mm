@@ -130,7 +130,7 @@ static bool routeEditorKey(NSView* sender,NSInteger index,NSEvent* event,bool na
     if (!root || !root->owner) return false;
     // NSTextView can consume Escape and Return before the dialog buttons see them.
     if (navigate && root->owner->dialogKey && (event.keyCode==53 || event.keyCode==36 || event.keyCode==76))
-        return root->owner->dialogKey(event.keyCode==53 ? ui::ButtonRole::cancel : ui::ButtonRole::accept);
+        return root->owner->dialogKey(event.keyCode==53 ? xn::ui::ButtonRole::cancel : xn::ui::ButtonRole::accept);
     if (!root->owner->stepEditor || (event.keyCode!=126 && event.keyCode!=125)) return false;
     root->owner->stepEditor(int(index),event.keyCode==126 ? -1 : 1);
     return true;

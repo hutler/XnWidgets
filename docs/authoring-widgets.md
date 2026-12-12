@@ -43,7 +43,7 @@ To register an optional static target named `xn_meter`, add it to `probes` in [p
 namespace { volatile double sample = xn::curves::Cubic{}.valueAt(0.25); }
 ```
 
-Reconfigure CMake, build all targets and rerun the test. A new row should identify the archive and object. In Release the unused variant must also match the counter's byte size in the same build. The probes only participate in test builds.
+Reconfigure CMake, build all targets and rerun the test. A new row should identify the archive and object. In Release the unused variant must also match the counter's byte size in the same build. The probes only participate in test builds. If a probe uses another extension, allow that dependency only for the corresponding probe in [check.cmake](../tests/footprint/check.cmake). For example, palette search uses the command catalog. The catalog probe still rejects any palette objects.
 
 ## Compose a form widget
 

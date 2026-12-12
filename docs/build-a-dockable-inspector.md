@@ -7,7 +7,7 @@ Build a two-window tool with an object tree and a property grid. Editing a name 
 Use Windows 10/11, CMake 3.20+ and Visual Studio 2022 with **Desktop development with C++**. Run these commands in PowerShell. If you already have this release checked out, start at the first CMake command in the repository root.
 
 ```powershell
-git clone --branch v0.43.0 --depth 1 https://github.com/hutler/XnWidgets.git
+git clone --branch v0.44.0 --depth 1 https://github.com/hutler/XnWidgets.git
 cd XnWidgets
 cmake -S examples/object-inspector -B build/inspector -G "Visual Studio 17 2022" -A x64
 cmake --build build/inspector --config Release --target XnObjectInspector

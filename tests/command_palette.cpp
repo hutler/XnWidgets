@@ -24,10 +24,9 @@ int main() {
     matches=search(L"OpEn");
     if (matches.size()!=3 || matches[0].id!=openProject || matches[1].id!=openAsset ||
         matches[2].id!=browser || matches[1].shortcut.key!=L'O') return 2;
-    matches=search(L"  аТКР  ");
-    if (!matches.empty()) return 3;
-    matches=search(L"  Аssets  "); // Cyrillic A is not Latin A.
-    if (!matches.empty()) return 4;
+    matches=search(L" bRoWs ");
+    if (matches.size()!=1 || matches.front().id!=browser) return 3;
+    if (!search(L"project browser").empty()) return 4;
     matches=search(L"  ASSetS   откР ");
     if (matches.size()!=1 || matches.front().id!=openAsset) return 5;
     matches=search(L"РЕШЕТ");

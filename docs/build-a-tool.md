@@ -4,7 +4,7 @@ This example opens a virtual table of records. Select “Inbox” and press “I
 
 ## Create the application
 
-In an empty project directory, place the XnWidgets source at `vendor/XnWidgets`. To use the version documented here, run `git clone --branch v0.43.0 --depth 1 https://github.com/hutler/XnWidgets.git vendor/XnWidgets`.
+In an empty project directory, place the XnWidgets source at `vendor/XnWidgets`. To use the version documented here, run `git clone --branch v0.44.0 --depth 1 https://github.com/hutler/XnWidgets.git vendor/XnWidgets`.
 
 Create `CMakeLists.txt` at the project root.
 

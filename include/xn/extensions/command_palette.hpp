@@ -16,7 +16,7 @@ struct PaletteOptions {
     ui::Theme theme;
     std::wstring title = L"Command Palette";
     std::wstring command = L"Command", section = L"Section", shortcut = L"Shortcut";
-    std::wstring hint = L"Type to search   ·   ↑ ↓ Select   ·   Enter Run   ·   Esc Cancel";
+    std::wstring hint = L"Type to search   \u00b7   \u2191 \u2193 Select   \u00b7   Enter Run   \u00b7   Esc Cancel";
     std::wstring empty = L"No matching commands";
     std::wstring run = L"Run", cancel = L"Cancel";
 };

@@ -4,6 +4,8 @@ Link `xn_commands` and `xn_workspace` and include [commands.hpp](../include/xn/e
 
 ## Try it in Studio Menus
 
+The [optional command palette](command-palette.md) uses the same actions. Open it with Ctrl+P to find commands by caption, section or translated alias.
+
 Start [XnStudioMenus](../examples/studio_menus.cpp) and choose **File → New Asset → Texture**. Click **Texture** on the toolbar. Choose **Tools → Float Content Browser**, type `Oak` in **Name prefix** and press **Ctrl+T** (also **Command+T** on macOS). The three actions produce `Texture 301`, `Texture 302` and `Oak 303`. Toggle **Large Tiles** and compare the menu checkmark with the toolbar caption.
 
 ## Connect a new tool
