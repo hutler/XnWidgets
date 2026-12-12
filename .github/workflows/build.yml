@@ -39,6 +39,11 @@ jobs:
       - name: Build
         id: compile
         run: cmake --build build --config Release --parallel 4
+      - name: Check extension isolation and report size deltas
+        shell: bash
+        run: |
+          ctest --test-dir build -C Release -R '^extension_footprint$' -V --no-tests=error
+          cat build/Release-footprint.md >> "$GITHUB_STEP_SUMMARY"
       - name: Test
         if: runner.os != 'Linux'
         run: ctest --test-dir build -C Release --output-on-failure --no-tests=error

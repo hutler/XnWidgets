@@ -1,11 +1,11 @@
-#include "xn/dock.hpp"
+#include "xn/extensions/commands.hpp"
 #include <algorithm>
 
 int runExample() {
     using namespace xn;
     using Entry=ui::MenuEntry;
     enum { browser=1, details=2 };
-    enum { tiles=10, toolsButton, selectedLabel };
+    enum { tiles=10, toolsButton, selectedLabel, prefix };
     enum { material=76001, texture, removeAsset, largeTiles, floatBrowser, quit };
     ui::Theme theme;
     theme.mode=ui::ThemeMode::dark;
@@ -13,10 +13,6 @@ int runExample() {
     ui::TileItems assets{{{101,L"Crate",L"Mesh"},{205,L"Oak",L"Texture"}}};
     int nextId=300;
     bool large=false;
-    const auto newAsset=Entry::submenu(L"New Asset",{
-        Entry::command(material,L"Material"),Entry::command(texture,L"Texture")});
-    const ui::MenuItems tools{Entry::command(largeTiles,L"Large Tiles"),Entry::command(floatBrowser,L"Float Content Browser")};
-    const ui::MenuItems context{newAsset,Entry::separator(),Entry::command(removeAsset,L"Delete Asset")};
     auto selection=[&] {
         auto* view=studio.form(browser);
         return view ? view->tiles(tiles)->selectedId() : 0;
@@ -25,43 +21,64 @@ int runExample() {
         studio.form(details)->setText(selectedLabel,text);
         studio.setCaptions({text+L" — Studio Menus",L"View",L"Reset Layout",{}});
     };
-    ui::MenuActions actions;
-    actions.state=[&](int id) {
-        return ui::MenuState{id!=removeAsset || selection()!=0,id==largeTiles && large};
+    auto create=[&](const std::wstring& type) {
+        auto* form=studio.form(browser);
+        auto* grid=form->tiles(tiles);
+        const auto text=form->text(prefix);
+        const int key=++nextId;
+        auto name=(text.empty() ? type : text)+L" "+std::to_wstring(key);
+        assets.items.push_back({key,name,type});
+        grid->setItems(assets); grid->select(key); report(name);
     };
-    actions.invoke=[&](int id) {
-        auto* grid=studio.form(browser)->tiles(tiles);
-        if (id==material || id==texture) {
-            const std::wstring type=id==material ? L"Material" : L"Texture";
-            const int key=++nextId;
-            auto name=type+L" "+std::to_wstring(key);
-            assets.items.push_back({key,name,type});
-            grid->setItems(assets); grid->select(key); report(name);
-        } else if (id==removeAsset) {
+    const std::vector<ui::Id> toolbarIds{texture,largeTiles};
+    std::function<void()> refreshToolbar;
+    const commands::Catalog catalog({
+        {{material,L"Material"},[&]{create(L"Material");},{},L"assets"},
+        {{texture,L"Texture",{L'T'},L"New texture (Ctrl+T)"},[&]{create(L"Texture");},{},L"assets"},
+        {{removeAsset,L"Delete Asset"},[&]{
             const auto key=selection();
             assets.items.erase(std::remove_if(assets.items.begin(),assets.items.end(),
                 [key](const auto& asset){return asset.id==key;}),assets.items.end());
-            grid->setItems(assets); report(L"Asset deleted");
-        } else if (id==largeTiles) {
-            large=!large; grid->setTileWidth(large ? 180 : 120);
-        } else if (id==floatBrowser) studio.floatPanel(browser);
-        else if (id==quit) studio.requestClose();
-    };
+            studio.form(browser)->tiles(tiles)->setItems(assets);
+            report(L"Asset deleted");
+        },[&]{return ui::MenuState{selection()!=0,false};},L"assets"},
+        {{largeTiles,L"Large Tiles"},[&]{
+            large=!large;
+            auto& view=*studio.form(browser);
+            view.tiles(tiles)->setTileWidth(large ? 180 : 120);
+            refreshToolbar();
+        },[&]{return ui::MenuState{true,large};},L"view"},
+        {{floatBrowser,L"Float Content Browser"},[&]{studio.floatPanel(browser);},{},L"view"},
+        {{quit,L"Quit"},[&]{studio.requestClose();}}
+    });
+    refreshToolbar=[&]{catalog.refreshToolbar(*studio.form(browser),toolbarIds);};
+    const auto actions=catalog.menuActions();
+    const auto newAsset=Entry::submenu(L"New Asset",{catalog.menuItem(material),catalog.menuItem(texture)});
+    const ui::MenuItems tools{catalog.menuItem(largeTiles),catalog.menuItem(floatBrowser)};
+    const ui::MenuItems context{newAsset,Entry::separator(),catalog.menuItem(removeAsset)};
     ui::TileOptions options;
     options.onContext=[&](const ui::TileEvent& e) {
         studio.showMenu(browser,{e.pointer.screenX,e.pointer.screenY},context,actions);
     };
     ui::Form content,inspector;
-    content.content=ui::column({ui::button(toolsButton,L"Tools"),ui::tileView(tiles,assets,120,options)});
+    auto nameField=ui::textField(prefix,L"",48);
+    nameField.grow=true;
+    content.content=ui::column({
+        ui::row({ui::button(toolsButton,L"Tools"),catalog.toolbar(toolbarIds),
+                 ui::label(L"Name prefix"),std::move(nameField)}),
+        ui::tileView(tiles,assets,120,options)});
     content.onAction=[&](ui::FormView& form,ui::Id id) {
-        if (id==toolsButton) if (auto anchor=form.menuAnchor(id)) studio.showMenu(browser,*anchor,tools,actions);
+        if (id==toolsButton) {
+            if (auto anchor=form.menuAnchor(id)) studio.showMenu(browser,*anchor,tools,actions);
+        } else catalog.invoke(id);
     };
     inspector.content=ui::column({ui::label(L"Choose an asset command",selectedLabel)});
     if (!studio.addPanel({browser,L"Content Browser",std::move(content)}) ||
         !studio.addPanel({details,L"Details",std::move(inspector)}) ||
-        !studio.setMenuBar({Entry::submenu(L"File",{newAsset,Entry::separator(),Entry::command(quit,L"Quit")}),
-                            Entry::submenu(L"Edit",{Entry::command(removeAsset,L"Delete Asset")}),
+        !studio.setMenuBar({Entry::submenu(L"File",{newAsset,Entry::separator(),catalog.menuItem(quit)}),
+                            Entry::submenu(L"Edit",{catalog.menuItem(removeAsset)}),
                             Entry::submenu(L"Tools",tools)},actions) ||
+        !studio.setCommands(catalog.shortcuts()) ||
         !studio.setViewMenu(L"View",{details},L"Reset Layout")) return 1;
     return studio.run({{browser,details}});
 }

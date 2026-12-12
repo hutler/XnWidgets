@@ -69,3 +69,8 @@ xdotool mousemove --window "$float" 68 156 click 1 key shift+F10
 wait_for popup
 xdotool key Escape
 wait_for closed
+# The toolbar and shortcut must each create exactly one more asset.
+xdotool mousemove --window "$float" 148 84 click 1
+wait_for title 'Texture 302'
+xdotool mousemove --window "$float" 445 84 click 1 key t ctrl+t
+wait_for title 't 303'

@@ -73,7 +73,18 @@ bool check(NSWindow* w) {
     if (tile.window==w) { NSLog(@"Browser still attached"); return false; }
     [tile.window makeKeyAndOrderFront:nil];
     auto* button=(NSButton*)find(tile.window.contentView,NSButton.class,@"Tools");
-    return button && track(button,^{[button performClick:nil];},@[@27],@"Large Tiles");
+    if (!button || !track(button,^{[button performClick:nil];},@[@27],@"Large Tiles")) return false;
+    auto* texture=(NSButton*)find(tile.window.contentView,NSButton.class,@"Texture");
+    [texture performClick:nil];
+    if (![w.title containsString:@"Texture 302"]) return false;
+    auto* field=(NSTextView*)find(tile.window.contentView,NSClassFromString(@"XNFormText"));
+    if (!field || ![tile.window makeFirstResponder:field]) return false;
+    [field insertText:@"t" replacementRange:NSMakeRange(NSNotFound,0)];
+    [NSApp postEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+        modifierFlags:NSEventModifierFlagCommand timestamp:NSProcessInfo.processInfo.systemUptime
+        windowNumber:tile.window.windowNumber context:nil characters:@"t" charactersIgnoringModifiers:@"t"
+        isARepeat:NO keyCode:17] atStart:NO];
+    return true;
 }
 }
 int main() {
@@ -82,7 +93,15 @@ int main() {
         __block bool passed=false;
         auto* timer=[NSTimer scheduledTimerWithTimeInterval:.08 repeats:YES block:^(NSTimer* t) {
             for (NSWindow* w in NSApp.windows) if ([w.title isEqual:@"Studio Menus"] && w.visible) {
-                [t invalidate]; passed=check(w); [w performClose:nil]; break;
+                [t invalidate];
+                if (!check(w)) { [w performClose:nil]; break; }
+                // Return control to the real workspace event loop for Command+T.
+                [NSTimer scheduledTimerWithTimeInterval:.25 repeats:NO block:^(NSTimer*) {
+                    passed=[w.title containsString:@"t 303"];
+                    NSLog(@"After Command+T: %@",w.title);
+                    [w performClose:nil];
+                }];
+                break;
             }
         }];
         int rc=runExample(); [timer invalidate];
