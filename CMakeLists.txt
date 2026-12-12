@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(XnWidgets VERSION 0.40.0 LANGUAGES CXX)
+project(XnWidgets VERSION 0.41.0 LANGUAGES CXX)
 
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR AND NOT DEFINED CMAKE_MSVC_RUNTIME_LIBRARY)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -648,6 +648,25 @@ if(TARGET xn_ui)
     endif()
     target_link_libraries(XnBasic PRIVATE xn_ui)
     if(BUILD_TESTING)
+        # Compare a forms-only executable with a positive control on the same linker.
+        # Unity builds and LTO can replace archive member names with synthetic ones.
+        if(TARGET XnContentBrowser AND NOT CMAKE_UNITY_BUILD AND NOT CMAKE_INTERPROCEDURAL_OPTIMIZATION
+           AND NOT CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE
+           AND (MSVC OR APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
+            foreach(app IN ITEMS XnBasic XnContentBrowser)
+                set(map_file "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>-${app}.map")
+                if(MSVC)
+                    target_link_options(${app} PRIVATE "/MAP:${map_file}")
+                elseif(APPLE)
+                    target_link_options(${app} PRIVATE "LINKER:-map,${map_file}")
+                else()
+                    target_link_options(${app} PRIVATE "LINKER:-Map,${map_file}")
+                endif()
+            endforeach()
+            add_test(NAME tile_link_footprint COMMAND ${CMAKE_COMMAND}
+                "-DBASIC=$<TARGET_FILE:XnBasic>" "-DBROWSER=$<TARGET_FILE:XnContentBrowser>"
+                "-DMAP_PREFIX=${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>-" -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/tile_link.cmake)
+        endif()
         if(WIN32)
             add_executable(xn_basic_test tests/basic_win32.cpp)
             target_compile_features(xn_basic_test PRIVATE cxx_std_17)

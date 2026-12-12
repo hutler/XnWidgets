@@ -1,6 +1,6 @@
 #import <AppKit/AppKit.h>
 #include "desktop_host.hpp"
-#include "tile_grid.hpp"
+#include "tile_peer.hpp"
 #include "desktop_collection.hpp"
 #include "skin_macos.hpp"
 #include "xn/ui.hpp"
@@ -131,7 +131,7 @@ static NSBitmapImageRep* rasterRep(const xn::ui::IconRaster& raster) {
 }
 
 @interface XNTileView : NSView <NSTextFieldDelegate> {
-@public std::shared_ptr<xn::ui::detail::TileGrid> grid;
+@public std::shared_ptr<xn::ui::detail::TilePeer> grid;
     std::shared_ptr<xn::ui::detail::DesktopCollection> collection;
     xn::ui::Palette palette;
     double scale;

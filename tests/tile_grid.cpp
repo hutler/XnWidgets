@@ -142,14 +142,19 @@ void nameDoubleClick() {
         TileOptions renameOnly;
         renameOnly.onRenameRequest=[&](Id id){renamed=id;};
         auto widget=tileView(1,{{{42,L"Crate",L"Texture"}},{}},128,renameOnly);
-        TileGrid tiles(widget.tileOptions);
-        tiles.resize(300,240,1);
-        tiles.setItems(*widget.tileItems);
-        tiles.activated=[&]{++opened;};
-        tiles.press({20,80},false,false,true); tiles.release({20,80});
+        auto mount=tileFactory.load();
+        require(mount!=nullptr,"tileView supplies a native host factory");
+        auto copy=widget;
+        auto tiles=mount(widget);
+        auto second=mount(copy);
+        tiles->resize(300,240,1);
+        tiles->activated=[&]{++opened;};
+        tiles->press({20,80},false,false,true); tiles->release({20,80});
         require(renamed==42 && !opened,"factory preserves standalone rename callback");
-        tiles.press({20,20},false,false,true); tiles.release({20,20});
-        tiles.key(TileKey::enter);
+        require(tiles->selectedId()==42 && !second->selectedId() && second->select(42),
+                "copied descriptions mount independent selection on the same initial items");
+        tiles->press({20,20},false,false,true); tiles->release({20,20});
+        tiles->key(TileKey::enter);
         require(opened==2,"preview and Enter activate with rename-only options");
     }
     auto options=std::make_shared<TileOptions>();

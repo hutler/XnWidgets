@@ -78,7 +78,7 @@ private:
     std::map<Id,std::unique_ptr<win32::TileControl>> tileControls_;
     TileView* tiles(Id id) override {
         auto it=tileControls_.find(id);
-        return it==tileControls_.end() ? nullptr : &it->second->grid;
+        return it==tileControls_.end() ? nullptr : it->second->grid.get();
     }
     win32::Appearance appearance_{};
     std::map<Color, HBRUSH> brushes_;
@@ -418,13 +418,6 @@ bool Dialog::build(Widget& w, Item& item, HWND parent, win32::ScrollArea* host) 
         })) return false;
         item.window = item.scroll->window();
         if (!actions_.attach(item.window, w)) return false;
-    if (w.type==Type::tiles) {
-        auto tile=std::make_unique<win32::TileControl>(*item.control);
-        if (!tile->attach()) return false;
-        tile->grid.changed=[this,id=w.id]{ if (form_.onChange) form_.onChange(*this,id); };
-        tile->grid.activated=[this,id=w.id]{ if (form_.onAction) form_.onAction(*this,id); };
-        tileControls_[w.id]=std::move(tile);
-    }
         scrollAreas_.push_back(&item);
         item.style = w.style;
         refreshScrollStyle(item);
@@ -445,13 +438,6 @@ bool Dialog::build(Widget& w, Item& item, HWND parent, win32::ScrollArea* host) 
         })) return false;
         item.window = item.divider->window();
         if (!actions_.attach(item.window, w)) return false;
-    if (w.type==Type::tiles) {
-        auto tile=std::make_unique<win32::TileControl>(*item.control);
-        if (!tile->attach()) return false;
-        tile->grid.changed=[this,id=w.id]{ if (form_.onChange) form_.onChange(*this,id); };
-        tile->grid.activated=[this,id=w.id]{ if (form_.onAction) form_.onAction(*this,id); };
-        tileControls_[w.id]=std::move(tile);
-    }
         if (host && !host->watchChild(item.window)) return false;
         item.style = w.style;
         item.divider->setAppearance(appearance_, form_.theme, item.style);
@@ -578,8 +564,8 @@ bool Dialog::build(Widget& w, Item& item, HWND parent, win32::ScrollArea* host) 
     if (w.type==Type::tiles) {
         auto tile=std::make_unique<win32::TileControl>(*item.control);
         if (!tile->attach()) return false;
-        tile->grid.changed=[this,id=w.id]{ if (form_.onChange) form_.onChange(*this,id); };
-        tile->grid.activated=[this,id=w.id]{ if (form_.onAction) form_.onAction(*this,id); };
+        tile->grid->changed=[this,id=w.id]{ if (form_.onChange) form_.onChange(*this,id); };
+        tile->grid->activated=[this,id=w.id]{ if (form_.onAction) form_.onAction(*this,id); };
         tileControls_[w.id]=std::move(tile);
     }
     if (win32::isCollection(w.type)) {

@@ -4,6 +4,8 @@ Start with a composition of existing controls. When a feature has its own editin
 
 Check that a tool using only forms and docking still builds independently. CI runs this configuration on all three platforms.
 
+For a substantial optional model behind an existing form API, keep the factory and model in their own translation unit. Native hosts should depend only on the interface. See [the tile factory](../src/tile_grid.cpp) and [the host interface](../src/tile_peer.hpp). In standard static builds with examples and tests enabled, `ctest -R tile_link_footprint -V` checks that the linker takes the tile model for `XnContentBrowser` and leaves it out of `XnBasic`. The host event adapters remain part of the native backend.
+
 ```sh
 cmake -S . -B plain-build -DBUILD_TESTING=OFF -DXN_BUILD_EXAMPLES=OFF -DXN_BUILD_SKINS=OFF -DXN_BUILD_NODE_JSON=OFF -DXN_BUILD_I18N_JSON=OFF
 cmake --build plain-build --config Release --target xn_ui xn_workspace

@@ -5,17 +5,16 @@
 namespace xn::ui::win32 {
 using namespace detail;
 bool TileControl::attach() {
-    grid.setTileWidth(control_.widget->tileWidth);
-    if (control_.widget->tileItems) {
-        grid.setItems(*control_.widget->tileItems);
-        control_.widget->tileItems.reset();
-    }
-    grid.invalidate=[this]{ InvalidateRect(control_.window,nullptr,FALSE); };
-    grid.openEditor=[this](TileRect r,const std::wstring& s){return openNameEditor(r,s);};
-    grid.positionEditor=[this](TileRect r) {
+    auto mount=tileFactory.load(std::memory_order_relaxed);
+    if (!mount) return false;
+    grid=mount(*control_.widget);
+    control_.widget->tileItems.reset();
+    grid->invalidate=[this]{ InvalidateRect(control_.window,nullptr,FALSE); };
+    grid->openEditor=[this](TileRect r,const std::wstring& s){return openNameEditor(r,s);};
+    grid->positionEditor=[this](TileRect r) {
         SetWindowPos(editor_,nullptr,r.x,r.y,r.w,r.h,SWP_NOACTIVATE|SWP_NOZORDER);
     };
-    grid.closeEditor=[this] {
+    grid->closeEditor=[this] {
         if (!losingFocus_ && GetFocus()==editor_) SetFocus(control_.window);
         ShowWindow(editor_,SW_HIDE);
     };
@@ -54,18 +53,18 @@ LRESULT CALLBACK TileControl::editProcedure(HWND w,UINT msg,WPARAM wp,LPARAM lp,
     case WM_IME_ENDCOMPOSITION: tile.composing_=false; break;
     case WM_KEYDOWN:
         if (tile.composing_) break;
-        if (wp==VK_ESCAPE) { tile.grid.cancelRename(); return 0; }
+        if (wp==VK_ESCAPE) { tile.grid->cancelRename(); return 0; }
         if (wp==VK_RETURN) {
             std::wstring value(GetWindowTextLengthW(w)+1,L'\0');
             value.resize(GetWindowTextW(w,value.data(),static_cast<int>(value.size())));
-            tile.grid.submitRename(value);
+            tile.grid->submitRename(value);
             return 0;
         }
         break;
     case WM_CHAR: if (!tile.composing_ && (wp==VK_RETURN || wp==VK_ESCAPE)) return 0; break;
     case WM_KILLFOCUS:
         tile.losingFocus_=true;
-        tile.grid.cancelRename();
+        tile.grid->cancelRename();
         tile.losingFocus_=false;
         break;
     case WM_NCDESTROY: RemoveWindowSubclass(w,editProcedure,id); break;
@@ -75,7 +74,7 @@ LRESULT CALLBACK TileControl::editProcedure(HWND w,UINT msg,WPARAM wp,LPARAM lp,
 void TileControl::resize() {
     RECT r{};
     GetClientRect(control_.window,&r);
-    grid.resize(r.right,r.bottom,GetDpiForWindow(control_.window)*(*control_.scale)/9600.);
+    grid->resize(r.right,r.bottom,GetDpiForWindow(control_.window)*(*control_.scale)/9600.);
 }
 void TileControl::paint(HDC dc) {
     resize();
@@ -111,7 +110,7 @@ void TileControl::paint(HDC dc) {
     palette.background=style.background;
     palette.text=style.text;
     palette.accent=style.accent;
-    grid.paint(painter,palette,GetFocus()==control_.window);
+    grid->paint(painter,palette,GetFocus()==control_.window);
     RestoreDC(dc,saved);
 }
 
@@ -147,43 +146,43 @@ LRESULT CALLBACK TileControl::procedure(HWND w,UINT msg,WPARAM wp,LPARAM lp,UINT
         return 0;
     }
     case WM_PRINTCLIENT: tile.paint(reinterpret_cast<HDC>(wp)); return 0;
-    case WM_SIZE: tile.resize(); tile.grid.refresh(); break;
+    case WM_SIZE: tile.resize(); tile.grid->refresh(); break;
     case WM_SETFONT: if (tile.editor_) SendMessageW(tile.editor_,WM_SETFONT,wp,lp); break;
     case WM_KILLFOCUS: case WM_CANCELMODE:
-        tile.grid.cancel();
+        tile.grid->cancel();
         if (GetCapture()==w) ReleaseCapture();
-        tile.grid.refresh(); break;
-    case WM_CAPTURECHANGED: tile.grid.cancel(); break;
-    case WM_SETFOCUS: tile.grid.refresh(); break;
-    case WM_GETDLGCODE: return DLGC_WANTARROWS | (lp && (keyFor(wp) || (wp==VK_ESCAPE && tile.grid.tracking())) ? DLGC_WANTMESSAGE : 0);
+        tile.grid->refresh(); break;
+    case WM_CAPTURECHANGED: tile.grid->cancel(); break;
+    case WM_SETFOCUS: tile.grid->refresh(); break;
+    case WM_GETDLGCODE: return DLGC_WANTARROWS | (lp && (keyFor(wp) || (wp==VK_ESCAPE && tile.grid->tracking())) ? DLGC_WANTMESSAGE : 0);
     case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK:
         SetFocus(w);
-        tile.grid.press(pointer(w,lp),wp&MK_CONTROL,wp&MK_SHIFT,msg==WM_LBUTTONDBLCLK);
-        if (tile.grid.tracking()) SetCapture(w);
+        tile.grid->press(pointer(w,lp),wp&MK_CONTROL,wp&MK_SHIFT,msg==WM_LBUTTONDBLCLK);
+        if (tile.grid->tracking()) SetCapture(w);
         return 0;
-    case WM_MOUSEMOVE: tile.grid.move(pointer(w,lp)); break;
+    case WM_MOUSEMOVE: tile.grid->move(pointer(w,lp)); break;
     case WM_LBUTTONUP:
-        tile.grid.release(pointer(w,lp));
+        tile.grid->release(pointer(w,lp));
         if (GetCapture()==w) ReleaseCapture();
         return 0;
     case WM_RBUTTONUP:
         if (!tile.control_.widget->tileOptions || !tile.control_.widget->tileOptions->onContext) break;
         SetFocus(w);
-        tile.grid.context(pointer(w,lp));
+        tile.grid->context(pointer(w,lp));
         return 0;
     case WM_CONTEXTMENU:
-        if (lp==-1 && tile.grid.keyboardContext([w](int x,int y) {
+        if (lp==-1 && tile.grid->keyboardContext([w](int x,int y) {
             POINT p{x,y}; ClientToScreen(w,&p); return MenuPoint{p.x,p.y};
         })) return 0;
         break;
-    case WM_MOUSEWHEEL: tile.grid.scroll(-double(GET_WHEEL_DELTA_WPARAM(wp))/WHEEL_DELTA); return 0;
+    case WM_MOUSEWHEEL: tile.grid->scroll(-double(GET_WHEEL_DELTA_WPARAM(wp))/WHEEL_DELTA); return 0;
     case WM_KEYDOWN:
-        if (wp==VK_ESCAPE && tile.grid.tracking()) {
-            tile.grid.cancel();
+        if (wp==VK_ESCAPE && tile.grid->tracking()) {
+            tile.grid->cancel();
             if (GetCapture()==w) ReleaseCapture();
             return 0;
         }
-        if (auto key=keyFor(wp)) { tile.grid.key(*key,GetKeyState(VK_SHIFT)<0); return 0; }
+        if (auto key=keyFor(wp)) { tile.grid->key(*key,GetKeyState(VK_SHIFT)<0); return 0; }
         break;
     case WM_NCDESTROY: RemoveWindowSubclass(w,procedure,id); break;
     }

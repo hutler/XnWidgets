@@ -1,7 +1,7 @@
 #include "desktop_host.hpp"
 #include "popup_x11.hpp"
 #include "workspace_layout_x11.hpp"
-#include "tile_grid.hpp"
+#include "tile_peer.hpp"
 #include "desktop_collection.hpp"
 #include <codecvt>
 #include <locale>

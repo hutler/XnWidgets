@@ -1,19 +1,11 @@
 #pragma once
-#include "xn/ui.hpp"
+#include "tile_peer.hpp"
 #include <unordered_map>
 #include <unordered_set>
 
 namespace xn::ui::detail {
-struct TileRect { int x,y,w,h; };
-struct TilePainter {
-    std::function<void(TileRect,Color)> fill;
-    std::function<void(TileRect,const std::wstring&,Color)> text;
-    std::function<void(TileRect,const IconRaster&,Color)> image;
-};
-enum class TileKey { left,right,up,down,home,end,pageUp,pageDown,enter };
-
 // One per mounted control. Geometry is shared by drawing, hit testing and keyboard navigation.
-class TileGrid final : public TileView {
+class TileGrid final : public TilePeer {
 public:
     explicit TileGrid(std::shared_ptr<const TileOptions> options = {}) : options_(std::move(options)) {}
     bool setItems(TileItems items) override;
@@ -23,27 +15,23 @@ public:
     bool select(Id id) override;
     bool beginRename(Id id,const std::wstring& initial,TileRename handlers) override;
     Id editingId() const { return editId_; }
-    void submitRename(const std::wstring& value);
-    void cancelRename();
-    std::function<bool(TileRect,const std::wstring&)> openEditor;
-    std::function<void(TileRect)> positionEditor;
-    std::function<void()> closeEditor;
+    void submitRename(const std::wstring& value) override;
+    void cancelRename() override;
     void setTileWidth(int logicalPixels) override;
     void refresh() override { if (invalidate) invalidate(); }
-    void resize(int width,int height,double scale);
-    Id hit(int x,int y) const;
-    void press(TilePointer point,bool toggle=false,bool range=false,bool twice=false);
-    void move(TilePointer point);
-    void release(TilePointer point);
-    void cancel();
-    void context(TilePointer point);
-    bool keyboardContext(const std::function<MenuPoint(int,int)>& toScreen);
-    bool tracking() const { return pressed_!=0 || marquee_.has_value(); }
+    void resize(int width,int height,double scale) override;
+    Id hit(int x,int y) const override;
+    void press(TilePointer point,bool toggle=false,bool range=false,bool twice=false) override;
+    void move(TilePointer point) override;
+    void release(TilePointer point) override;
+    void cancel() override;
+    void context(TilePointer point) override;
+    bool keyboardContext(const std::function<MenuPoint(int,int)>& toScreen) override;
+    bool tracking() const override { return pressed_!=0 || marquee_.has_value(); }
     bool acceptsDrag() const { return options_ && options_->onDrag; }
-    void key(TileKey key,bool range=false);
-    void scroll(double rows);
-    void paint(const TilePainter& painter,const Palette& palette,bool focused,double density=1) const;
-    std::function<void()> invalidate,changed,activated;
+    void key(TileKey key,bool range=false) override;
+    void scroll(double rows) override;
+    void paint(const TilePainter& painter,const Palette& palette,bool focused,double density=1) const override;
 private:
     enum class BoxMode { replace, add, toggle };
     struct Marquee {

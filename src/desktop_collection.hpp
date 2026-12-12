@@ -1,5 +1,6 @@
 #pragma once
-#include "tile_grid.hpp"
+#include "tile_peer.hpp"
+#include <unordered_map>
 
 namespace xn::ui::detail {
 inline bool isDesktopCollection(Type t) { return t==Type::list || t==Type::tree || t==Type::table; }

@@ -1,5 +1,5 @@
 #include "form_desktop.hpp"
-#include "tile_grid.hpp"
+#include "tile_peer.hpp"
 #include "desktop_collection.hpp"
 #include "number_step.hpp"
 #include "color_picker_desktop.hpp"
@@ -338,7 +338,7 @@ private:
     bool fitInitialHeight=false;
     desktop::Window& host;
     std::vector<Widget*> controls;
-    std::map<Id,std::shared_ptr<detail::TileGrid>> grids;
+    std::map<Id,std::shared_ptr<detail::TilePeer>> grids;
     std::map<Id,std::shared_ptr<detail::DesktopCollection>> collections;
     detail::DesktopCollection* collection(Id id,std::optional<Type> type={}) const {
         auto it=collections.find(id);
@@ -382,9 +382,7 @@ private:
                 return;
             }
             if (w.type!=Type::tiles) return;
-            auto grid=std::make_shared<detail::TileGrid>(w.tileOptions);
-            grid->setTileWidth(w.tileWidth);
-            if (w.tileItems) grid->setItems(*w.tileItems);
+            auto grid=detail::tileFactory.load(std::memory_order_relaxed)(w);
             grid->changed=[this,id=w.id]{ if (form.onChange) form.onChange(*this,id); };
             grid->activated=[this,id=w.id]{ if (form.onAction) form.onAction(*this,id); };
             grid->invalidate=[this,i=static_cast<int>(controls.size()-1)]{ host.redrawItem(i); };
@@ -621,7 +619,7 @@ bool supported(const Widget& w) {
         [](const Widget& button){return button.type==Type::button;});
     if (container(w.type)) return std::all_of(w.children.begin(),w.children.end(),supported);
     return checkable(w.type) || w.type==Type::progress || w.type==Type::colorPicker || w.type==Type::comboBox || w.type==Type::space || w.type==Type::label || w.type==Type::button || w.type==Type::toggleButton || editable(w.type) ||
-           (w.type==Type::tiles && w.id>0);
+           (w.type==Type::tiles && w.id>0 && detail::tileFactory.load(std::memory_order_relaxed));
 }
 }
 

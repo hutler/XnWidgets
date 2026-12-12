@@ -2,6 +2,8 @@
 
 Link `xn_workspace` for a dock panel or `xn_ui` for a standalone form. The Windows, Linux/X11 and macOS backends use the same `<xn/ui.hpp>` API. A tile has a positive asset ID, a name and a secondary caption. The widget ID is local to the form. Keep asset IDs stable across refreshes and sort changes.
 
+Construct the widget with `tileView(...)`, including for an initially empty browser. This call brings in the tile model from the static library. Assigning `Type::tiles` to a plain widget bypasses that step. Each mounted copy gets its own selection, scroll position and rename session.
+
 ```cpp
 xn::ui::TileItems assets;
 assets.items = {{101, L"Basalt", L"Material"}, {412, L"Crate", L"Mesh"}};

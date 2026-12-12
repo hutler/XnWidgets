@@ -1,14 +1,14 @@
 #pragma once
 #include "control_win32.hpp"
 #include "paint_buffer_win32.hpp"
-#include "tile_grid.hpp"
+#include "tile_peer.hpp"
 
 namespace xn::ui::win32 {
 class TileControl {
 public:
-    explicit TileControl(Control& control) : grid(control.widget->tileOptions), control_(control) {}
+    explicit TileControl(Control& control) : control_(control) {}
     bool attach();
-    detail::TileGrid grid;
+    std::shared_ptr<detail::TilePeer> grid;
 private:
     Control& control_;
     HWND editor_=nullptr;
