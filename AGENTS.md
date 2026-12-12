@@ -14,6 +14,7 @@ The binary archives include this guide and both walkthroughs. The linked C++ fil
 | One catalog for menus, toolbars and global shortcuts | `xn_commands` and `xn_workspace` | [Register and test commands](docs/commands.md), [catalog API](include/xn/extensions/commands.hpp) |
 | A searchable palette in a form or dock panel | `xn_command_palette` | [Bind Ctrl+P and test focus](docs/command-palette.md), [palette API](include/xn/extensions/command_palette.hpp) |
 | Local agent actions and state verification by ID | `xn_automation` | [Register only intended operations](docs/automation.md), [Object Inspector scenario](examples/object-inspector/automation_scenario.hpp) |
+| Bounded asynchronous tile previews | `xn_thumbnails` | [Connect an application queue](docs/thumbnails.md), [cache API](include/xn/extensions/thumbnails.hpp), [Content Browser](examples/content_browser.cpp) |
 | A tree driving an editable inspector across dock panels | `xn_workspace` | [Build and test the dockable inspector](docs/build-a-dockable-inspector.md), [complete application](examples/object-inspector/main.cpp) |
 | Bound inspector fields and shared undo | `xn_properties`, `xn_history` | [Typed bindings](include/xn/properties.hpp), [document history](include/xn/history.hpp), [walkthrough](docs/build-a-dockable-inspector.md) |
 | Native viewport, document commands and quit decisions on Windows, Linux/X11 and macOS | `xn_workspace` | [Viewport lifecycle](docs/native-viewport.md), [commands and close requests](docs/workspace-commands.md) |

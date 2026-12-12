@@ -5,6 +5,7 @@ XnWidgets is an AI-first C++17 library for building native desktop tools. A codi
 ## Features
 
 - **Local automation by ID.** Expose selected panels, fields and commands to an agent. Run the same selection, rename, undock and Undo scenario on a model and in a native inspector. [Automation guide](docs/automation.md)
+- **Bounded thumbnails.** Prioritize visible tiles, combine repeated requests and discard obsolete replies after a folder, resource or DPI change. Try the 10,000-asset library in [Content Browser](docs/thumbnails.md).
 - **Selective static linking.** A simple form can leave out both row collections and asset tiles. The widget factories link their native controls automatically. [How to check a build](docs/authoring-widgets.md#keep-optional-controls-out-of-simple-forms)
 - **Shared commands.** Describe an action once for menus, toolbar buttons and workspace shortcuts. Check availability against the current selection even when focus moves to a floating window. [Command catalog](docs/commands.md)
 - **Command palette.** Press Ctrl+P in Studio Menus, search in English or Russian and choose a command with the arrow keys. Escape returns to the previous text insertion point. [Palette guide](docs/command-palette.md)
@@ -60,6 +61,7 @@ The [platform readiness assessment](docs/platform-readiness.md) describes the te
 | One action for a toolbar, popup, menu bar and shortcut | `xn_commands` and `xn_workspace` | [Command catalog](docs/commands.md) and [Studio Menus](examples/studio_menus.cpp) |
 | Search available actions by caption, alias or section | `xn_command_palette` | [Command palette](docs/command-palette.md) |
 | Inspect and drive selected actions by stable ID | `xn_automation` | [Local automation](docs/automation.md) |
+| Cache tile previews within a pixel memory budget | `xn_thumbnails` | [Thumbnail queue and lifetime](docs/thumbnails.md) |
 | Multi-select object tree and application-controlled drag/drop | `xn_keyed_tree` | [Cross-platform keyed tree](docs/keyed-tree.md) |
 | Document undo and redo | `xn_history` | [Inspector walkthrough](docs/build-a-dockable-inspector.md) and [editor gestures](examples/tools.cpp) |
 | A custom-drawn panel | `xn_surface` for drawing and input, `xn_workspace` to host it | [Scene panel](examples/workspace.cpp) |
