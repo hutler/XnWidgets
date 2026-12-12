@@ -4,7 +4,20 @@ Start with a composition of existing controls. When a feature has its own editin
 
 Check that a tool using only forms and docking still builds independently. CI runs this configuration on all three platforms.
 
-For a substantial optional model behind an existing form API, keep the factory and model in their own translation unit. Native hosts should depend only on the interface. See [the tile factory](../src/tile_grid.cpp) and [the host interface](../src/tile_peer.hpp). In standard static builds with examples and tests enabled, `ctest -R tile_link_footprint -V` checks that the linker takes the tile model for `XnContentBrowser` and leaves it out of `XnBasic`. The host event adapters remain part of the native backend.
+## Keep optional controls out of simple forms
+
+Put each optional control family behind an out-of-line factory. The [row factories](../src/collection_view.cpp) and [tile factory](../src/tile_view.cpp) reference their own native adapters. The host calls through a private interface and creates an independent control for each mount. Keep the concrete types and their destructors out of the host. A single unconditional reference can pull the entire adapter into every application.
+
+Link applications to `xn_ui` or `xn_workspace`. The separate `xn_ui_model` target supplies the same factories to headless tests without native bindings. Use it alone for model tests. Combining both sets of factories in one executable can select the headless version depending on archive order.
+
+With examples and testing enabled, run `ctest -C Release -R "tile_link_footprint|mixed_collections" -V` in the build directory. Use Xvfb on headless Linux. The first test checks archive members in ordinary static builds and logs executable sizes. Unity builds and LTO can obscure member names. The second test mounts two copies of a form with both families and checks selection and updates.
+
+| Executable | Row collections | Asset tiles |
+| --- | --- | --- |
+| `XnBasic` | Absent | Absent |
+| `XnGallery` | Present | Absent |
+| `XnContentBrowser` | Absent | Present |
+| `xn_mixed_collections_test` | Present | Present |
 
 ```sh
 cmake -S . -B plain-build -DBUILD_TESTING=OFF -DXN_BUILD_EXAMPLES=OFF -DXN_BUILD_SKINS=OFF -DXN_BUILD_NODE_JSON=OFF -DXN_BUILD_I18N_JSON=OFF

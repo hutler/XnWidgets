@@ -2,6 +2,8 @@
 
 Link `xn_ui` and include `xn/ui.hpp` to display these widgets on Windows, Linux/X11 and macOS. The [gallery](../examples/gallery.cpp) hosts a property grid, a tree with folder icons and a virtual table of 100,000 editable documents.
 
+Construct controls with `listBox`, `treeView` or `tableView`, even when starting with empty data. These factories bring in the row collection backend. Assigning a type to a plain `Widget` bypasses that setup. Asset tiles have their own [factory and backend](asset-tiles.md).
+
 `propertyGrid` accepts label/editor pairs. Editors retain their usual IDs and `FormView` events. Give grids the same label width to align columns across collapsible `section` groups.
 
 A `treeView` can accept updates while its form is open. Give each `TreeNode` a unique positive `id` that identifies the same object across updates. In each snapshot, `parent` is the index of an earlier row, or −1 for a root. Trees created with the original index-only API continue to work.

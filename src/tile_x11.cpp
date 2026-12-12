@@ -36,17 +36,16 @@ public:
     void move(const Item& item,const XMotionEvent& e) override {
         item.tiles->move({e.x-item.left,e.y-item.top,e.x_root,e.y_root});
     }
-    void press(int pressed_,const XButtonEvent& e) override {
-        const auto& item=host.content_.items[pressed_];
+    void press(int index,const XButtonEvent& e) override {
+        const auto& item=host.content_.items[index];
         const int x=e.x-item.left,y=e.y-item.top;
         const auto id=item.tiles->hit(x,y);
-        const bool twice=id && id==lastTile_ && pressed_==lastTileControl_ && e.time-lastClick_<400 &&
+        const bool twice=id && id==lastTile_ && index==lastTileControl_ && e.time-lastClick_<400 &&
             std::abs(e.x_root-lastClickX_)<=4 && std::abs(e.y_root-lastClickY_)<=4;
         lastClickX_=e.x_root; lastClickY_=e.y_root;
-        lastTileControl_=pressed_; lastTile_=twice ? 0 : id; lastClick_=e.time;
+        lastTileControl_=index; lastTile_=twice ? 0 : id; lastClick_=e.time;
         auto grid=item.tiles; // A selection callback can present a new copy of the form content.
-        grid->press({x,y,e.x_root,e.y_root},
-                          e.state&ControlMask,e.state&ShiftMask,twice);
+        grid->press({x,y,e.x_root,e.y_root},e.state&ControlMask,e.state&ShiftMask,twice);
         if (grid->tracking())
             tileGrab_=XGrabPointer(host.display,host.handle,False,PointerMotionMask|ButtonPressMask|ButtonReleaseMask,
                 GrabModeAsync,GrabModeAsync,None,None,e.time)==GrabSuccess;
@@ -60,7 +59,7 @@ public:
     }
     void scroll(const Item& item,int delta,bool) override { item.tiles->scroll(delta); }
     void context(const Item& item,ui::TilePointer point) override { item.tiles->context(point); }
-    bool menu(int i,const Item& item) override {
+    bool menu(int,const Item& item) override {
         return item.tiles->keyboardContext([&](int x,int y) {
             ::Window ignored{}; int sx=0,sy=0;
             XTranslateCoordinates(host.display,host.handle,DefaultRootWindow(host.display),item.left+x,item.top+y,&sx,&sy,&ignored);

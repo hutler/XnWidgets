@@ -4,6 +4,8 @@ XnWidgets is an AI-first C++17 library for building native desktop tools. A codi
 
 ## Features
 
+- **Selective static linking.** A simple form can leave out both row collections and asset tiles. The widget factories link their native controls automatically. [How to check a build](docs/authoring-widgets.md#keep-optional-controls-out-of-simple-forms)
+
 - **Multi-window docking.** Drag panels between windows and monitors with drop previews. Restore tabs, split sizes, floating windows and hidden panels after a restart. [Docking guide](docs/docking.md)
 - **Forms and widgets.** Compose rows, columns, fixed-column grids and wrapping rows inside tabs, scroll areas and collapsible sections. Resize adjacent panes with a standalone splitter. Edit text, numbers, selections and colors in standalone windows or dock panels. [Settings](examples/settings.cpp) · [Splitter](examples/splitter.cpp)
 - **Property inspectors and virtual tables.** Bind fields to a selected object, undo edits and restore the tree position when reopening a tool. Query visible table cells on demand and update rows by stable ID. [Object Inspector](examples/object-inspector) · [100,000-row gallery](examples/gallery.cpp)
