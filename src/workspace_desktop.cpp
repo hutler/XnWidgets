@@ -401,6 +401,7 @@ bool Workspace::isPanelVisible(PanelId id) const {
     auto host=s.owner(id);
     return host && !s.hosts.at(host).findPanel(id)->hidden.count(id);
 }
+bool Workspace::isPanelFloating(PanelId id) const { return session_->owner(id) > 1; }
 bool Workspace::setPanelVisible(PanelId id,bool visible) {
     return session_->setVisible(id,visible);
 }

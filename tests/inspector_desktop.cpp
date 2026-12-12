@@ -8,7 +8,7 @@
 #include <X11/keysym.h>
 #endif
 
-int runInspector(xn::dock::Workspace&,const std::filesystem::path&,xn::dock::WorkspaceEvents);
+int runInspector(xn::dock::Workspace&,const std::filesystem::path&,xn::dock::WorkspaceEvents,bool = false);
 namespace {
 void require(bool ok,const char* message) { if (!ok) throw std::runtime_error(message); }
 void press(bool down) {

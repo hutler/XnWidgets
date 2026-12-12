@@ -29,6 +29,9 @@ public:
     void load(FormView& view, bool hasObject = true) const;
     // Empty string means success. Unknown IDs return nullopt. On rejection the draft stays visible.
     std::optional<std::wstring> edit(FormView& view, Id field) const;
+    // Validate a single-line draft before touching the editor. Unknown/non-text IDs return nullopt.
+    // On success, optionally refresh just this mounted field without firing onChange.
+    std::optional<std::wstring> editText(Id field, const std::wstring& draft, FormView* view = nullptr) const;
 private:
     std::vector<BoundProperty> fields_;
 };

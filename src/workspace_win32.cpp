@@ -1478,6 +1478,10 @@ bool Workspace::setViewMenu(std::wstring title, std::vector<PanelId> panels, std
 }
 
 bool Workspace::isPanelVisible(PanelId panel) const { return session_->isVisible(panel); }
+bool Workspace::isPanelFloating(PanelId panel) const {
+    const auto host = session_->locate(panel).host;
+    return host && !host->keepWhenEmpty;
+}
 bool Workspace::setPanelClosable(PanelId panel,bool closable) {
     if (session_->running || !session_->panels.count(panel)) return false;
     session_->tabClose.overrides[panel]=closable;

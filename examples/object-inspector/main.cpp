@@ -1,3 +1,4 @@
+#include "automation_scenario.hpp"
 #include "xn/dock.hpp"
 #include "xn/history.hpp"
 #include "xn/properties.hpp"
@@ -52,27 +53,24 @@ void reportError(const wchar_t* message) {
 #endif
 }
 }
-int runInspector(xn::dock::Workspace& workspace,const std::filesystem::path& directory,xn::dock::WorkspaceEvents events) {
-    if (directory.empty()) {
+int runInspector(xn::dock::Workspace& workspace,const std::filesystem::path& directory,xn::dock::WorkspaceEvents events,
+                 bool check) {
+    if (!check && directory.empty()) {
         reportError(L"Could not locate the local user profile.");
         return 1;
     }
     const auto propertiesFile = directory / L"objects.ini";
     const auto viewFile = directory / L"view.ini";
     Objects objects = sceneObjects();
-    inspector::loadObjects(propertiesFile, objects);
+    if (!check) inspector::loadObjects(propertiesFile, objects);
     bool propertiesChanged = false;
-    const ui::Id saved = inspector::loadSelection(viewFile, cameraId);
+    const ui::Id saved = check ? cameraId : inspector::loadSelection(viewFile, cameraId);
     ui::Id selected = saved == 0 || saved == rootId || objects.count(saved) ? saved : cameraId;
-    if (!workspace.setLayoutFile(directory / L"layout.xndock")) return 1;
+    if (!check && !workspace.setLayoutFile(directory / L"layout.xndock")) return 1;
 
     std::optional<inspector::TreeLocation> beforeSearch;
     std::wstring query;
     History history;
-    auto historyButtons = [] {
-        return ui::toolbar({{undo,L"Undo",{L'Z'},L"Undo document edit"},
-                            {redo,L"Redo",{L'Y'},L"Redo document edit"}});
-    };
     auto updateButtons = [&] {
         for (auto panel : {hierarchyPanel, inspectorPanel}) {
             if (auto* view = workspace.form(panel)) {
@@ -124,6 +122,28 @@ int runInspector(xn::dock::Workspace& workspace,const std::filesystem::path& dir
             [&]{ return objects.at(selected).visible; },
             [&](bool value){ return editValue(visibility,objects.at(selected).visible,value,0); }},L"Show object")
     });
+    auto syncInspector = [&](ui::FormView& view) {
+        const auto next = view.selectedTreeId(tree);
+        if (next != selected) history.endGroup();
+        selected = next;
+        auto* inspector = workspace.form(inspectorPanel);
+        if (!inspector) return;
+        properties.load(*inspector,objects.count(selected) != 0);
+        inspector->setText(errorLabel,L"");
+    };
+    auto replay = [&](bool backwards) {
+        if (backwards ? history.undo() : history.redo()) {
+            if (auto* view = workspace.form(hierarchyPanel)) syncInspector(*view);
+        }
+        updateButtons();
+    };
+    commands::Catalog catalog({
+        {{undo,L"Undo",{L'Z'},L"Undo document edit"},[&]{ replay(true); },
+            [&]{ return ui::MenuState{history.canUndo(),false}; }},
+        {{redo,L"Redo",{L'Y'},L"Redo document edit"},[&]{ replay(false); },
+            [&]{ return ui::MenuState{history.canRedo(),false}; }}
+    });
+    auto historyButtons = [&]{ return ui::toolbar(catalog.list()); };
     ui::Form hierarchy;
     auto nodes = treeNodes(objects);
     const auto row = std::find_if(nodes.begin(), nodes.end(), [selected](const auto& node) { return node.id == selected; });
@@ -134,15 +154,6 @@ int runInspector(xn::dock::Workspace& workspace,const std::filesystem::path& dir
     clear.enabled = false;
     hierarchy.content = ui::column({ui::label(searchCaption,searchLabel), ui::row({std::move(searchBox),std::move(clear)}),
                                     ui::treeView(tree,std::move(nodes),selectedRow),historyButtons()});
-    auto syncInspector = [&](ui::FormView& view) {
-        const auto next = view.selectedTreeId(tree);
-        if (next != selected) history.endGroup();
-        selected = next;
-        auto* inspector = workspace.form(inspectorPanel);
-        if (!inspector) return;
-        properties.load(*inspector,objects.count(selected) != 0);
-        inspector->setText(errorLabel,L"");
-    };
     hierarchy.onChange = [&](ui::FormView& view, ui::Id control) {
         if (control == tree) { syncInspector(view); return; }
         if (control != searchField) return;
@@ -182,12 +193,7 @@ int runInspector(xn::dock::Workspace& workspace,const std::filesystem::path& dir
         if (action == clearSearch) {
             view.setText(searchField,L"");
             view.focus(searchField);
-        } else if (action == undo || action == redo) {
-            if (action == undo ? history.undo() : history.redo()) {
-                if (auto* hierarchyView = workspace.form(hierarchyPanel)) syncInspector(*hierarchyView);
-            }
-            updateButtons();
-        }
+        } else catalog.invoke(action);
     };
     hierarchy.onAction = actionHandler;
 
@@ -201,7 +207,7 @@ int runInspector(xn::dock::Workspace& workspace,const std::filesystem::path& dir
 
     if (!workspace.addPanel({hierarchyPanel, L"Objects", std::move(hierarchy)}) ||
         !workspace.addPanel({inspectorPanel, L"Inspector", std::move(inspector)})) return 1;
-    const auto savedViewport = inspector::loadViewport(viewFile);
+    const auto savedViewport = check ? std::optional<ui::TreeViewport>{} : inspector::loadViewport(viewFile);
     std::optional<ui::TreeViewport> finalViewport;
     events.onOpened = [&] {
         if (auto* view = workspace.form(hierarchyPanel)) {
@@ -210,6 +216,40 @@ int runInspector(xn::dock::Workspace& workspace,const std::filesystem::path& dir
         }
         updateButtons();
     };
+    if (check) {
+        // Use the real mounted forms, with no user profile, persistence or input transport.
+        int outcome = 1;
+        events.onTick = [&] {
+            auto* hierarchyView = workspace.form(hierarchyPanel);
+            auto* inspectorView = workspace.form(inspectorPanel);
+            if (hierarchyView && inspectorView &&
+                workspace.dockPanel(inspectorPanel,hierarchyPanel,dock::Placement::right)) {
+                automation::Session app({
+                    automation::panel(workspace,hierarchyPanel,L"Objects"),
+                    automation::tree(*hierarchyView,{hierarchyPanel,tree},L"Scene",[&] {
+                        std::vector<ui::Id> ids;
+                        for (const auto& pair : objects) ids.push_back(pair.first);
+                        return ids;
+                    },syncInspector),
+                    automation::panel(workspace,inspectorPanel,L"Inspector",true),
+                    automation::text(*inspectorView,{inspectorPanel,nameField},L"Name",properties,
+                                     [&]{ return objects.count(selected) ? selected : 0; }),
+                    automation::command(catalog,undo)
+                });
+                outcome = inspector::checkAutomation(app);
+                if (!outcome && (workspace.form(inspectorPanel) != inspectorView || selected != lightId ||
+                    objects.at(lightId).name != L"Key light" || !history.canRedo())) outcome = 21;
+                // An outstanding draft in an unexposed control must survive an automated edit.
+                inspectorView->setChecked(visibleField,true);
+                if (!outcome && (!app.perform(app.snapshot(),{inspectorPanel,nameField},automation::Edit{L"Fill"}) ||
+                    !inspectorView->checked(visibleField) || objects.at(lightId).visible ||
+                    !app.perform(app.snapshot(),{0,undo},automation::Invoke{}))) outcome = 22;
+            }
+            workspace.requestClose();
+        };
+        const int result = workspace.run({{hierarchyPanel},{inspectorPanel}},events);
+        return result ? result : outcome;
+    }
     events.onClosing = [&] {
         if (beforeSearch) {
             selected = beforeSearch->selected;
@@ -236,13 +276,13 @@ int runInspector(xn::dock::Workspace& workspace,const std::filesystem::path& dir
 }
 
 #ifndef XN_INSPECTOR_TEST_ENTRY
-int runExample() {
+int runExample(bool check) {
     xn::dock::Workspace workspace(L"Object Inspector");
-    return runInspector(workspace,inspector::profileDirectory(),{});
+    return runInspector(workspace,check ? std::filesystem::path{} : inspector::profileDirectory(),{},check);
 }
 #ifdef _WIN32
-int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int) { return runExample(); }
+int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR args,int) { return runExample(std::wstring_view(args) == L"--automation-check"); }
 #else
-int main() { return runExample(); }
+int main(int argc,char** argv) { return runExample(argc == 2 && std::string_view(argv[1]) == "--automation-check"); }
 #endif
 #endif

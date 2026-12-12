@@ -97,6 +97,8 @@ public:
     // During run(). Inactive tabs count as visible. Showing a hidden panel
     // selects it at its previous position. Hiding keeps its form mounted.
     bool isPanelVisible(PanelId panel) const;
+    // True when the panel belongs to a secondary host, including a hidden tab.
+    bool isPanelFloating(PanelId panel) const;
     bool setPanelVisible(PanelId panel, bool visible);
     // Restore the window groups passed to run(), including their default bounds.
     bool resetLayout();

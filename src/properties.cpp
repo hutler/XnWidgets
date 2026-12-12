@@ -53,6 +53,20 @@ static std::wstring commit(const PropertyBinding<T>& binding, const T& value) {
     if (value == binding.read() || binding.write(value)) return {};
     return L"Could not apply this value.";
 }
+std::optional<std::wstring> PropertySet::editText(Id id, const std::wstring& draft, FormView* view) const {
+    for (const auto& field : fields_) {
+        if (field.row.editor.id != id) continue;
+        const auto* text = std::get_if<PropertyBinding<std::wstring>>(&field.binding);
+        if (!text) break;
+        if (draft.size() > static_cast<std::size_t>(field.row.editor.maxLength) ||
+            draft.find_first_of(L"\r\n\0",0,3) != draft.npos)
+            return L"Invalid single-line text.";
+        auto error = commit(*text,draft);
+        if (error.empty() && view) view->setTextSilently(id,text->read());
+        return error;
+    }
+    return {};
+}
 std::optional<std::wstring> PropertySet::edit(FormView& view, Id id) const {
     for (const auto& field : fields_) {
         if (field.row.editor.id != id) continue;
