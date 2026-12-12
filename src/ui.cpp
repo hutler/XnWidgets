@@ -161,7 +161,7 @@ Widget tileView(Id id, TileItems items, int tileWidth, TileOptions options) {
     Widget result{Type::tiles,id};
     result.tileItems=std::make_shared<const TileItems>(std::move(items));
     result.tileWidth=tileWidth;
-    if (options.multiple || options.onDrag || options.onContext)
+    if (options.multiple || options.onDrag || options.onContext || options.onRenameRequest)
         result.tileOptions=std::make_shared<const TileOptions>(std::move(options));
     result.minViewportHeight=240;
     result.grow=true;

@@ -26,6 +26,8 @@ public:
     void select(int index);
     LRESULT notify(NMHDR& event);
     bool selectionChanged();
+    Id selectionToken() const { return rowToken(selected()); }
+    std::function<void()> activated;
     void arrange(double scale);
     void applyColors(const ControlPaint& colors, bool highContrast);
 private:
@@ -33,6 +35,10 @@ private:
     Widget* widget_ = nullptr;
     int count_ = 0, last_ = -1;
     bool selecting_ = false;
+    Id clickTarget_ = 0;
+    Id rowToken(int row) const;
+    int hit(POINT point) const;
+    static LRESULT CALLBACK input(HWND,UINT,WPARAM,LPARAM,UINT_PTR,DWORD_PTR);
     std::unordered_map<Id, int> tableIndex_;
     struct TreeItems {
         std::shared_ptr<std::vector<TreeNode>> nodes;

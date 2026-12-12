@@ -42,7 +42,23 @@ int main() {
             bool save=choose(@"Edit value") && [w.title isEqual:@"17 saved"];
             finishModal(@"Color",true,nil);
             bool color=choose(@"Color") && [w.title isEqual:@"#123456"];
-            passed=cancel && save && color && [w.firstResponder isKindOfClass:NSTextView.class];
+            bool focus=[w.firstResponder isKindOfClass:NSTextView.class] && choose(@"Focus list");
+            auto* enter=[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0
+                timestamp:0 windowNumber:w.windowNumber context:nil characters:@"\r"
+                charactersIgnoringModifiers:@"\r" isARepeat:NO keyCode:36];
+            bool keyboard=focus && [w.contentView performKeyEquivalent:enter] && [w.title isEqual:@"Activated 1 row 0"];
+            if (keyboard && [w.firstResponder isKindOfClass:NSView.class]) {
+                auto* list=(NSView*)w.firstResponder;
+                auto p=[list convertPoint:NSMakePoint(40,33) toView:nil];
+                for (int click=1;click<=2;++click) {
+                    [list mouseDown:[NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:p modifierFlags:0
+                        timestamp:0 windowNumber:w.windowNumber context:nil eventNumber:click clickCount:click pressure:1]];
+                    [list mouseUp:[NSEvent mouseEventWithType:NSEventTypeLeftMouseUp location:p modifierFlags:0
+                        timestamp:0 windowNumber:w.windowNumber context:nil eventNumber:click clickCount:click pressure:0]];
+                }
+            }
+            passed=cancel && save && color && keyboard && [w.title isEqual:@"Activated 2 row 1"];
+            if (!passed) NSLog(@"form probe title=%@ cancel=%d save=%d color=%d keyboard=%d",w.title,cancel,save,color,keyboard);
             [w close];
         }];
         int rc=dialogProbe();

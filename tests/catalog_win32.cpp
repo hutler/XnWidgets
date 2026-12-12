@@ -71,6 +71,7 @@ bool headerShowsCaption(HWND tableWindow) {
 
 void checkCatalogue() {
     int calls = 0, commands = 0;
+    std::vector<Id> activated;
     std::vector<Id> changes;
     Form form;
     form.width = 610;
@@ -100,6 +101,7 @@ void checkCatalogue() {
     std::exception_ptr failure;
     form.onAction = [&](FormView& view, Id id) {
         if (id == step) { ++commands; view.setProgressValue(amount, commands * 10); return; }
+        if (ran) { activated.push_back(id); return; }
         ran = true;
         try {
             HWND root = FindWindowW(L"#32770", title);
@@ -217,6 +219,35 @@ void checkCatalogue() {
             SendMessageW(lv, WM_KEYDOWN, VK_DOWN, 0);
             drain(root);
             require(view.selectedIndex(list) == 1, "keyboard selection in list");
+            auto enter=[&](HWND target) {
+                SetFocus(target);
+                PostMessageW(target,WM_KEYDOWN,VK_RETURN,1);
+                PostMessageW(target,WM_KEYUP,VK_RETURN,1);
+                drain(root);
+            };
+            auto twice=[&](HWND target,RECT r) {
+                auto point=MAKELPARAM(r.left+4,(r.top+r.bottom)/2);
+                PostMessageW(target,WM_LBUTTONDOWN,MK_LBUTTON,point);
+                PostMessageW(target,WM_LBUTTONUP,0,point);
+                PostMessageW(target,WM_LBUTTONDBLCLK,MK_LBUTTON,point);
+                PostMessageW(target,WM_LBUTTONUP,0,point);
+                drain(root);
+            };
+            view.setSelectedIndex(tree,2);
+            enter(lv); enter(data); enter(tv);
+            require(activated==std::vector<Id>({list,table,tree}),"Enter activates collections once, not the default button");
+            RECT r{};
+            require(ListView_GetItemRect(lv,1,&r,LVIR_LABEL),"list row");
+            twice(lv,r);
+            require(ListView_GetItemRect(data,99999,&r,LVIR_LABEL),"table row");
+            twice(data,r);
+            require(TreeView_GetItemRect(tv,TreeView_GetSelection(tv),&r,TRUE),"tree leaf");
+            twice(tv,r);
+            require(activated==std::vector<Id>({list,table,tree,list,table,tree}),"double-click activates rows and leaves");
+            require(TreeView_GetItemRect(tv,rootNode,&r,TRUE),"tree branch");
+            twice(tv,r);
+            require(activated.size()==6 && !(TreeView_GetItemState(tv,rootNode,TVIS_EXPANDED)&TVIS_EXPANDED),
+                    "branch double-click only collapses");
             Form child;
             child.title = L"Child";
             child.content = button(accept,L"OK",ButtonRole::accept);

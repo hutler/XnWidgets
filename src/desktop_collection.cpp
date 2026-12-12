@@ -204,7 +204,15 @@ void DesktopCollection::toggle(int row) {
     if (hidden) selected_=row;
     clampScroll(); redraw(); if (hidden && changed) changed();
 }
+Id DesktopCollection::rowToken(int row) const {
+    if (row<0) return 0;
+    if (type_==Type::tree && tree_.nodes[row].id) return tree_.nodes[row].id;
+    if (type_==Type::table && table_.rowIds) return (*table_.rowIds)[row];
+    return -1-row; // Unkeyed collections have stable indices only.
+}
 void DesktopCollection::press(int x,int y,bool twice) {
+    const Id previous=clickTarget_;
+    clickTarget_=0;
     if (y<header() || x<0 || x>=width_ || y>=height_) return;
     auto t=thumb();
     if (t.w && x>=t.x) {
@@ -213,10 +221,22 @@ void DesktopCollection::press(int x,int y,bool twice) {
         return;
     }
     int row=rowAt(first_+(y-header())/line_);
-    if (row>=0 && type_==Type::tree && !tree_.children[row].empty() &&
-        (twice || (x+horizontal_)/line_==tree_.depth[row])) { toggle(row); return; }
-    userSelect(row);
-    if (twice && row>=0 && activated) activated();
+    const bool branch=row>=0 && type_==Type::tree && !tree_.children[row].empty();
+    if (twice) {
+        // The first click may have sorted, removed or scrolled the target away.
+        if (!previous || previous!=rowToken(row) || row!=selected_) return;
+        if (branch) toggle(row);
+        else if (activated) activated();
+        return;
+    }
+    if (branch && (x+horizontal_)/line_==tree_.depth[row]) { toggle(row); return; }
+    clickTarget_=rowToken(row);
+    // Keep a partially visible row under the pointer until the gesture is complete.
+    if (row!=selected_) {
+        selected_=row;
+        redraw();
+        if (changed) changed();
+    }
 }
 void DesktopCollection::move(int y) {
     auto t=thumb();

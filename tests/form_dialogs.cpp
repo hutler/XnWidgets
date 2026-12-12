@@ -4,13 +4,21 @@ int dialogProbe() {
     using namespace xn::ui;
     Form form;
     form.title=L"Form commands"; form.width=350;
-    form.content=column({textField(1,L"unchanged")});
+    form.content=column({textField(1,L"unchanged"),button(15,L"Default",ButtonRole::accept),
+                         listBox(16,{L"First",L"Second"},0)});
     form.menus={{L"&Edit",{{2,L"&Edit value",{L'E'}},{3,L"Color",{L'K'}},{4,L"Quit",{L'Q'}}}}};
+    form.menus.front().commands.push_back({17,L"Focus list",{L'J'}});
 #ifdef __linux__
     form.menus.front().commands.push_back({8,L"Scale",{L'L'}});
     form.menus.front().commands.push_back({9,L"Unicode",{L'U'}});
 #endif
-    form.onAction=[](FormView& owner,Id id) {
+    form.onAction=[actions=0](FormView& owner,Id id) mutable {
+        if (id==17) {owner.focus(16);return;}
+        if (id==15) {owner.setTitle(L"Unexpected default");return;}
+        if (id==16) {
+            owner.setTitle(L"Activated "+std::to_wstring(++actions)+L" row "+std::to_wstring(owner.selectedIndex(16)));
+            return;
+        }
         if (id==8) {
             static bool large=false;
             large=!large;

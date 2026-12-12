@@ -136,6 +136,22 @@ void inlineRename() {
     require(cancelled==1 && closed==2 && !grid.editingId(),"removed target cancels once");
 }
 void nameDoubleClick() {
+    // Exercise the public factory without enabling any other tile option.
+    {
+        int renamed=0,opened=0;
+        TileOptions renameOnly;
+        renameOnly.onRenameRequest=[&](Id id){renamed=id;};
+        auto widget=tileView(1,{{{42,L"Crate",L"Texture"}},{}},128,renameOnly);
+        TileGrid tiles(widget.tileOptions);
+        tiles.resize(300,240,1);
+        tiles.setItems(*widget.tileItems);
+        tiles.activated=[&]{++opened;};
+        tiles.press({20,80},false,false,true); tiles.release({20,80});
+        require(renamed==42 && !opened,"factory preserves standalone rename callback");
+        tiles.press({20,20},false,false,true); tiles.release({20,20});
+        tiles.key(TileKey::enter);
+        require(opened==2,"preview and Enter activate with rename-only options");
+    }
     auto options=std::make_shared<TileOptions>();
     options->multiple=true;
     TileGrid grid(options);

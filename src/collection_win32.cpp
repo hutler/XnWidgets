@@ -1,5 +1,6 @@
 #include "collection_win32.hpp"
 #include "icon_win32.hpp"
+#include <windowsx.h>
 #include <algorithm>
 #include <cmath>
 #include <climits>
@@ -114,7 +115,54 @@ bool Collection::initialize(HWND window, Widget& w) {
         if (!ListView_SetItemCountEx(window_, count_, LVSICF_NOSCROLL)) return false;
     }
     select(w.selectedIndex);
-    return true;
+    return SetWindowSubclass(window_,input,1,reinterpret_cast<DWORD_PTR>(this))!=FALSE;
+}
+
+Id Collection::rowToken(int row) const {
+    if (row<0 || row>=count_) return 0;
+    if (widget_->type==Type::tree && (*tree_.nodes)[row].id) return (*tree_.nodes)[row].id;
+    if (widget_->table && widget_->table->rowIds) return (*widget_->table->rowIds)[row];
+    return -1-row;
+}
+
+int Collection::hit(POINT point) const {
+    if (widget_->type==Type::tree) {
+        TVHITTESTINFO info{};
+        info.pt=point;
+        auto item=TreeView_HitTest(window_,&info);
+        return (info.flags&TVHT_ONITEM) ? indexOf(item) : -1;
+    }
+    LVHITTESTINFO info{};
+    info.pt=point;
+    return ListView_SubItemHitTest(window_,&info);
+}
+
+LRESULT CALLBACK Collection::input(HWND w,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR id,DWORD_PTR data) {
+    auto& c=*reinterpret_cast<Collection*>(data);
+    if (msg==WM_NCDESTROY) RemoveWindowSubclass(w,input,id);
+    if (msg==WM_GETDLGCODE && lp && wp==VK_RETURN)
+        return DefSubclassProc(w,msg,wp,lp)|DLGC_WANTMESSAGE;
+    if (msg==WM_CHAR && wp==VK_RETURN) return 0;
+    if (msg==WM_KEYDOWN && wp==VK_RETURN) {
+        if (c.selected()>=0 && c.activated) c.activated();
+        return 0;
+    }
+    if (msg==WM_LBUTTONDOWN || msg==WM_LBUTTONDBLCLK) {
+        const int row=c.hit({GET_X_LPARAM(lp),GET_Y_LPARAM(lp)});
+        const auto token=c.rowToken(row);
+        if (msg==WM_LBUTTONDOWN) c.clickTarget_=token;
+        else {
+            const auto first=c.clickTarget_;
+            c.clickTarget_=0;
+            if (!token || first!=token || row!=c.selected()) return 0;
+            // Let the native tree handle expansion of a branch on a double-click.
+            if (c.widget_->type!=Type::tree || c.tree_.children[row].empty()) {
+                if (c.activated) c.activated();
+                return 0;
+            }
+        }
+    }
+    return DefSubclassProc(w,msg,wp,lp);
 }
 
 bool Collection::TreeItems::insert(HWND window, HTREEITEM parent, const std::vector<int>& indices) {

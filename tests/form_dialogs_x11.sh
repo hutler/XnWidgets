@@ -4,7 +4,9 @@ set -euo pipefail
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 visible() {
     for ((i=0;i<80;i++)); do
-        if id=$(xdotool search --onlyvisible --name "$1" | head -n1); then echo "$id"; return 0; fi
+        # Match UTF-8 titles directly, including the clipboard round trip.
+        id=$(xwininfo -root -tree | awk -F'"' -v title="$1" '$2 ~ title {split($1,f," ");print f[1];exit}')
+        if [[ -n $id ]] && xwininfo -id "$id" | grep -q 'Map State: IsViewable'; then echo "$id"; return 0; fi
         sleep .04
     done
     echo "Missing window $1" >&2; xwininfo -root -tree >&2; return 1
@@ -51,5 +53,10 @@ xdotool windowfocus --sync "$w" key ctrl+e
 d=$(visible '^Edit value$')
 xdotool windowfocus --sync "$d" key ctrl+a ctrl+v Escape
 visible '^0 Привет Ω$' >/dev/null
+xdotool windowfocus --sync "$w" key ctrl+j Return
+visible '^Activated 1 row 0$' >/dev/null
+height=$(xdotool getwindowgeometry --shell "$w" | sed -n 's/^HEIGHT=//p')
+xdotool mousemove --window "$w" 70 "$((height-87))" click --repeat 2 --delay 80 1
+visible '^Activated 2 row 1$' >/dev/null
 xdotool windowfocus --sync "$w" key ctrl+q
 wait "$pid"; trap - EXIT

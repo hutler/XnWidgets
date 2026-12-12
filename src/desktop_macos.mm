@@ -449,6 +449,18 @@ static bool routeFormTab(NSView* sender,NSEvent* event) {
     if (owner && owner->slide) owner->slide(int(sender.tag),value);
 }
 - (BOOL)performKeyEquivalent:(NSEvent*)event {
+    // A default NSButton must not also claim Return from the focused collection.
+    auto* responder=self.window.firstResponder;
+    if ([responder isKindOfClass:XNTileView.class] && [(NSView*)responder isDescendantOf:self] &&
+        !(event.modifierFlags & (NSEventModifierFlagCommand|NSEventModifierFlagOption|NSEventModifierFlagControl)) &&
+        event.charactersIgnoringModifiers.length==1) {
+        auto key=[event.charactersIgnoringModifiers characterAtIndex:0];
+        auto* view=(XNTileView*)responder;
+        if (view->enabled && view->collection && (key==NSCarriageReturnCharacter || key==NSEnterCharacter)) {
+            [view keyDown:event];
+            return YES;
+        }
+    }
     return routeFormTab(self,event) || [super performKeyEquivalent:event];
 }
 - (BOOL)isFlipped { return YES; }

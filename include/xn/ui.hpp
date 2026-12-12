@@ -207,7 +207,9 @@ Widget iconButton(Id id, std::wstring caption, std::shared_ptr<const Icon> icon)
 Widget toolbar(std::vector<Command> commands, int gap = 4);
 // Compact buttons keep their command name and show it when no valid icon is supplied.
 Widget toolbar(std::vector<Command> commands, ToolbarDisplay display, int gap = 4);
-// Selection uses the row/node index; -1 clears it. Tables request cells as needed.
+// Selection uses the row/node index. -1 clears it. Tables request cells as needed.
+// Enter activates the selected item via onAction(widget ID). Double-click activates
+// a list/table row or tree leaf. Double-clicking a tree branch toggles expansion.
 Widget listBox(Id id, std::vector<std::wstring> values, int selected = -1);
 Widget treeView(Id id, std::vector<TreeNode> nodes, int selected = -1);
 Widget tableView(Id id, TableModel model, int selected = -1);

@@ -49,6 +49,8 @@ private:
     int selected_=-1, first_=0, horizontal_=0,width_=0,height_=0,line_=22,thumbInset_=-1;
     double scale_=1,wheel_=0;
     int count() const;
+    Id clickTarget_=0;
+    Id rowToken(int row) const;
     int position(int row) const;
     int rowAt(int position) const;
     int page() const;

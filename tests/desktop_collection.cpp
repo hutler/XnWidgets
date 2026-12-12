@@ -38,6 +38,37 @@ int main() {
         require(table.setRows({ids,getCell}) && table.selectedId()==50001,"deletion selects next surviving row");
         table.key(TileKey::end);
         require(table.selectedId()==100000 && changes==1,"native navigation notifies once");
+        for (int height : {100,110}) {
+            DesktopCollection rows;
+            const std::vector<Id> keys{11,22,33,44,55,66,77};
+            require(rows.initialize(tableView(3,TableModel::keyed({{L"Number",120}},{keys,getCell}))),"pointer table");
+            rows.resize(250,height,1);
+            std::vector<Id> opened;
+            rows.activated=[&]{opened.push_back(rows.selectedId());};
+            auto click=[&](bool twice){rows.press(55,93,twice);rows.release();};
+            click(false); click(true);
+            require(opened==std::vector<Id>{44},"partial row activates the clicked ID");
+            click(false);
+            require(rows.setRows({{11,22,33,55,44,66,77},getCell}),"sort between clicks");
+            click(true);
+            require(opened.size()==1 && rows.selectedId()==44,"do not activate sorted neighbour");
+            click(false);
+            require(rows.setRows({{11,22,33,44,66,77},getCell}),"delete between clicks");
+            click(true);
+            require(opened.size()==1,"do not activate replacement row");
+        }
+        DesktopCollection tree;
+        require(tree.initialize(treeView(4,{node(-1,1),node(0,2)})),"pointer tree");
+        tree.resize(200,100,1);
+        int actions=0;
+        tree.activated=[&]{++actions;};
+        auto twice=[&](int y){tree.press(80,y); tree.release(); tree.press(80,y,true); tree.release();};
+        twice(10);
+        require(!actions && tree.viewport()->expandedIds==std::vector<Id>{1},"branch double-click expands");
+        twice(32);
+        require(actions==1 && tree.selectedId()==2,"leaf double-click activates");
+        tree.key(TileKey::enter);
+        require(actions==2,"Enter activates selection");
         return 0;
     } catch (const std::exception& e) {std::cerr<<e.what()<<'\n'; return 1;}
 }

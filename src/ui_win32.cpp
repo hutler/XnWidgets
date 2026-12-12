@@ -586,6 +586,13 @@ bool Dialog::build(Widget& w, Item& item, HWND parent, win32::ScrollArea* host) 
         item.collection = std::make_unique<win32::Collection>();
         collections_.push_back(&item);
         if (!item.collection->initialize(item.window, w)) return false;
+        item.collection->activated=[this,c=item.collection.get(),id=w.id] {
+            // Selection notifications are normally posted. Deliver a pending change
+            // before activation and let the application replace its model safely.
+            const Id target=c->selectionToken();
+            if (c->selectionChanged() && form_.onChange) form_.onChange(*this,id);
+            if (target && c->selectionToken()==target && form_.onAction) form_.onAction(*this,id);
+        };
         item.collection->applyColors(item.control->colors(), appearance_.highContrast);
     }
     if (w.type == Type::progress) SendMessageW(item.window, PBM_SETPOS, w.sliderPosition, 0);
