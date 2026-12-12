@@ -11,6 +11,7 @@ The binary archives include this guide and both walkthroughs. The linked C++ fil
 | Colors and per-widget styles | `xn_ui` for forms, `xn_theme` for palette logic | [Theme types](include/xn/theme.hpp), [settings](examples/settings.cpp) |
 | Dockable text forms, multiple native windows and saved layouts on all three platforms | `xn_workspace` | [Standalone Notes project](examples/notes/CMakeLists.txt), [portable text inspector](examples/text_inspector.cpp), [docking guide](docs/docking.md), [workspace API](include/xn/dock.hpp) |
 | Workspace menus, nested context actions and button popups | `xn_workspace` | [Command menu contract](docs/studio-menus.md), [Studio Menus](examples/studio_menus.cpp) |
+| One catalog for menus, toolbars and global shortcuts | `xn_commands` and `xn_workspace` | [Register and test commands](docs/commands.md), [catalog API](include/xn/extensions/commands.hpp) |
 | A tree driving an editable inspector across dock panels | `xn_workspace` | [Build and test the dockable inspector](docs/build-a-dockable-inspector.md), [complete application](examples/object-inspector/main.cpp) |
 | Bound inspector fields and shared undo | `xn_properties`, `xn_history` | [Typed bindings](include/xn/properties.hpp), [document history](include/xn/history.hpp), [walkthrough](docs/build-a-dockable-inspector.md) |
 | Native viewport, document commands and quit decisions on Windows, Linux/X11 and macOS | `xn_workspace` | [Viewport lifecycle](docs/native-viewport.md), [commands and close requests](docs/workspace-commands.md) |
@@ -34,6 +35,8 @@ The binary archives include this guide and both walkthroughs. The linked C++ fil
 For skin creation or review, start with the same [Cobalt pack](extensions/skins/packs/cobalt/skin.json) on all three platforms. Enable `XN_BUILD_SKINS=ON`, validate the pack with `xn_skin_check` and open it in `XnSkinPreview`. The [authoring guide](extensions/skins/README.md) covers dependencies, supported controls, PNG layout and host integration.
 
 ## Verify a change
+
+For a new optional module, [add a footprint probe](docs/authoring-widgets.md#measure-an-extension) and run `ctest --test-dir build -C Release -R extension_footprint -V --no-tests=error` after building. For the shared command catalog, run `command_catalog` without a display and exercise the native `studio_menus` test and, on Windows, `studio_shortcuts_windows`.
 
 Run these commands from the repository root with CMake 3.20+ and a C++17 compiler. On Windows use a Visual Studio installation with Desktop development with C++.
 

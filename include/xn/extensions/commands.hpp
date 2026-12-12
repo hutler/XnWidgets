@@ -5,7 +5,7 @@
 namespace xn::commands {
 
 struct Action {
-    ui::Command item; // Stable ID, fallback caption, optional shortcut, tooltip and icon.
+    ui::Command item{}; // Stable ID, fallback caption, optional shortcut, tooltip and icon.
     std::function<void()> invoke;
     std::function<ui::MenuState()> state = {}; // Query the current document/selection, without side effects.
     std::wstring context = {}; // Stable group for discovery. Shortcuts are workspace-wide.

@@ -72,6 +72,13 @@ int wmain(int argc,wchar_t** argv) {
         SendMessageW(host,WM_MENUCOMMAND,0,reinterpret_cast<LPARAM>(tools));
         SendMessageW(host,WM_INITMENUPOPUP,reinterpret_cast<WPARAM>(tools),0);
         require(GetMenuState(tools,0,MF_BYPOSITION)&MF_CHECKED,"dynamic Tools checkmark");
+        auto toolbar=FindWindowExW(form,nullptr,L"ToolbarWindow32",nullptr);
+        auto large=FindWindowExW(toolbar,nullptr,L"Button",L"\u2713 Large Tiles");
+        require(toolbar && large,"toolbar reflects the menu toggle");
+        SendMessageW(large,BM_CLICK,0,0);
+        SendMessageW(host,WM_INITMENUPOPUP,reinterpret_cast<WPARAM>(tools),0);
+        require(!(GetMenuState(tools,0,MF_BYPOSITION)&MF_CHECKED) && caption(large)==L"Large Tiles",
+                "menu reflects the toolbar toggle");
         SendMessageW(host,WM_MENUCOMMAND,1,reinterpret_cast<LPARAM>(tools));
         auto floated=GetAncestor(button,GA_ROOT);
         require(floated && floated!=host,"browser floated");

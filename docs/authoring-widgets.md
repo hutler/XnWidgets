@@ -30,6 +30,21 @@ cmake --build plain-build --config Release --target xn_ui xn_workspace
 | A new form primitive with native focus, layout and value access | Follow an existing primitive such as the slider from declaration to native input | Build the widget model and run the native control test |
 | A custom interactive drawing, such as a curve editor | An optional library exporting a `xn::dock::Surface` | Send a press, move, release and cancellation directly to `surface.onInput` |
 
+## Measure an extension
+
+Build Release with examples and tests, then run `ctest --test-dir build -C Release -R '^extension_footprint$' -V --no-tests=error`. The test uses link maps and needs no display. Each GitHub Actions job also publishes the table from `build/Release-footprint.md` in its summary.
+
+All variants compile the same counter. One links only `xn_ui`, another links all candidate archives without using them, and each remaining variant calls one extension. The check rejects unexpected archive members and requires evidence that each positive control really pulled in its module. An archive mentioned only on a link line contributes no objects. The byte delta includes the probe's caller and any newly linked runtime code. Compare variants within one build because compiler, architecture and runtime all affect size. Unity builds and link-time optimization can erase member identities, so use ordinary static builds.
+
+To register an optional static target named `xn_meter`, add it to `probes` in [probes.cmake](../tests/footprint/probes.cmake) and create `tests/footprint/xn_meter.cpp`. Exercise a representative out-of-line function with an observable result. For example, the [curve probe](../tests/footprint/xn_curves.cpp) evaluates one point.
+
+```cpp
+#include "xn/extensions/curves.hpp"
+namespace { volatile double sample = xn::curves::Cubic{}.valueAt(0.25); }
+```
+
+Reconfigure CMake, build all targets and rerun the test. A new row should identify the archive and object. In Release the unused variant must also match the counter's byte size in the same build. The probes only participate in test builds.
+
 ## Compose a form widget
 
 A caption and a bounded numeric field can be an ordinary function in the consuming application. The returned tree participates in form layout and theming. The caller supplies the ID and owns the edited value.

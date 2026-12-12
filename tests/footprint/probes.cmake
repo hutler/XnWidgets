@@ -16,6 +16,7 @@ foreach(module IN ITEMS unused ${probes})
 endforeach()
 add_test(NAME extension_footprint COMMAND ${CMAKE_COMMAND}
     "-DBASIC=$<TARGET_FILE:XnBasic>" "-DMODULES=${probes}" ${probe_paths}
+    "-DRELEASE=$<CONFIG:Release>"
     "-DMAP_PREFIX=${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>-"
     "-DREPORT=${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>-footprint.md"
     "-DTOOLCHAIN=${CMAKE_SYSTEM_NAME} ${CMAKE_SYSTEM_PROCESSOR} / ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION} / $<CONFIG>"

@@ -2,6 +2,8 @@
 
 Link `xn_workspace` and include `<xn/dock.hpp>`. The [Studio Menus example](../examples/studio_menus.cpp) runs the same Content Browser on Windows, Linux/X11 and macOS.
 
+When a command also appears in a toolbar or has a shortcut, the [optional command catalog](commands.md) builds these menu entries and actions from the same definition.
+
 ## Register the menu bar
 
 Use positive application command IDs. Reuse an ID wherever the same operation appears. IDs can exceed 65535. A heading contains at least one entry. Use a separator between groups.
