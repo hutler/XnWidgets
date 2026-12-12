@@ -11,15 +11,19 @@ namespace xn::dock::detail {
 namespace {
 constexpr int maxWindows = 1024, maxDepth = 128, maxTabs = 65536;
 
-bool writeNode(std::ostream& out, const Node& node, int depth) {
+bool writeNode(std::ostream& out, const Node& node, int depth, std::set<PanelId>& seen) {
     if (depth > maxDepth) return false;
     if (node.first && node.second) {
         out << "split " << (node.axis == Axis::horizontal ? 'h' : 'v') << ' ' << node.ratio << '\n';
-        return writeNode(out, *node.first, depth + 1) && writeNode(out, *node.second, depth + 1);
+        return writeNode(out, *node.first, depth + 1, seen) && writeNode(out, *node.second, depth + 1, seen);
     }
     if (node.first || node.second || node.tabs.size() > maxTabs) return false;
     out << "tabs " << node.active << ' ' << node.tabs.size();
-    for (auto id : node.tabs) out << ' ' << (node.hidden.count(id) ? -id : id);
+    for (auto id : node.tabs) {
+        // Never replace a good layout with a duplicate that the reader must reject.
+        if (id<=0 || !seen.insert(id).second) return false;
+        out << ' ' << (node.hidden.count(id) ? -id : id);
+    }
     out << '\n';
     return true;
 }
@@ -82,6 +86,7 @@ Rect restoredBounds(const WindowFrame& frame, const std::string& monitor, int dp
 
 std::string encodeLayout(const std::vector<WindowSnapshot>& windows) {
     if (windows.empty() || windows.size() > maxWindows) return {};
+    std::set<PanelId> seen;
     std::ostringstream out;
     out.imbue(std::locale::classic());
     out << std::setprecision(std::numeric_limits<double>::max_digits10) << "XnDock 2 " << windows.size() << '\n';
@@ -90,7 +95,7 @@ std::string encodeLayout(const std::vector<WindowSnapshot>& windows) {
         const auto& r = f.normal;
         out << "window " << std::quoted(f.monitor) << ' ' << f.dpi << ' ' << f.workWidth << ' ' << f.workHeight
             << ' ' << r.x << ' ' << r.y << ' ' << r.w << ' ' << r.h << ' ' << f.maximized << '\n';
-        if (!writeNode(out, w.root, 0) || out.tellp() > static_cast<std::streamoff>(layoutByteLimit)) return {};
+        if (!writeNode(out, w.root, 0, seen) || out.tellp() > static_cast<std::streamoff>(layoutByteLimit)) return {};
     }
     return out.str();
 }

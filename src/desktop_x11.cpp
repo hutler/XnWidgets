@@ -806,8 +806,7 @@ private:
         } else if (ctrl && key==XK_v) {
             if (auto local=text_->paste(focus_,e.time)) replace(std::move(*local));
             return true;
-        }
-        else if (ctrl && key==XK_a) { cur.anchor=0; cur.caret=s.size(); }
+        } else if (ctrl && key==XK_a) { cur.anchor=0; cur.caret=s.size(); }
         else if (key==XK_Home) cur.move(ctrl ? 0 : lineStart(s,cur.caret),shift);
         else if (key==XK_End) cur.move(ctrl ? s.size() : lineEnd(s,cur.caret),shift);
         else if (key==XK_Left) cur.move(!shift && cur.begin()!=cur.end() ? cur.begin() : previousCharacter(s,cur.caret),shift);

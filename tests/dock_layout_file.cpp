@@ -25,6 +25,11 @@ void check() {
         "window \"screen B\" 96 1280 800 17 42 310 280 1\ntabs 6 1 6\n", ids);
     require(layout.size() == 2, "two windows");
     const auto& root = layout[0].root;
+    require(encodeLayout({{layout[0].frame,root},{layout[1].frame,root}}).empty(),
+            "duplicate panels across windows cannot overwrite a valid layout");
+    xn::Node duplicate;
+    duplicate.tabs={1,2,2}; duplicate.active=1;
+    require(encodeLayout({{layout[0].frame,duplicate}}).empty(),"duplicate after a repeated merge");
     require(root.first && root.second && root.axis == Axis::vertical && root.ratio == 0.71394581234812344 &&
             root.first->axis == Axis::horizontal && root.first->ratio == 0.25, "nested ratios");
     require(root.first->first->tabs == std::vector<int>({3,1,2}) && root.first->first->active == 2 &&
