@@ -703,40 +703,16 @@ void X11Window::paintIcon(const Item& item, int left, int side, std::uint32_t ba
 
 void X11Window::paintRaster(const Item& item,const ui::IconRaster& raster,int left,int top,int w,int h,
                      ui::Color background,const ui::SkinAtlas* atlas,int row,int width) {
-    const int screen = DefaultScreen(display);
-    Visual* visual = DefaultVisual(display, screen);
-    XImage* image = XCreateImage(display, visual, DefaultDepth(display, screen), ZPixmap, 0,
-                                 nullptr, w, h, 32, 0);
-    if (!image) return;
-    image->data = static_cast<char*>(std::calloc(h, image->bytes_per_line));
-    if (image->data) {
-        SliceAxis columns{}, rows{};
-        if (atlas) {
-            columns = sliceAxis(width, *atlas, content_.scale);
-            rows = sliceAxis(item.height, *atlas, content_.scale);
-        }
-        for (int y = 0; y < h; ++y) {
-            for (int x = 0; x < w; ++x) {
-                const auto argb = raster.pixels[(size_t(y)*raster.height/h)*raster.width + size_t(x)*raster.width/w];
-                const auto alpha = argb >> 24;
-                if (atlas) background = atlas->pixels[(row * atlas->tile + rows.source(y + top-item.top)) *
-                                                      atlas->tile + columns.source(x + left - item.left)];
-                auto channel = [&](int shift) {
-                    return (((argb >> shift & 255) * alpha + (background >> shift & 255) * (255 - alpha)) / 255);
-                };
-                auto packed = [](unsigned value, unsigned long mask) {
-                    const unsigned long unit = mask & -mask;
-                    return unit ? ((value * (mask / unit) + 127) / 255) * unit : 0ul;
-                };
-                unsigned long pixel = visual->c_class == TrueColor ?
-                    packed(channel(16), visual->red_mask) | packed(channel(8), visual->green_mask) | packed(channel(0), visual->blue_mask) :
-                    color(channel(16) << 16 | channel(8) << 8 | channel(0)).pixel;
-                XPutPixel(image, x, y, pixel);
-            }
-        }
-        XPutImage(display, handle, gc_, image, 0, 0, left, top, w, h);
+    SliceAxis columns{}, rows{};
+    if (atlas) {
+        columns = sliceAxis(width, *atlas, content_.scale);
+        rows = sliceAxis(item.height, *atlas, content_.scale);
     }
-    XDestroyImage(image);
+    drawRaster(display,handle,gc_,raster,left,top,w,h,[&](int x,int y) {
+        if (!atlas) return background;
+        return atlas->pixels[(row * atlas->tile + rows.source(y + top-item.top)) *
+                              atlas->tile + columns.source(x + left - item.left)];
+    },[&](ui::Color rgb){ return color(rgb).pixel; });
 }
 
 int X11Window::thumbRadius(const Item& item) const {

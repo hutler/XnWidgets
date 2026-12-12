@@ -1,9 +1,11 @@
 #include "xn/extensions/command_palette.hpp"
+#include "toolbar_icons.hpp"
 #include <algorithm>
 
 int runExample() {
     using namespace xn;
     using Entry=ui::MenuEntry;
+    using demo::ToolIcon;
     enum { browser=1, details=2 };
     enum { tiles=10, toolsButton, selectedLabel, prefix };
     enum { material=76001, texture, removeAsset, largeTiles, floatBrowser, quit, palette };
@@ -33,16 +35,16 @@ int runExample() {
     const std::vector<ui::Id> toolbarIds{texture,largeTiles};
     std::function<void()> refreshToolbar, openPalette;
     const commands::Catalog catalog({
-        {{material,L"Material"},[&]{create(L"Material");},{},L"assets"},
-        {{texture,L"Texture",{L'T'},L"New texture (Ctrl+T)"},[&]{create(L"Texture");},{},L"assets"},
-        {{removeAsset,L"Delete Asset"},[&]{
+        {{material,L"Material",{},{},toolIcon(ToolIcon::material)},[&]{create(L"Material");},{},L"assets"},
+        {{texture,L"Texture",{L'T'},L"New texture (Ctrl+T)",toolIcon(ToolIcon::texture)},[&]{create(L"Texture");},{},L"assets"},
+        {{removeAsset,L"Delete Asset",{},{},toolIcon(ToolIcon::trash)},[&]{
             const auto key=selection();
             assets.items.erase(std::remove_if(assets.items.begin(),assets.items.end(),
                 [key](const auto& asset){return asset.id==key;}),assets.items.end());
             studio.form(browser)->tiles(tiles)->setItems(assets);
             report(L"Asset deleted");
         },[&]{return ui::MenuState{selection()!=0,false};},L"assets"},
-        {{largeTiles,L"Large Tiles"},[&]{
+        {{largeTiles,L"Large Tiles",{},{},toolIcon(ToolIcon::tiles)},[&]{
             large=!large;
             auto& view=*studio.form(browser);
             view.tiles(tiles)->setTileWidth(large ? 180 : 120);
@@ -68,7 +70,8 @@ int runExample() {
     };
     refreshToolbar=[&]{catalog.refreshToolbar(*studio.form(browser),toolbarIds);};
     const auto actions=catalog.menuActions();
-    const auto newAsset=Entry::submenu(L"New Asset",{catalog.menuItem(material),catalog.menuItem(texture)});
+    const auto newAsset=Entry::submenu(L"New Asset",{catalog.menuItem(material),catalog.menuItem(texture)},
+                                       toolIcon(ToolIcon::add));
     const ui::MenuItems tools{catalog.menuItem(largeTiles),catalog.menuItem(floatBrowser),
                               Entry::separator(),catalog.menuItem(palette)};
     const ui::MenuItems context{newAsset,Entry::separator(),catalog.menuItem(removeAsset)};

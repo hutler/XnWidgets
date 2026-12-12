@@ -364,20 +364,6 @@ bool xn::desktop::routeFormTab(NSView* sender,NSEvent* event) {
 
 namespace xn::desktop {
 namespace {
-NSImage* buttonImage(const ui::Icon& icon, int side) {
-    NSImage* image = [[NSImage alloc] initWithSize:NSMakeSize(side, side)];
-    const ui::IconRaster* previous = nullptr;
-    for (int density : {1, 2}) {
-        const auto* raster = icon.rasterFor(side * density);
-        if (!raster || raster == previous) continue;
-        previous = raster;
-        auto* rep=rasterRep(*raster);
-        if (!rep) continue;
-        rep.size = image.size;
-        [image addRepresentation:rep];
-    }
-    return image;
-}
 
 class AppKitWindow final : public Window {
     Content model;
@@ -676,7 +662,7 @@ public:
                 button.attributedTitle = [[NSAttributedString alloc] initWithString:caption
                     attributes:@{NSForegroundColorAttributeName: color(item.foreground),
                                  NSFontAttributeName: font}];
-                button.image = item.icon ? buttonImage(*item.icon, item.iconSize) : nil;
+                button.image = item.icon ? iconImage(*item.icon, item.iconSize) : nil;
                 button.imagePosition = item.iconOnly ? NSImageOnly : item.icon ? NSImageLeading : NSNoImage;
                 button.toolTip = item.tooltip.empty() ? nil : [NSString stringWithUTF8String:item.tooltip.c_str()];
                 [button setAccessibilityLabel:caption];

@@ -1,4 +1,6 @@
 #include "win32_demo.hpp"
+#include "../src/command_menu_win32.hpp"
+#include "../examples/toolbar_icons.hpp"
 #include <vector>
 
 using namespace win32test;
@@ -7,11 +9,43 @@ template<class F> void waitFor(F done,const char* why) {
     require(false,why);
 }
 std::wstring caption(HWND w) { wchar_t s[256]{}; GetWindowTextW(w,s,256); return s; }
+void checkIcon(HWND host) {
+    using namespace xn;
+    dock::detail::WinCommandMenu tracking;
+    ui::MenuItems entries{ui::MenuEntry::command(1,L"Add",demo::toolIcon(demo::ToolIcon::add))};
+    auto menu=CreatePopupMenu();
+    require(menu && tracking.append(menu,entries,{}),"create owner-drawn menu");
+    const int unit=MulDiv(20,GetDpiForWindow(host),96);
+    auto screen=GetDC(host);
+    auto dc=CreateCompatibleDC(screen);
+    auto bitmap=CreateCompatibleBitmap(screen,unit*8,unit*2);
+    auto old=SelectObject(dc,bitmap);
+    DRAWITEMSTRUCT item{};
+    item.CtlType=ODT_MENU;
+    item.itemData=reinterpret_cast<ULONG_PTR>(&entries[0]);
+    item.hDC=dc;
+    item.rcItem={0,0,unit*8,unit*2};
+    item.itemState=ODS_CHECKED|ODS_SELECTED;
+    const int center=unit+MulDiv(16,GetDpiForWindow(host),96)/2;
+    require(tracking.draw(host,item,ui::darkPalette) && GetPixel(dc,center,unit)==RGB(54,156,138),
+            "checked command paints the icon beside the tick");
+    item.itemState=ODS_DISABLED;
+    require(tracking.draw(host,item,ui::darkPalette),"draw disabled command");
+    auto muted=GetPixel(dc,center,unit);
+    require(muted!=RGB(54,156,138) && muted!=ui::win32::native(ui::darkPalette.raised),
+            "disabled icon remains visible with reduced opacity");
+    SelectObject(dc,old);
+    DeleteObject(bitmap);
+    DeleteDC(dc);
+    ReleaseDC(host,screen);
+    DestroyMenu(menu);
+}
 int wmain(int argc,wchar_t** argv) {
     if (argc!=2) return 2;
     return onDesktop([&](std::wstring& desktop) {
         DemoProcess demo; demo.start(argv[1],desktop);
         HWND host=demo.window(L"XnWidgets.Workspace");
+        checkIcon(host);
         auto bar=GetMenu(host);
         std::vector<std::wstring> headings;
         for (int i=0;i<GetMenuItemCount(bar);++i) {

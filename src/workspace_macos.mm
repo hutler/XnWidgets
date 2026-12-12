@@ -1,6 +1,7 @@
 #import <AppKit/AppKit.h>
 #include "workspace_desktop_host.hpp"
 #include "skin_macos.hpp"
+#include "icon_macos.hpp"
 #include <algorithm>
 #include <map>
 #include <cmath>
@@ -51,6 +52,7 @@ void appendMenuItem(NSMenu* menu, SurfaceAction action, bool checked = false) {
     auto* item = [[XNWorkspaceMenuItem alloc] initWithTitle:nsText(action.title)
         action:@selector(choose:) keyEquivalent:@""];
     item->invoke = std::move(action.invoke);
+    if (action.icon) item.image = desktop::iconImage(*action.icon,16);
     item.target = item;
     item.enabled = bool(item->invoke);
     item.state = checked ? NSControlStateValueOn : NSControlStateValueOff;
@@ -64,11 +66,13 @@ void installCommands(NSMenu* menu,const ui::MenuItems& rows,const ui::MenuAction
         if (row.caption.empty()) { [menu addItem:NSMenuItem.separatorItem]; continue; }
         if (!row.children.empty()) {
             auto* entry=[menu addItemWithTitle:nsText(row.caption) action:NULL keyEquivalent:@""];
+            if (row.icon) entry.image=desktop::iconImage(*row.icon,16);
             entry.submenu=[[NSMenu alloc] initWithTitle:entry.title];
             installCommands(entry.submenu,row.children,actions);
         } else {
             auto* item=[[XNWorkspaceMenuItem alloc] initWithTitle:nsText(row.caption) action:@selector(choose:) keyEquivalent:@""];
             const int id=row.id;
+            if (row.icon) item.image=desktop::iconImage(*row.icon,16);
             item->invoke=[actions,id]{invokeMenu(actions,id);};
             item->commandState=[actions,id]{return menuState(actions,id);};
             item.target=item;
@@ -83,6 +87,7 @@ void populateMenu(NSMenu* menu,DesktopMenu items) {
         if (row.separator) [menu addItem:NSMenuItem.separatorItem];
         else if (!row.children.empty()) {
             auto* entry=[menu addItemWithTitle:nsText(row.action.title) action:NULL keyEquivalent:@""];
+            if (row.action.icon) entry.image=desktop::iconImage(*row.action.icon,16);
             entry.submenu=[[NSMenu alloc] initWithTitle:entry.title];
             populateMenu(entry.submenu,std::move(row.children));
         } else appendMenuItem(menu,std::move(row.action),row.checked);

@@ -18,6 +18,7 @@ int main() {
     bool document = false, checked = false, russian = false;
     commands::Action write{{save, L"Save", {L's'}}, [&] { ++saves; },
         [&] { return ui::MenuState{document, false}; }, L"document"};
+    write.item.icon = std::make_shared<ui::Icon>();
     commands::Catalog catalog({write,
         {{toggle, L"Grid", {L'S', true, false, true}}, [&] { checked = !checked; },
             [&] { return ui::MenuState{true, checked}; }, L"view"},
@@ -27,6 +28,7 @@ int main() {
     auto menu = catalog.menuActions();
     const auto keys = catalog.shortcuts();
     auto bar = catalog.toolbar({save, toggle});
+    if (catalog.menuItem(save).icon != write.item.icon || bar.children[0].icon != write.item.icon) return 20;
     if (catalog.list().size() != 3 || catalog.list(L"document").size() != 1 ||
         catalog.list(L"view").front().id != toggle || !catalog.list(L"absent").empty()) return 1;
     if (keys.size() != 2 || keys[0].shortcut.key != L'S' || !keys[1].shortcut.shift ||

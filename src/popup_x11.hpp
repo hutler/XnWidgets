@@ -1,5 +1,6 @@
 #pragma once
 #include "command_menu.hpp"
+#include "icon_x11.hpp"
 #include "dock.hpp"
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
@@ -48,6 +49,12 @@ public:
     void line(int x,int y,int endX,int endY,ui::Color c) override {
         XSetForeground(d_,gc_,color(c).pixel); XDrawLine(d_,target_,gc_,px(x),px(y),px(endX),px(endY));
     }
+    void icon(int x,int y,int side,const ui::Icon& image,ui::Color bg,bool enabled) {
+        if (const auto* raster=image.rasterFor(side))
+            desktop::drawRaster(d_,target_,gc_,*raster,x,y,side,side,
+                [bg](int,int){ return bg; },[&](ui::Color rgb){ return color(rgb).pixel; },
+                enabled ? 255 : 110);
+    }
 };
 inline int textWidth(Display* display, XftFont* font, const std::wstring& text) {
     if (!font) return 0;
@@ -68,6 +75,7 @@ class X11Popup {
     Rect work_{};
     std::function<void(int)> switchHeading_;
     ui::Palette palette_ = ui::darkPalette;
+    int iconColumn_ = 0;
     int minimumWidth_ = 0, width_ = 0, row_ = 0, visible_ = 0, first_ = 0, pressed_ = -1;
     int hit(int x, int y) const {
         if (x < 0 || x >= width_ || y < 0 || y >= visible_ * row_) return -1;
@@ -79,19 +87,29 @@ class X11Popup {
         for (int n=0; n<visible_; ++n) {
             const int i=first_+n, y=n*row_;
             const auto& item=cursor_.rows[i];
-            canvas.fill(0,y,width_,row_,i==cursor_.selected ? palette_.selection : palette_.raised);
+            const auto background=i==cursor_.selected ? palette_.selection : palette_.raised;
+            canvas.fill(0,y,width_,row_,background);
             if (item.separator) { canvas.fill(6,y+row_/2,width_-12,1,palette_.border); continue; }
             const auto ink=i==cursor_.selected ? palette_.onSelection : palette_.text;
             if (!item.children.empty()) canvas.text(width_-row_,y,row_,row_,L"›",ink);
             if (item.checked) canvas.text(5,y,row_-5,row_,L"✓",ink);
-            canvas.text(row_,y,width_-row_-5,row_,item.action.title,item.selectable() ? ink : palette_.muted);
+            if (item.action.icon) {
+                const int side=row_*2/3;
+                canvas.icon(row_,y+(row_-side)/2,side,*item.action.icon,background,item.selectable());
+            }
+            const int start=row_+iconColumn_;
+            canvas.text(start,y,width_-start-(item.children.empty() ? 5 : row_),row_,
+                        item.action.title,item.selectable() ? ink : palette_.muted);
         }
     }
     Rect pageBounds() {
         visible_ = std::min(int(cursor_.rows.size()),work_.h/row_);
         width_ = std::max(minimumWidth_,row_);
+        iconColumn_ = std::any_of(cursor_.rows.begin(),cursor_.rows.end(),[](const auto& item) {
+            return item.action.icon && item.action.icon->rasterFor(16);
+        }) ? row_ : 0;
         for (const auto& item : cursor_.rows)
-            width_ = std::max(width_, textWidth(display_,font_,item.action.title)+2*row_+12);
+            width_ = std::max(width_, textWidth(display_,font_,item.action.title)+2*row_+iconColumn_+12);
         width_ = std::min(width_,work_.w);
         const int height = visible_*row_;
         const int x=std::clamp(anchor_.x,work_.x,work_.x+work_.w-width_);

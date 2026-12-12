@@ -4,7 +4,7 @@
 #include <cmath>
 
 namespace demo {
-enum class ToolIcon { add, reset, edit };
+enum class ToolIcon { add, reset, edit, material, texture, trash, tiles };
 
 inline std::shared_ptr<const xn::ui::Icon> toolIcon(ToolIcon tool) {
     using namespace xn::ui;
@@ -13,7 +13,9 @@ inline std::shared_ptr<const xn::ui::Icon> toolIcon(ToolIcon tool) {
         IconRaster& raster = side == 16 ? static_cast<IconRaster&>(*icon) : icon->variants.emplace_back();
         raster.width = raster.height = side;
         raster.pixels.resize(size_t(side) * side);
-        const Color ink = tool == ToolIcon::add ? 0x369c8a : tool == ToolIcon::reset ? 0xd89534 : 0x548fd1;
+        const Color ink = tool == ToolIcon::add ? 0x369c8a : tool == ToolIcon::reset ? 0xd89534 :
+            tool == ToolIcon::trash ? 0xe16e72 : tool == ToolIcon::material ? 0xb48de9 :
+            tool == ToolIcon::tiles ? 0xe7ae54 : 0x548fd1;
         auto stroke = [&](double x1, double y1, double x2, double y2) {
             const double dx = x2-x1, dy = y2-y1;
             for (int y = 0; y < side; ++y) for (int x = 0; x < side; ++x) {
@@ -40,6 +42,20 @@ inline std::shared_ptr<const xn::ui::Icon> toolIcon(ToolIcon tool) {
         case ToolIcon::edit:
             stroke(3,13,4,9.5); stroke(4,9.5,11,2.5); stroke(11,2.5,13.5,5);
             stroke(13.5,5,6.5,12); stroke(6.5,12,3,13); stroke(9.5,4,12,6.5); break;
+        case ToolIcon::material:
+            stroke(2,5,8,2); stroke(8,2,14,5); stroke(14,5,8,8); stroke(8,8,2,5);
+            for (double y : {8.,11.}) { stroke(2,y,8,y+3); stroke(8,y+3,14,y); }
+            break;
+        case ToolIcon::texture:
+            stroke(2,3,14,3); stroke(14,3,14,13); stroke(14,13,2,13); stroke(2,13,2,3);
+            stroke(2,11,6,7); stroke(6,7,12,13); stroke(10,6,10.5,6); break;
+        case ToolIcon::trash:
+            stroke(2,4,14,4); stroke(6.5,2,9.5,2); stroke(4,4,5,14); stroke(5,14,11,14);
+            stroke(11,14,12,4); stroke(8,7,8,11); break;
+        case ToolIcon::tiles:
+            for (double x : {3.,10.}) for (double y : {3.,10.})
+                for (int i=0;i<4;++i) stroke(x,y+i,x+3,y+i);
+            break;
         }
     }
     return icon;

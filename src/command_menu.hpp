@@ -27,7 +27,7 @@ using DesktopMenu = std::vector<DesktopMenuItem>;
 inline DesktopMenu resolveMenu(const ui::MenuItems& items,const ui::MenuActions& actions) {
     DesktopMenu out;
     for (const auto& item : items) {
-        DesktopMenuItem row{{item.caption,{}}};
+        DesktopMenuItem row{{item.caption,{},item.icon}};
         if (!item.children.empty()) row.children=resolveMenu(item.children,actions);
         else if (!item.id) row.separator=true;
         else {

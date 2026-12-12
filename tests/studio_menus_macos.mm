@@ -22,7 +22,14 @@ bool track(NSView* owner,void (^open)(),NSArray<NSNumber*>* keys,NSString* first
     id observer=[NSNotificationCenter.defaultCenter addObserverForName:NSMenuDidBeginTrackingNotification
         object:nil queue:nil usingBlock:^(NSNotification* note) {
             NSMenu* menu=note.object;
-            if (!popup && [[menu itemAtIndex:0].title isEqual:first]) { popup=menu; recognized=true; }
+            if (!popup && [[menu itemAtIndex:0].title isEqual:first]) {
+                popup=menu;
+                NSMenuItem* item=[menu itemAtIndex:0];
+                recognized=item.image.size.width==16 && item.image.representations.count>=2;
+                if ([first isEqual:@"New Asset"])
+                    recognized=recognized && [item.submenu itemAtIndex:0].image &&
+                        [item.submenu itemAtIndex:1].image && [menu itemAtIndex:2].image;
+            }
         }];
     auto* timer=[NSTimer timerWithTimeInterval:.11 repeats:YES block:^(NSTimer* t) {
         if (step>=keys.count+10) {

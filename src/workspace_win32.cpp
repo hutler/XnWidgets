@@ -119,6 +119,7 @@ struct Session {
     bool detach(Host& h, Node& group, PanelId panel, POINT screen);
     struct Location { Host* host = nullptr; Node* group = nullptr; };
     Location locate(PanelId id);
+    bool popup(Host& target,ui::MenuPoint screen,const ui::MenuItems& items,const ui::MenuActions& actions);
     bool isVisible(PanelId id);
     bool setVisible(PanelId id, bool visible);
     bool resetLayout();
@@ -663,6 +664,23 @@ bool Session::detach(Host& h, Node& group, PanelId panel, POINT screen) {
     return false;
 }
 
+bool Session::popup(Host& target,ui::MenuPoint screen,const ui::MenuItems& items,const ui::MenuActions& actions) {
+    HMENU menu=CreatePopupMenu();
+    if (!menu) return false;
+    WinCommandMenu tracking;
+    if (!tracking.append(menu,items,actions)) { DestroyMenu(menu); return false; }
+    tracking.applyBackground(menu,target.appearance.colors.raised);
+    const HWND owner=target.hwnd;
+    SetForegroundWindow(owner);
+    target.trackingMenu=&tracking;
+    const UINT choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,
+                                     screen.x,screen.y,0,owner,nullptr);
+    for (auto& host:hosts) if (host.hwnd==owner) host.trackingMenu=nullptr;
+    DestroyMenu(menu);
+    if (choice) detail::invokeMenu(actions,static_cast<int>(choice));
+    return true;
+}
+
 Session::Location Session::locate(PanelId id) {
     if (running && !failed && panels.count(id)) {
         for (Host& h : hosts) {
@@ -908,19 +926,17 @@ LRESULT Session::message(Host* h, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             const auto p = local(*h,at);
             if (!body.contains(p)) continue;
             auto actions = surface->contextMenu(p.x-body.x,p.y-body.y);
-            if (actions.empty()) return 0;
-            HMENU popup = CreatePopupMenu();
-            if (!popup) return 0;
-            for (size_t i = 0; i < actions.size(); ++i)
-                AppendMenuW(popup, MF_STRING | (actions[i].invoke ? MF_ENABLED : MF_GRAYED), i+1, actions[i].title.c_str());
+            if (actions.empty() || h->trackingMenu) return 0;
+            ui::MenuItems items;
+            for (const auto& action : actions)
+                items.push_back(ui::MenuEntry::command(int(items.size()+1),action.title,action.icon));
             h->focusPanel = id;
-            const UINT choice = TrackPopupMenu(popup, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,
-                                               at.x, at.y, 0, hwnd, nullptr);
-            DestroyMenu(popup);
-            if (choice && choice <= actions.size() && actions[choice-1].invoke) {
-                actions[choice-1].invoke();
-                redraw(h);
-            }
+            popup(*h,{int(at.x),int(at.y)},items,{
+                [&](int choice) { actions[choice-1].invoke(); redraw(h); },
+                [&](int choice) {
+                    const bool enabled=choice>0 && size_t(choice)<=actions.size() && actions[choice-1].invoke;
+                    return ui::MenuState{enabled,false};
+                }});
             return 0;
         }
         break;
@@ -1145,7 +1161,7 @@ bool Session::attachMenu(HWND window) {
             auto decorate=[&](HMENU menu,UINT pos,const std::wstring& label,bool heading=false) {
                 h.viewLabels.push_back({0,label,{}});
                 auto* entry=&h.viewLabels.back();
-                h.appBar.entries.emplace(entry,heading);
+                h.appBar.entries.emplace(entry,WinCommandMenu::Style{heading,false});
                 MENUITEMINFOW info{sizeof(info)};
                 info.fMask=MIIM_FTYPE|MIIM_DATA;
                 info.fType=MFT_OWNERDRAW;
@@ -1453,20 +1469,7 @@ bool Workspace::showMenu(PanelId panel,ui::MenuPoint screen,ui::MenuItems items,
     if (!s.layoutReady || !place.host || place.group->active!=panel || !IsWindowVisible(place.host->hwnd) ||
         IsIconic(place.host->hwnd) || place.host->trackingMenu || !actions.invoke || items.empty() ||
         !detail::validMenu(items)) return false;
-    HMENU menu=CreatePopupMenu();
-    if (!menu) return false;
-    detail::WinCommandMenu tracking;
-    if (!tracking.append(menu,items,actions)) { DestroyMenu(menu); return false; }
-    tracking.applyBackground(menu,place.host->appearance.colors.raised);
-    const HWND owner=place.host->hwnd;
-    SetForegroundWindow(owner);
-    place.host->trackingMenu=&tracking;
-    const UINT choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,
-                                     screen.x,screen.y,0,owner,nullptr);
-    for (auto& host:s.hosts) if (host.hwnd==owner) host.trackingMenu=nullptr;
-    DestroyMenu(menu);
-    if (choice) detail::invokeMenu(actions,static_cast<int>(choice));
-    return true;
+    return s.popup(*place.host,screen,items,actions);
 }
 bool Workspace::setViewMenu(std::wstring title, std::vector<PanelId> panels, std::wstring resetCaption) {
     if (session_->running || !detail::validViewMenu(title, panels, resetCaption, session_->panels))

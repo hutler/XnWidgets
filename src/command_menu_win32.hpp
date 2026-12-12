@@ -1,13 +1,15 @@
 #pragma once
 #include "command_menu.hpp"
 #include "theme_win32.hpp"
+#include "icon_win32.hpp"
 #include <map>
 
 namespace xn::dock::detail {
 // Native menu tracking supplies capture, cascades and keyboard navigation.
 // Item data belongs to the immutable bar or to a popup snapshot until tracking returns.
 struct WinCommandMenu {
-    std::map<const ui::MenuEntry*,bool> entries; // true for a menu-bar heading
+    struct Style { bool heading, icons; };
+    std::map<const ui::MenuEntry*,Style> entries;
     // The host owns the brush while the native menu references it.
     HBRUSH background=nullptr;
     HFONT font=nullptr;
@@ -37,6 +39,9 @@ struct WinCommandMenu {
         background=brush;
     }
     bool append(HMENU menu,const ui::MenuItems& items,const ui::MenuActions& actions,bool headings=false) {
+        const bool icons=!headings && std::any_of(items.begin(),items.end(),[](const auto& entry) {
+            return entry.icon && entry.icon->rasterFor(16);
+        });
         for (const auto& entry : items) {
             MENUITEMINFOW info{sizeof(info)};
             info.fMask=MIIM_FTYPE;
@@ -47,7 +52,7 @@ struct WinCommandMenu {
                 info.dwTypeData=const_cast<wchar_t*>(entry.caption.c_str());
                 info.dwItemData=reinterpret_cast<ULONG_PTR>(&entry);
                 info.wID=static_cast<UINT>(entry.id);
-                entries.emplace(&entry,headings);
+                entries.emplace(&entry,Style{headings,icons});
                 if (!entry.children.empty()) {
                     info.fMask|=MIIM_SUBMENU;
                     info.hSubMenu=CreatePopupMenu();
@@ -93,7 +98,7 @@ struct WinCommandMenu {
         SIZE size{}; GetTextExtentPoint32W(dc,e->caption.data(),int(e->caption.size()),&size);
         SelectObject(dc,previous); ReleaseDC(window,dc);
         auto unit=MulDiv(20,GetDpiForWindow(window),96);
-        m.itemWidth=size.cx+(it->second ? unit/2 : 2*unit);
+        m.itemWidth=size.cx+(it->second.heading ? unit/2 : (it->second.icons ? 3 : 2)*unit);
         m.itemHeight=std::max<int>(size.cy+unit/3,unit); return true;
     }
     bool draw(HWND owner,const DRAWITEMSTRUCT& d,const ui::Palette& palette) {
@@ -109,10 +114,18 @@ struct WinCommandMenu {
         SetTextColor(d.hDC,ui::win32::native((d.itemState&ODS_DISABLED) ? palette.muted :
                                             selected ? palette.onSelection : palette.text));
         RECT rect=d.rcItem;
-        const int indent=rect.bottom-rect.top;
-        if (!it->second && (d.itemState&ODS_CHECKED)) DrawTextW(d.hDC,L"✓",1,&rect,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
-        if (!it->second) rect.left+=indent;
-        DrawTextW(d.hDC,e->caption.c_str(),-1,&rect,DT_VCENTER|DT_SINGLELINE|(it->second ? DT_CENTER : DT_LEFT));
+        if (!it->second.heading) {
+            const int unit=MulDiv(20,GetDpiForWindow(owner),96);
+            if (d.itemState&ODS_CHECKED) DrawTextW(d.hDC,L"✓",1,&rect,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
+            rect.left+=unit;
+            if (it->second.icons) {
+                const int side=MulDiv(16,GetDpiForWindow(owner),96);
+                if (e->icon) ui::win32::drawIcon(d.hDC,*e->icon,rect.left,(rect.top+rect.bottom-side)/2,
+                                                 side,(d.itemState&ODS_DISABLED) ? 110 : 255);
+                rect.left+=unit;
+            }
+        }
+        DrawTextW(d.hDC,e->caption.c_str(),-1,&rect,DT_VCENTER|DT_SINGLELINE|(it->second.heading ? DT_CENTER : DT_LEFT));
         RestoreDC(d.hDC,saved);
         return true;
     }

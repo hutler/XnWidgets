@@ -4,10 +4,12 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
+namespace xn::ui { struct Icon; }
 namespace xn::dock {
 
 // Coordinates and sizes are in logical pixels relative to the panel body.
@@ -41,7 +43,11 @@ struct SurfaceInput {
     bool ctrl = false, shift = false;
 };
 
-struct SurfaceAction { std::wstring title; std::function<void()> invoke; };
+struct SurfaceAction {
+    std::wstring title;
+    std::function<void()> invoke;
+    std::shared_ptr<const ui::Icon> icon;
+};
 
 struct Surface {
     std::function<void(Canvas&, int width, int height, const ui::Palette&)> paint;

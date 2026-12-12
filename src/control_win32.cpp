@@ -42,19 +42,6 @@ void drawCheck(HDC dc, const RECT& icon, int stroke, Color color) {
     DeleteObject(pen);
 }
 
-void drawIcon(HDC dc, const Icon& resource, int left, int top, int side) {
-    const auto* raster = resource.rasterFor(side);
-    if (!raster || side < 1) return;
-    HBITMAP bitmap = iconBitmap(*raster, side, side, side);
-    if (!bitmap) return;
-    if (HDC source = CreateCompatibleDC(dc)) {
-        auto previous = SelectObject(source, bitmap);
-        GdiAlphaBlend(dc, left, top, side, side, source, 0, 0, side, side, {AC_SRC_OVER, 0, 255, AC_SRC_ALPHA});
-        SelectObject(source, previous);
-        DeleteDC(source);
-    }
-    DeleteObject(bitmap);
-}
 }
 
 const SkinAtlas* Control::artwork(Type type) const {

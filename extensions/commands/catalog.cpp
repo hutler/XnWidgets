@@ -77,7 +77,8 @@ bool Catalog::invoke(ui::Id id) const {
 ui::MenuEntry Catalog::menuItem(ui::Id id) const {
     const auto* action = find(id);
     if (!action) throw std::invalid_argument("Unknown menu command " + std::to_string(id));
-    return ui::MenuEntry::command(id, describe(*action).caption);
+    auto item = describe(*action);
+    return ui::MenuEntry::command(id, std::move(item.caption), std::move(item.icon));
 }
 
 ui::MenuActions Catalog::menuActions() const {

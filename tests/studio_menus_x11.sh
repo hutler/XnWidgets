@@ -32,6 +32,12 @@ popup() {
     return 1
 }
 closed() { ! popup; }
+popup_color() {
+    local pixels
+    popup || return 1
+    pixels=$(import -silent -window "$id" png:- 2>/dev/null | convert - -depth 8 -format %c histogram:info:-) || return 1
+    grep -qi "#$1" <<<"$pixels"
+}
 wait_for host
 xdotool windowfocus "$w"
 # Each heading opens a popup at its own position; Escape closes it.
@@ -45,7 +51,10 @@ done
 for key in Escape Return; do
     xdotool mousemove --window "$w" 70 150 click 3
     wait_for popup
-    xdotool key Down Right Down "$key"
+    if command -v import >/dev/null; then wait_for popup_color 369c8a; fi
+    xdotool key Down Right
+    if command -v import >/dev/null; then wait_for popup_color 548fd1; fi
+    xdotool key Down "$key"
     wait_for closed
     if [[ $key == Escape ]]; then [[ $(xdotool getwindowname "$w") == 'Studio Menus' ]]; fi
 done

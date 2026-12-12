@@ -25,6 +25,24 @@ workspace.setViewMenu(L"View", {detailsPanel}, L"Reset Layout");
 
 Register panels and menus before `run()`. The built-in View menu follows the application menus and keeps its visibility checks and layout reset. A floating window uses the same commands. To route a global shortcut from a focused editor, register it through `Workspace::setCommands` and check its enabled state before dispatching.
 
+## Add icons to context menus
+
+Pass a shared `ui::Icon` as the last argument to `MenuEntry::command` or `MenuEntry::submenu`. A command created with `catalog.menuItem(id)` already carries the toolbar icon. The [example icons](../examples/toolbar_icons.hpp) have transparent backgrounds and 16, 24, 32 and 48 pixel variants.
+
+```cpp
+using Entry = xn::ui::MenuEntry;
+using demo::ToolIcon; // include "toolbar_icons.hpp" from examples
+auto textures = Entry::submenu(L"New Asset", {
+    Entry::command(76002, L"Texture", demo::toolIcon(ToolIcon::texture))
+}, demo::toolIcon(ToolIcon::add));
+xn::ui::MenuItems popup{textures, Entry::separator(),
+    Entry::command(76003, L"Delete Asset", demo::toolIcon(ToolIcon::trash))};
+```
+
+For a painted panel, return `xn::dock::SurfaceAction{title, callback, icon}` from the surface's context menu builder. A missing callback disables that item. Existing two-argument actions still work.
+
+Use square rasters with straight-alpha `0xAARRGGBB` pixels. Supply additional sizes in `icon.variants` for high-density displays. Icons appear beside popup commands and submenu labels, including entries opened from the menu bar. Top-level menu headings remain text. Checkmarks have a separate column. Omitting all icons on a menu level keeps its compact layout.
+
 ## Open a contextual menu
 
 ```cpp
