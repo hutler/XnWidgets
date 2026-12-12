@@ -23,7 +23,12 @@ private:
     std::map<HWND, const std::vector<Command>*> contexts_;
     std::set<Id> disabled_;
     UINT bind(Id id, Shortcut key, HWND scope);
-    HMENU makeMenu(const std::vector<Command>& commands, HWND scope);
+    // USER32 borrows MIIM_BITMAP handles for the lifetime of the menu.
+    struct MenuImages {
+        std::vector<HBITMAP> owned;
+        ~MenuImages() { for (auto image : owned) DeleteObject(image); }
+    } barImages_;
+    HMENU makeMenu(const std::vector<Command>& commands, HWND scope, MenuImages& images);
     static LRESULT CALLBACK keys(int, WPARAM, LPARAM);
 };
 }

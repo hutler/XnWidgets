@@ -1,4 +1,5 @@
 #include "actions_win32.hpp"
+#include "icon_win32.hpp"
 #include <commctrl.h>
 #include <algorithm>
 
@@ -59,7 +60,7 @@ void Actions::enable(Id id, bool enabled) {
             EnableMenuItem(bar, firstToken + static_cast<UINT>(i), MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED));
 }
 
-HMENU Actions::makeMenu(const std::vector<Command>& commands, HWND scope) {
+HMENU Actions::makeMenu(const std::vector<Command>& commands, HWND scope, MenuImages& images) {
     HMENU menu = CreatePopupMenu();
     if (!menu) return nullptr;
     for (const auto& action : commands) {
@@ -78,6 +79,18 @@ HMENU Actions::makeMenu(const std::vector<Command>& commands, HWND scope) {
             DestroyMenu(menu);
             return nullptr;
         }
+        if (action.icon) {
+            const int side = MulDiv(16, GetDpiForWindow(window_), 96);
+            if (const auto* raster = action.icon->rasterFor(side)) {
+                MENUITEMINFOW info{sizeof(info)};
+                info.fMask = MIIM_BITMAP;
+                info.hbmpItem = iconBitmap(*raster,side,side,side);
+                if (info.hbmpItem) {
+                    if (SetMenuItemInfoW(menu, GetMenuItemCount(menu)-1, TRUE, &info)) images.owned.push_back(info.hbmpItem);
+                    else DeleteObject(info.hbmpItem);
+                }
+            }
+        }
     }
     return menu;
 }
@@ -89,7 +102,7 @@ bool Actions::initialize(HWND window, const std::vector<Menu>& menus) {
     HMENU bar = CreateMenu();
     if (!bar) return false;
     for (const auto& group : menus) {
-        HMENU popup = makeMenu(group.commands, nullptr);
+        HMENU popup = makeMenu(group.commands, nullptr, barImages_);
         if (!popup || !AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(popup), group.title.c_str())) {
             if (popup) DestroyMenu(popup);
             DestroyMenu(bar);
@@ -125,7 +138,8 @@ bool Actions::attach(HWND child, const Widget& w) {
 bool Actions::popup(HWND child, POINT at) {
     while (child && child != window_ && !contexts_.count(child)) child = GetParent(child);
     if (!child || child == window_ || !IsWindowEnabled(child)) return false;
-    HMENU menu = makeMenu(*contexts_.at(child), child);
+    MenuImages images;
+    HMENU menu = makeMenu(*contexts_.at(child), child, images);
     if (!menu) return false;
     if (at.x == -1 && at.y == -1) {
         RECT r{};

@@ -447,6 +447,7 @@ public:
             if (!cmd.id) { [menu addItem:NSMenuItem.separatorItem]; continue; }
             NSString* key=cmd.shortcut.key ? [menuCaption(std::wstring(1,cmd.shortcut.key)) lowercaseString] : @"";
             auto* item=[menu addItemWithTitle:menuCaption(cmd.caption) action:@selector(formCommand:) keyEquivalent:key];
+            if (cmd.icon) item.image=iconImage(*cmd.icon,16);
             item.tag=cmd.id; item.target=content;
             item.keyEquivalentModifierMask=(cmd.shortcut.ctrl ? NSEventModifierFlagCommand : 0) |
                 (cmd.shortcut.shift ? NSEventModifierFlagShift : 0) | (cmd.shortcut.alt ? NSEventModifierFlagOption : 0);

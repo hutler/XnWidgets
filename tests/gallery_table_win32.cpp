@@ -14,6 +14,13 @@ void check(const wchar_t* exe, std::wstring& desktop) {
     DemoProcess demo;
     demo.start(exe,desktop);
     HWND form = demo.window(L"#32770");
+    const auto menu=GetSubMenu(GetMenu(form),0);
+    for (UINT i=0;i<4;++i) {
+        MENUITEMINFOW info{sizeof(info)};
+        info.fMask=MIIM_BITMAP;
+        require(GetMenuItemInfoW(menu,i,TRUE,&info) && (info.hbmpItem!=nullptr)==(i<3),
+                "form menu keeps three command bitmaps and one plain item");
+    }
     HWND tabs = FindWindowExW(form,nullptr,WC_TABCONTROLW,nullptr);
     SendMessageW(tabs,WM_KEYDOWN,VK_RIGHT,0);
     HWND page = FindWindowExW(form,nullptr,L"XnWidgets.TabPage",L"Коллекции");

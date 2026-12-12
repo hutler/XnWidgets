@@ -81,7 +81,8 @@ wait_for closed
 # The toolbar and shortcut must each create exactly one more asset.
 xdotool mousemove --window "$float" 148 84 click 1
 wait_for title 'Texture 302'
-xdotool mousemove --window "$float" 445 84 click 1 key t ctrl+t
+# From Texture, tab past Large Tiles to Name prefix regardless of the icon width.
+xdotool key Tab Tab t ctrl+t
 wait_for title 't 303'
 
 palette() { xdotool search --onlyvisible --name '^Command Palette$' >/dev/null; }

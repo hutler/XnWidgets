@@ -39,7 +39,7 @@ xn::ui::MenuItems popup{textures, Entry::separator(),
     Entry::command(76003, L"Delete Asset", demo::toolIcon(ToolIcon::trash))};
 ```
 
-For a painted panel, return `xn::dock::SurfaceAction{title, callback, icon}` from the surface's context menu builder. A missing callback disables that item. Existing two-argument actions still work.
+For flat menus, set `ui::Command::icon` and reuse that command in `Widget::contextMenu` or `Form::menus`. Try right-clicking the progress bar in [XnGallery](../examples/gallery.cpp). For a painted panel, return `xn::dock::SurfaceAction{title, callback, icon}` from the surface's context menu builder. A missing callback disables that item. Existing two-argument actions still work.
 
 Use square rasters with straight-alpha `0xAARRGGBB` pixels. Supply additional sizes in `icon.variants` for high-density displays. Icons appear beside popup commands and submenu labels, including entries opened from the menu bar. Top-level menu headings remain text. Checkmarks have a separate column. Omitting all icons on a menu level keeps its compact layout.
 

@@ -399,6 +399,7 @@ void X11Window::openCommands(const std::vector<ui::Command>& commands,int x,int 
     for (const auto& cmd:commands) {
         dock::detail::DesktopMenuItem row;
         row.separator=!cmd.id;
+        row.action.icon=cmd.icon;
         row.action.title=std::wstring_convert<std::codecvt_utf8<wchar_t>>{}.from_bytes(menuCaption(cmd.caption));
         if (cmd.id) row.action.invoke=[this,id=cmd.id]{if(command) command(id);};
         rows.push_back(std::move(row));
