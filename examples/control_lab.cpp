@@ -7,6 +7,7 @@
 #include "xn/extensions/tags.hpp"
 #include "xn/extensions/toasts.hpp"
 #include "xn/extensions/vector_edit.hpp"
+#include "showcase/shared.hpp"
 #ifdef _WIN32
 #define NOMINMAX
 #include <windows.h>
@@ -15,7 +16,7 @@
 namespace {
 using namespace xn;
 using namespace xn::dock;
-constexpr int editor=1, preview=2;
+constexpr int editor=demo::labForm, preview=demo::labPreview;
 enum { asset=11, material, xAxis, yAxis, zAxis, linkAxes, apply, undo, redo, pages, task,
        shortcut, record, unbind, reset, message, tagInput, addTag, tags, removeTag, suggestions };
 
@@ -78,8 +79,8 @@ ui::TileItems materials() {
     return items;
 }
 
-int runLab(bool check) {
-    Workspace app(L"Control Lab");
+int runLab(bool check,const demo::LabHost& host={}) {
+    Workspace app(host ? L"XnWidgets  /  Галерея" : L"Control Lab");
     History history;
     int chosen=101, materialId=1001;
     PickerLabels gridLabels,comboLabels;
@@ -219,7 +220,7 @@ int runLab(bool check) {
     };
     if (!app.addPanel({editor,L"Inspector",std::move(form)}) ||
         !app.addPanel({preview,L"Preview",std::move(canvas)}) ||
-        !app.setViewMenu(L"View",{preview},L"Reset layout")) return 1;
+        (!host && !app.setViewMenu(L"View",{preview},L"Reset layout"))) return 1;
     std::vector<PanelId> panels{editor,preview};
     std::function<void(ui::FormView&,ui::Id,int)> navigate;
     if (check) {
@@ -239,6 +240,7 @@ int runLab(bool check) {
     };
     bool visible=true;
     events.onOpened=[&] {
+        if (host) { reload(); showKey(); return; }
         app.setCaptions({L"Control Lab",L"View",L"Reset layout",{},
             WorkspaceCaptions::DockHint{L"Drag a tab to dock   |   Esc to cancel",L"Esc to cancel"}});
         app.dockPanel(preview,editor,Placement::right);
@@ -299,10 +301,13 @@ int runLab(bool check) {
         result=verify();
         app.requestClose();
     };
+    if (host) return host(app,events);
     return app.run({panels},events) ? 1 : result;
 }
 } // namespace
-#ifdef _WIN32
+#ifdef XN_SHOWCASE
+int demo::withLab(const LabHost& host) { return runLab(false,host); }
+#elif defined(_WIN32)
 int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR args,int) { return runLab(std::wstring_view(args)==L"--check"); }
 #else
 int main(int argc,char** argv) { return runLab(argc==2 && std::string_view(argv[1])=="--check"); }

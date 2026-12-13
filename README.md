@@ -41,7 +41,7 @@ XnWidgets is an AI-first C++17 library for building native desktop tools. A codi
 | --- | --- |
 | Windows 10/11 | Win32 controls and GDI. Windows x64 archive. |
 | Linux | X11, including XWayland. Linux x86-64 archive built on Ubuntu 24.04. |
-| macOS | AppKit. Apple Silicon archive. |
+| macOS | AppKit. Apple Silicon and Intel archives. |
 
 All three run Settings, Splitter, Gallery, Object Inspector and the docking workspace from the same application sources.
 
@@ -77,10 +77,15 @@ The [platform readiness assessment](docs/platform-readiness.md) describes the te
 
 ## Try the demos
 
-Extract the release archive and run `XnGallery` to browse the widgets, `XnObjectInspector` to edit and persist objects, or `XnWidgets` for the docking workspace. On Windows the executables have the `.exe` extension.
+![XnShowcase catalog and interactive preview on Windows](docs/assets/showcase.png)
+
+Extract the entire archive and start **XnShowcase** (`XnShowcase.exe` on Windows). Click a tile for a live preview, then double-click it or use **Открыть демо** to open the full example in its own window. Keep the companion programs and the Cobalt pack beside the gallery.
+
+Use **Ctrl+F** to search in Russian or English, or **Ctrl+P** for the command palette. Try `подграф`, `slider`, `XnControlLab` or `gizmo`. Press Escape in the search field to clear the query. Drag a tab out to float a preview and choose **Галерея → Сбросить раскладку** to bring it back. The previews keep their state while you switch sections. Full examples have their own state and persistence.
 
 | Program | Try |
 | --- | --- |
+| [`XnShowcase`](examples/showcase) | Explore the whole collection from one window. Build the target to include companion apps. Run `XnShowcase --check` to exercise the catalog, search, live controls and layout reset. |
 | `XnBasic` | Try the same two-button counter as on Linux and macOS. |
 | `XnTextInspector` | Select part of **Name**, drag the **Inspector** tab outside the window, then type. The selection is replaced and **Object** shows the updated name. Dock the panel again to continue editing. |
 | `XnToolbar` | Click the plus to increment the counter or the curved arrow to reset it. Hover to see the command descriptions. [Toolbar API](docs/collections.md#icon-toolbars) |

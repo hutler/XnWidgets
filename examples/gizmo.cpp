@@ -158,6 +158,23 @@ private:
 };
 }
 
+#ifdef XN_SHOWCASE
+#include "showcase/shared.hpp"
+xn::dock::Surface demo::gizmoPreview() {
+    auto scene=std::make_shared<Scene>();
+    auto surface=scene->surface();
+    surface.onInput=[scene,input=std::move(surface.onInput)](const xn::dock::SurfaceInput& e) {
+        using namespace xn::dock;
+        if (e.kind==InputKind::key && e.ctrl && (e.key==Key::z || e.key==Key::y)) {
+            scene->cancel();
+            if (e.key==Key::z) scene->history.undo(); else scene->history.redo();
+            return true;
+        }
+        return input(e);
+    };
+    return surface;
+}
+#else
 int runExample() {
     Scene scene;
     xn::dock::Workspace workspace(L"3D Manipulator");
@@ -168,4 +185,5 @@ int runExample() {
 }
 #ifndef _WIN32
 int main() {return runExample();}
+#endif
 #endif

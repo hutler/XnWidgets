@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(XnWidgets VERSION 0.48.0 LANGUAGES CXX)
+project(XnWidgets VERSION 0.49.0 LANGUAGES CXX)
 
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR AND NOT DEFINED CMAKE_MSVC_RUNTIME_LIBRARY)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -762,6 +762,7 @@ if(TARGET xn_ui)
         add_executable(XnBasic examples/basic.cpp)
     endif()
     target_link_libraries(XnBasic PRIVATE xn_ui)
+    add_subdirectory(examples/showcase)
     if(BUILD_TESTING)
         # Compare a basic form, a collection form and a tile form on the same linker.
         # Unity builds and LTO can replace archive member names with synthetic ones.

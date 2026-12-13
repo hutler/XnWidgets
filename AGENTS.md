@@ -6,6 +6,7 @@ The binary archives include this guide and both walkthroughs. The linked C++ fil
 
 | What the tool needs | CMake target | Working example and contract |
 | --- | --- | --- |
+| A searchable gallery of all live examples | `XnShowcase` | [Catalog and search aliases](examples/showcase/catalog.hpp), [live previews](examples/showcase/showcase.cpp). Build the target and run `XnShowcase --check` with its neighboring demo binaries. |
 | A window with labels, buttons and icon toolbars on Windows, Linux/X11 and macOS | `xn_ui` | [Counter](examples/basic.cpp), [icon toolbar](examples/toolbar.cpp), [widget API](include/xn/ui.hpp) |
 | Forms, editable properties, trees, virtual tables and dialogs | `xn_ui` | [Build a table tool from scratch](docs/build-a-tool.md), [widget gallery](examples/gallery.cpp) |
 | Colors and per-widget styles | `xn_ui` for forms, `xn_theme` for palette logic | [Theme types](include/xn/theme.hpp), [settings](examples/settings.cpp) |

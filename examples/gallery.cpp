@@ -236,5 +236,14 @@ Form gallery() {
 }
 }
 
-xn::ui::Form galleryForm() { return gallery(); }
+xn::ui::Form galleryForm() {
+    auto form=gallery();
+#ifdef XN_SHOWCASE
+    for (auto& widget:form.content.children)
+        if (widget.id==pages) widget.selectedIndex=1;
+#endif
+    return form;
+}
+#ifndef XN_SHOWCASE
 int runExample() { return xn::ui::run(galleryForm()); }
+#endif

@@ -48,6 +48,11 @@ Form splitterDemo() {
 }
 }
 
+#ifdef XN_SHOWCASE
+#include "showcase/shared.hpp"
+xn::ui::Form demo::splitterPreview() { return splitterDemo(); }
+#else
 int runExample() {
     return xn::ui::run(splitterDemo());
 }
+#endif

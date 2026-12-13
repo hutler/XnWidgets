@@ -137,7 +137,7 @@ jobs:
         run: |
           $version = ((Select-String '^CMAKE_PROJECT_VERSION:STATIC=(.+)$' build/CMakeCache.txt).Matches[0]).Groups[1].Value
           New-Item -ItemType Directory -Path dist | Out-Null
-          $files = 'XnBasic','XnStudioMenus','XnNestedForm','XnToolbar','XnGallery','XnContentBrowser','XnControlLab','XnSettings','XnSplitter','XnWidgets','XnNotes','XnTools','XnObjectInspector','XnCurveStudio','XnGizmo','XnSkinPreview','XnTextInspector' | ForEach-Object { "build/Release/$_.exe" }
+          $files = 'XnShowcase','XnBasic','XnStudioMenus','XnNestedForm','XnToolbar','XnGallery','XnContentBrowser','XnControlLab','XnSettings','XnSplitter','XnWidgets','XnNotes','XnTools','XnObjectInspector','XnCurveStudio','XnGizmo','XnSkinPreview','XnTextInspector' | ForEach-Object { "build/Release/$_.exe" }
           cmake --build build --config Release --target xn_skin_check
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $skins = New-Item -ItemType Directory -Path build/package/extensions/skins -Force
@@ -145,8 +145,10 @@ jobs:
           $archive = "dist/XnWidgets-$version-windows-x64.zip"
           Compress-Archive -LiteralPath ($files + 'build/extensions/skins/Release/xn_skin_check.exe' + 'build/package/extensions' + 'README.md' + 'AGENTS.md' + 'docs' + 'LICENSE') -DestinationPath $archive
           Expand-Archive -LiteralPath $archive -DestinationPath build/unpacked
-          $lab = Start-Process -FilePath ./build/unpacked/XnControlLab.exe -ArgumentList '--check' -PassThru -Wait -WindowStyle Hidden
-          if ($lab.ExitCode -ne 0) { exit $lab.ExitCode }
+          foreach ($demo in 'XnControlLab','XnShowcase') {
+            $app = Start-Process -FilePath "./build/unpacked/$demo.exe" -ArgumentList '--check' -PassThru -Wait -WindowStyle Hidden
+            if ($app.ExitCode -ne 0) { exit $app.ExitCode }
+          }
           & ./build/unpacked/xn_skin_check.exe ./build/unpacked/extensions/skins/packs/cobalt
           exit $LASTEXITCODE
       - name: Package Linux and macOS examples
@@ -167,14 +169,16 @@ jobs:
             done
           fi
           archive="dist/XnWidgets-$version-$platform-$(uname -m).tar.gz"
-          tar -czf "$archive" LICENSE README.md AGENTS.md docs extensions/skins/README.md extensions/skins/packs -C build XnBasic XnStudioMenus XnNestedForm XnSettings XnSplitter XnGallery XnWidgets XnObjectInspector XnToolbar XnContentBrowser XnControlLab XnPlatformDemo XnCurveStudio XnGizmo XnTools XnSkinPreview XnTextInspector XnNotes -C extensions/skins xn_skin_check
+          tar -czf "$archive" LICENSE README.md AGENTS.md docs extensions/skins/README.md extensions/skins/packs -C build XnShowcase XnBasic XnStudioMenus XnNestedForm XnSettings XnSplitter XnGallery XnWidgets XnObjectInspector XnToolbar XnContentBrowser XnControlLab XnPlatformDemo XnCurveStudio XnGizmo XnTools XnSkinPreview XnTextInspector XnNotes -C extensions/skins xn_skin_check
           mkdir build/unpacked
           tar -xzf "$archive" -C build/unpacked
-          if [[ "$RUNNER_OS" == Linux ]]; then
-            xvfb-run -a ./build/unpacked/XnControlLab --check
-          else
-            ./build/unpacked/XnControlLab --check
-          fi
+          for demo in XnControlLab XnShowcase; do
+            if [[ "$RUNNER_OS" == Linux ]]; then
+              xvfb-run -a "./build/unpacked/$demo" --check
+            else
+              "./build/unpacked/$demo" --check
+            fi
+          done
           (cd build/unpacked && ./xn_skin_check ./extensions/skins/packs/cobalt)
       - uses: actions/upload-artifact@v4
         with:
