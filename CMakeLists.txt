@@ -321,6 +321,10 @@ if(TARGET xn_ui)
     target_sources(xn_ui PRIVATE ${xn_control_factories})
     set_property(TARGET xn_ui APPEND PROPERTY COMPATIBLE_INTERFACE_BOOL XN_NATIVE_FORMS)
     set_property(TARGET xn_ui PROPERTY INTERFACE_XN_NATIVE_FORMS ON)
+    # These controls instantiate native table and tile factories. Keep their provider
+    # after them in the final link even when consumers list xn_ui first (GNU ld).
+    target_link_libraries(xn_pickers PUBLIC xn_ui)
+    target_link_libraries(xn_tags PUBLIC xn_ui)
 endif()
 
 if(BUILD_TESTING AND TARGET xn_skins)
