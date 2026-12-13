@@ -145,6 +145,8 @@ jobs:
           $archive = "dist/XnWidgets-$version-windows-x64.zip"
           Compress-Archive -LiteralPath ($files + 'build/extensions/skins/Release/xn_skin_check.exe' + 'build/package/extensions' + 'README.md' + 'AGENTS.md' + 'docs' + 'LICENSE') -DestinationPath $archive
           Expand-Archive -LiteralPath $archive -DestinationPath build/unpacked
+          $lab = Start-Process -FilePath ./build/unpacked/XnControlLab.exe -ArgumentList '--check' -PassThru -Wait -WindowStyle Hidden
+          if ($lab.ExitCode -ne 0) { exit $lab.ExitCode }
           & ./build/unpacked/xn_skin_check.exe ./build/unpacked/extensions/skins/packs/cobalt
           exit $LASTEXITCODE
       - name: Package Linux and macOS examples
@@ -165,9 +167,14 @@ jobs:
             done
           fi
           archive="dist/XnWidgets-$version-$platform-$(uname -m).tar.gz"
-          tar -czf "$archive" LICENSE README.md AGENTS.md docs extensions/skins/README.md extensions/skins/packs -C build XnBasic XnStudioMenus XnNestedForm XnSettings XnSplitter XnGallery XnWidgets XnObjectInspector XnToolbar XnContentBrowser XnPlatformDemo XnCurveStudio XnGizmo XnTools XnSkinPreview XnTextInspector XnNotes -C extensions/skins xn_skin_check
+          tar -czf "$archive" LICENSE README.md AGENTS.md docs extensions/skins/README.md extensions/skins/packs -C build XnBasic XnStudioMenus XnNestedForm XnSettings XnSplitter XnGallery XnWidgets XnObjectInspector XnToolbar XnContentBrowser XnControlLab XnPlatformDemo XnCurveStudio XnGizmo XnTools XnSkinPreview XnTextInspector XnNotes -C extensions/skins xn_skin_check
           mkdir build/unpacked
           tar -xzf "$archive" -C build/unpacked
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a ./build/unpacked/XnControlLab --check
+          else
+            ./build/unpacked/XnControlLab --check
+          fi
           (cd build/unpacked && ./xn_skin_check ./extensions/skins/packs/cobalt)
       - uses: actions/upload-artifact@v4
         with:

@@ -155,8 +155,13 @@ void verifyFrame(NSWindow* w,const char* file) {
     std::ifstream in(file);
     require(bool(in>>x>>y>>width>>height),"read saved native frame");
     const auto r=w.frame;
-    require(std::abs(NSMinX(r)-x)<1 && std::abs(NSMinY(r)-y)<1 &&
-            std::abs(NSWidth(r)-width)<1 && std::abs(NSHeight(r)-height)<1,"restored native frame");
+    const bool restored=std::abs(NSMinX(r)-x)<1 && std::abs(NSMinY(r)-y)<1 &&
+                        std::abs(NSWidth(r)-width)<1 && std::abs(NSHeight(r)-height)<1;
+    if (!restored)
+        NSLog(@"Notes expected %@, restored %@ on %@ (work area %@, %.1fx)",
+              NSStringFromRect(NSMakeRect(x,y,width,height)),NSStringFromRect(r),
+              w.screen.localizedName,NSStringFromRect(w.screen.visibleFrame),w.backingScaleFactor);
+    require(restored,"restored native frame");
 }
 
 int exercise(const std::string& phase,const char* frameFile) {
