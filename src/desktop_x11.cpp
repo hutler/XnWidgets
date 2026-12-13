@@ -903,7 +903,8 @@ void X11Window::paint() {
 std::unique_ptr<Window> embed(dock::NativeHandle parent) {
     return std::make_unique<X11Window>(static_cast<Display*>(parent.display),parent.xid,1,1,true);
 }
-int open(const std::string& title, int width, int height, const std::function<void(Window&)>& opened, Window* owner) {
+int open(const std::string& title, int width, int height, const std::function<void(Window&)>& opened,
+         Window* owner,std::optional<ui::MenuPoint> anchor) {
     std::unique_ptr<Display, decltype(&XCloseDisplay)> connection(openX11Connection(), XCloseDisplay);
     Display* d = connection.get();
     if (!d) return 1;
@@ -940,6 +941,18 @@ int open(const std::string& title, int width, int height, const std::function<vo
     // Mount controls and request their measured client size before the first map.
     // ConfigureNotify then precedes any input targeting the visible window.
     if (opened) opened(window);
+    if (parent && anchor && !window.closed) {
+        const auto area=dock::detail::X11Placement(d).workAt({anchor->x,anchor->y});
+        XSizeHints hints{};
+        hints.flags=USPosition;
+        hints.x=std::clamp(anchor->x,area.x,std::max(area.x,area.x+area.w-width));
+        hints.y=std::clamp(anchor->y,area.y,std::max(area.y,area.y+area.h-height));
+        XSetWMNormalHints(d,handle,&hints);
+        const auto motif=XInternAtom(d,"_MOTIF_WM_HINTS",False);
+        unsigned long compact[]={2,0,0,0,0};
+        XChangeProperty(d,handle,motif,motif,32,PropModeReplace,reinterpret_cast<unsigned char*>(compact),5);
+        XMoveWindow(d,handle,hints.x,hints.y);
+    }
     if (!window.closed) XMapWindow(d,handle);
     while (!window.closed) {
         XEvent event;

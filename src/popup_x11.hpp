@@ -33,6 +33,13 @@ public:
         if (draw_) XftDrawDestroy(draw_);
         for (auto& entry:colors_) XftColorFree(d_,DefaultVisual(d_,DefaultScreen(d_)),DefaultColormap(d_,DefaultScreen(d_)),&entry.second);
     }
+    double pixelScale() const override { return scale_; }
+    bool blit(int x,int y,int w,int h,const ui::IconRaster& raster) override {
+        if (!raster.valid() || w<=0 || h<=0) return false;
+        desktop::drawRaster(d_,target_,gc_,raster,px(x),px(y),px(x+w)-px(x),px(y+h)-px(y),
+                            [](int,int){return 0u;},[&](ui::Color c){return color(c).pixel;});
+        return true;
+    }
     void fill(int x,int y,int w,int h,ui::Color c) override {
         if (w<=0 || h<=0) return;
         XSetForeground(d_,gc_,color(c).pixel);

@@ -8,6 +8,8 @@ std::shared_ptr<TilePeer> mountTiles(const Widget& w) {
     auto grid=std::make_shared<TileGrid>(w.tileOptions);
     grid->setTileWidth(w.tileWidth);
     if (w.tileItems) grid->setItems(*w.tileItems);
+    if (w.tileItems && w.selectedIndex>=0 && size_t(w.selectedIndex)<w.tileItems->items.size())
+        grid->select(w.tileItems->items[w.selectedIndex].id);
     return grid;
 }
 

@@ -81,6 +81,7 @@ struct RegisteredPanel {
 
 struct Session {
     std::wstring title;
+    WorkspaceCaptions::DockHint dockHint{L"Потяните вкладку к стрелке, чтобы пристыковать  ·  Esc — отмена",L"Esc — отмена"};
     std::function<ui::Theme()> theme;
     std::map<PanelId, RegisteredPanel> panels;
     std::vector<PanelId> order;
@@ -148,8 +149,11 @@ LRESULT CALLBACK workspaceKeys(int code,WPARAM remove,LPARAM data) {
             if (host && IsWindowEnabled(root)) {
                 ui::Shortcut key{static_cast<wchar_t>(m.wParam),GetKeyState(VK_CONTROL)<0,
                                  GetKeyState(VK_MENU)<0,GetKeyState(VK_SHIFT)<0};
+                const auto* events=host->owner->callbacks.events;
                 const int index=host->owner->commands.find(key);
-                if (index>=0) {
+                if (events && routeShortcut(*events,key)) {
+                    m.message=WM_NULL; m.wParam=0; m.lParam=0;
+                } else if (index>=0) {
                     m.hwnd=root; m.message=workspaceCommandMessage; m.wParam=index; m.lParam=0;
                 }
             }
@@ -265,6 +269,18 @@ void label(HDC dc, Rect r, const wchar_t* value, ui::Color color, UINT align = D
 class PanelCanvas final : public Canvas {
 public:
     PanelCanvas(HDC dc, Rect body) : dc_(dc), body_(body) {}
+    double pixelScale() const override {
+        SIZE size{};
+        return GetViewportExtEx(dc_,&size) ? size.cx/96. : 1.;
+    }
+    bool blit(int x,int y,int w,int h,const ui::IconRaster& raster) override {
+        if (!raster.valid() || w<=0 || h<=0) return false;
+        BITMAPINFO info{};
+        auto& b=info.bmiHeader;
+        b.biSize=sizeof(b); b.biWidth=raster.width; b.biHeight=-raster.height; b.biPlanes=1; b.biBitCount=32;
+        return StretchDIBits(dc_,body_.x+x,body_.y+y,w,h,0,0,raster.width,raster.height,
+            raster.pixels.data(),&info,DIB_RGB_COLORS,SRCCOPY)>0;
+    }
     void fill(int x, int y, int w, int h, ui::Color color) override {
         detail::fill(dc_, {body_.x + x, body_.y + y, w, h}, color);
     }
@@ -348,7 +364,9 @@ void Session::paint(Host& h, HDC dc) {
     fill(dc, footer, palette.raised);
     footer.x += 10;
     footer.w -= 20;
-    const wchar_t* hint = L"Потяните вкладку к стрелке, чтобы пристыковать  ·  Esc — отмена";
+    SIZE extent{};
+    GetTextExtentPoint32W(dc,dockHint.text.c_str(),int(dockHint.text.size()),&extent);
+    const wchar_t* hint = (extent.cx>footer.w ? dockHint.compact : dockHint.text).c_str();
     if (drag.over == &h && drag.target) hint = dockAction(drag.zone);
     else if (drag.from == &h && drag.canDetach) hint = L"Отпустите, чтобы открыть вкладку в отдельном окне";
     label(dc, footer, hint, palette.muted);
@@ -1345,7 +1363,7 @@ int Session::run(std::vector<std::vector<PanelId>> windows, const WorkspaceEvent
         if (failed) break;
     }
     HHOOK keys=nullptr;
-    if (!failed && !commands.empty()) {
+    if (!failed && (!commands.empty() || events.onShortcut)) {
         keys=SetWindowsHookExW(WH_GETMESSAGE,workspaceKeys,nullptr,GetCurrentThreadId());
         if (!keys) fail();
     }
@@ -1420,6 +1438,7 @@ bool Workspace::setCaptions(const WorkspaceCaptions& captions) {
     auto& s=*session_;
     if (!s.layoutReady || !detail::validCaptions(captions,!s.menuTitle.empty(),s.panels)) return false;
     s.title=captions.title;
+    if (captions.dockHint) s.dockHint=*captions.dockHint;
     s.menuTitle=captions.viewMenu;
     s.resetCaption=captions.resetLayout;
     for (const auto& [id,title] : captions.panels) {

@@ -4,6 +4,9 @@ XnWidgets is an AI-first C++17 library for building native desktop tools. A codi
 
 ## Features
 
+- **Asset and inspector controls.** Choose assets with previews, search a list, browse folder paths and edit tags, keyboard shortcuts and linked vector components. [Control Lab](docs/control-lab.md)
+- **Interactive previews.** Inspect RGBA images, drag numeric values, prioritize status items and attach actions to timed notifications. [Surface controls](docs/control-lab.md#surface-controls)
+
 - **Local automation by ID.** Expose selected panels, fields and commands to an agent. Run the same selection, rename, undock and Undo scenario on a model and in a native inspector. [Automation guide](docs/automation.md)
 - **Bounded thumbnails.** Prioritize visible tiles, combine repeated requests and discard obsolete replies after a folder, resource or DPI change. Try the 10,000-asset library in [Content Browser](docs/thumbnails.md).
 - **Selective static linking.** A simple form can leave out both row collections and asset tiles. The widget factories link their native controls automatically. [How to check a build](docs/authoring-widgets.md#keep-optional-controls-out-of-simple-forms)
@@ -55,6 +58,7 @@ The [platform readiness assessment](docs/platform-readiness.md) describes the te
 | Forms and controls | `xn_ui` | [Settings](examples/settings.cpp) and [collection widgets](docs/collections.md) |
 | Graphical skins for form buttons, toolbar buttons and dock tabs on all three platforms | `xn_skins` | [Author and validate a pack](extensions/skins/README.md) using the bundled Cobalt artwork |
 | Dockable panels, cross-window drop guides and saved layouts | `xn_workspace` | [Standalone Notes application](examples/notes/CMakeLists.txt) and [docking guide](docs/docking.md) |
+| Ten optional form and surface controls | [Choose targets](docs/control-lab.md#choose-only-the-targets-you-use) | [Control Lab](examples/control_lab.cpp) |
 | Search field with Clear and Escape | `xn_search_field` | [Filter any collection](docs/search-field.md) |
 | Mixed values and batch edits with one Undo | `xn_multi_edit` | [Group editing](docs/multi-edit.md) |
 | Typed, validated inspector fields | `xn_properties` | [Dockable inspector](examples/object-inspector/main.cpp) |
@@ -85,6 +89,7 @@ Extract the release archive and run `XnGallery` to browse the widgets, `XnObject
 | `XnCurveStudio` | Drag a Bézier handle, double-click the gradient to add a color stop, then drag the preview range handles. |
 | `XnSkinPreview` | Switch between Cobalt and the base theme, change the form scale, then open the dock preview to drag a skinned tab between windows. |
 | `XnGizmo` | Move, rotate and scale a box using 3D handles. Switch to local axes after rotating, or enable snapping. |
+| `XnControlLab` | Open **Amber** for asset tiles, search **Glass 1** in Russian or English, edit linked XYZ fields and drag **Opacity**. Try **Run preview** and cancel or retry from the notification. |
 | `XnObjectInspector` | Choose **Group...**, check **Camera**, **Key light** and **Set dressing**, then choose **Edit group**. Click **Show object** and try **Undo**. Choose **Single** to return to the tree. Type **prop 27** in **Search by name** to see both matching props with their parent branches. Press **Esc** or choose **Clear** to restore your previous selection, open branches and scroll position. |
 | `XnGallery` | On **Коллекции**, select a document in the 100,000-row virtual table. **Добавить…** inserts after the selection, **Изменить…** edits the name and status, and **Удалить** removes the selected document. Edits live for this session. On **Свойства**, edit a name, numeric scale, visibility and color. |
 | `XnStudioMenus` | Right-click a tile and open **New Asset** to see command icons. Float Content Browser from Tools, type in Name prefix and press Ctrl+P. Search for `текстур` or `new asset`. Use ↑/↓ and Enter or press Esc to resume typing. On macOS Command+P also works. |

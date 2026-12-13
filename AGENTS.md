@@ -16,6 +16,9 @@ The binary archives include this guide and both walkthroughs. The linked C++ fil
 | Local agent actions and state verification by ID | `xn_automation` | [Register only intended operations](docs/automation.md), [Object Inspector scenario](examples/object-inspector/automation_scenario.hpp) |
 | Bounded asynchronous tile previews | `xn_thumbnails` | [Connect an application queue](docs/thumbnails.md), [cache API](include/xn/extensions/thumbnails.hpp), [Content Browser](examples/content_browser.cpp) |
 | A tree driving an editable inspector across dock panels | `xn_workspace` | [Build and test the dockable inspector](docs/build-a-dockable-inspector.md), [complete application](examples/object-inspector/main.cpp) |
+| Asset tiles or searchable choice by ID | `xn_pickers` | [Form controls](docs/control-lab.md#form-controls), [Control Lab](examples/control_lab.cpp) |
+| Linked vector, tags or shortcut capture | `xn_vector_edit`, `xn_tags`, `xn_shortcut_edit` | [Binding and input](docs/control-lab.md#form-controls) |
+| Folder navigation, drag editing, image preview, status or notifications | `xn_breadcrumbs`, `xn_scrubber`, `xn_image_view`, `xn_status_bar`, `xn_toasts` | [Surface controls](docs/control-lab.md#surface-controls) |
 | Text search with Clear and Escape | `xn_search_field` | [Connect a search field to a collection](docs/search-field.md) |
 | Multiple selected IDs, mixed check boxes and atomic group edits | `xn_multi_edit` | [Group editing and validation](docs/multi-edit.md), [public API](include/xn/extensions/multi_edit.hpp) |
 | Bound inspector fields and shared undo | `xn_properties`, `xn_history` | [Typed bindings](include/xn/properties.hpp), [document history](include/xn/history.hpp), [walkthrough](docs/build-a-dockable-inspector.md) |

@@ -34,11 +34,17 @@ struct WorkspaceEvents {
     unsigned frameIntervalMs = 16;  // Best effort. Rendering callbacks run only for visible native panels.
     // Called before any layout save or window teardown. Returning cancel keeps the session alive.
     std::function<CloseDecision(CloseRequest)> onCloseRequest;
+    // UI thread before workspace commands. Ctrl/Alt plus A-Z or 0-9, or Escape (27).
+    // Return true to consume, e.g. while recording a replacement shortcut.
+    std::function<bool(ui::Shortcut)> onShortcut;
 };
 
 struct WorkspaceCaptions {
     std::wstring title, viewMenu, resetLayout;
     std::vector<std::pair<PanelId,std::wstring>> panels;
+    // For hosts with a footer. The compact text replaces the hint if it does not fit.
+    struct DockHint { std::wstring text, compact; };
+    std::optional<DockHint> dockHint;
 };
 class Workspace {
 public:

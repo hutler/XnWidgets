@@ -19,6 +19,15 @@ NSColor* surfaceColor(ui::Color c) {
 }
 class CocoaCanvas final : public Canvas {
 public:
+    explicit CocoaCanvas(double scale=1):scale_(scale) {}
+    double pixelScale() const override { return scale_; }
+    bool blit(int x,int y,int w,int h,const ui::IconRaster& raster) override {
+        if (!raster.valid() || w<=0 || h<=0) return false;
+        NSBitmapImageRep* rep=rasterRep(raster);
+        if (!rep) return false;
+        return [rep drawInRect:NSMakeRect(x,y,w,h) fromRect:NSZeroRect operation:NSCompositingOperationCopy
+            fraction:1 respectFlipped:YES hints:nil];
+    }
     void fill(int x,int y,int w,int h,ui::Color c) override {
         [surfaceColor(c) setFill]; NSRectFill(NSMakeRect(x,y,w,h));
     }
@@ -29,6 +38,8 @@ public:
     void line(int x,int y,int xx,int yy,ui::Color c) override {
         [surfaceColor(c) setStroke]; [NSBezierPath strokeLineFromPoint:NSMakePoint(x,y) toPoint:NSMakePoint(xx,yy)];
     }
+private:
+    double scale_;
 };
 }
 @interface XNWorkspaceMenuItem : NSMenuItem {
@@ -197,7 +208,8 @@ void populateMenu(NSMenu* menu,DesktopMenu items) {
 - (BOOL)acceptsFirstResponder { return YES; }
 - (void)drawRect:(NSRect)dirty {
     [surfaceColor(palette.surface) setFill]; NSRectFill(dirty);
-    CocoaCanvas canvas; surface->paint(canvas,int(self.bounds.size.width),int(self.bounds.size.height),palette);
+    CocoaCanvas canvas(self.window.backingScaleFactor);
+    surface->paint(canvas,int(self.bounds.size.width),int(self.bounds.size.height),palette);
 }
 - (void)sendInput:(InputKind)kind event:(NSEvent*)e button:(MouseButton)button {
     auto p=[self convertPoint:e.locationInWindow fromView:nil];

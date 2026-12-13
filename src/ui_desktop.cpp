@@ -670,7 +670,7 @@ int runForm(Form form,desktop::Window* owner) {
     auto status = desktop::open(utf8(form.title), scaled(form.width), scaled(height), [&](desktop::Window& host) {
         view = std::make_unique<BasicView>(std::move(form), host);
         view->start(true);
-    },owner);
+    },owner,form.popupAt);
     return status || !view ? 1 : view->result;
 }
 

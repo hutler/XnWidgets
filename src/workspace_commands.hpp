@@ -5,6 +5,12 @@
 #include <set>
 
 namespace xn::dock::detail {
+inline bool routeShortcut(const WorkspaceEvents& events,ui::Shortcut key) {
+    if (!events.onShortcut) return false;
+    if (key.key!=27 && (!(key.ctrl || key.alt) ||
+        !((key.key>=L'A' && key.key<=L'Z') || (key.key>=L'0' && key.key<=L'9')))) return false;
+    return events.onShortcut(key);
+}
 template<class Panels>
 bool validViewMenu(const std::wstring& title, const std::vector<PanelId>& ids,
                    const std::wstring& reset, const Panels& registered) {

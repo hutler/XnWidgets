@@ -185,7 +185,8 @@ class X11Host final : public DesktopHost {
         if (!events.command) return false;
         auto sym=XLookupKeysym(&event,0);
         if (sym>=XK_a && sym<=XK_z) sym+=XK_A-XK_a;
-        if (!((sym>=XK_A && sym<=XK_Z) || (sym>=XK_0 && sym<=XK_9))) return false;
+        if (sym==XK_Escape) sym=27;
+        if (sym!=27 && !((sym>=XK_A && sym<=XK_Z) || (sym>=XK_0 && sym<=XK_9))) return false;
         auto window=event.window;
         while (window && window!=DefaultRootWindow(display_)) {
             for (const auto& entry:hosts_) if (entry.second.window==window)

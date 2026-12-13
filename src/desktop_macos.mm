@@ -725,7 +725,8 @@ std::unique_ptr<Window> embed(dock::NativeHandle parent) {
     return std::make_unique<AppKitWindow>(nil, (__bridge NSView*)parent.view);
 }
 
-int open(const std::string& title, int width, int height, const std::function<void(Window&)>& opened,Window* owner) {
+int open(const std::string& title, int width, int height, const std::function<void(Window&)>& opened,
+         Window* owner,std::optional<ui::MenuPoint> anchor) {
     @autoreleasepool {
         if (![NSThread isMainThread]) return 1;
         NSApplication* app = [NSApplication sharedApplication];
@@ -733,6 +734,7 @@ int open(const std::string& title, int width, int height, const std::function<vo
         [app finishLaunching];
         auto style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
                      NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
+        if (owner && anchor) style=NSWindowStyleMaskTitled | NSWindowStyleMaskFullSizeContentView;
         NSWindow* handle = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0,
             std::max(1, width), std::max(1, height)) styleMask:style
             backing:NSBackingStoreBuffered defer:NO];
@@ -743,6 +745,18 @@ int open(const std::string& title, int width, int height, const std::function<vo
         AppKitWindow window(handle);
         window.setTitle(title);
         [handle center];
+        if (owner && anchor) {
+            handle.titleVisibility=NSWindowTitleHidden;
+            handle.titlebarAppearsTransparent=YES;
+            const auto point=NSMakePoint(anchor->x,anchor->y);
+            NSScreen* screen=NSScreen.mainScreen;
+            for (NSScreen* candidate in NSScreen.screens)
+                if (NSPointInRect(point,candidate.frame)) {screen=candidate; break;}
+            auto area=screen.visibleFrame;
+            [handle setFrameTopLeftPoint:NSMakePoint(
+                std::max(NSMinX(area),std::min(point.x,NSMaxX(area)-handle.frame.size.width)),
+                std::min(NSMaxY(area),std::max(point.y,NSMinY(area)+handle.frame.size.height)))];
+        }
         auto* parent=dynamic_cast<AppKitWindow*>(owner);
         NSWindow* ownerWindow=parent ? parent->content.window : nil;
         if (ownerWindow) [ownerWindow addChildWindow:handle ordered:NSWindowAbove];

@@ -527,7 +527,9 @@ int Workspace::run(std::vector<std::vector<PanelId>> windows,const WorkspaceEven
             s.divider.reset(); s.clearDrag();
             return active;
         };
-        if (!s.commands.empty()) s.platform->events.command=[&](ui::Shortcut key){ return !s.quit && s.commands.invoke(s.commands.find(key)); };
+        if (!s.commands.empty() || events.onShortcut) s.platform->events.command=[&](ui::Shortcut key) {
+            return !s.quit && (detail::routeShortcut(events,key) || s.commands.invoke(s.commands.find(key)));
+        };
         s.platform->events.quit=[&]{ requestClose(); };
         s.refresh();
         if (events.onOpened) events.onOpened();

@@ -371,5 +371,6 @@ public:
 std::unique_ptr<Window> embed(dock::NativeHandle parent);
 
 int open(const std::string& title, int width, int height,
-         const std::function<void(Window&)>& opened = {}, Window* owner=nullptr);
+         const std::function<void(Window&)>& opened = {}, Window* owner=nullptr,
+         std::optional<ui::MenuPoint> anchor={});
 }

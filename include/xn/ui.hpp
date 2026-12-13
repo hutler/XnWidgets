@@ -30,6 +30,9 @@ struct BoxLayout {
 struct IconRaster {
     int width = 0, height = 0;
     std::vector<std::uint32_t> pixels; // Row-major, straight-alpha 0xAARRGGBB.
+    bool valid() const {
+        return width>0 && height>0 && pixels.size()/size_t(width)==size_t(height) && pixels.size()%size_t(width)==0;
+    }
 };
 struct Icon : IconRaster {
     std::vector<IconRaster> variants;
@@ -311,6 +314,8 @@ struct Form {
     std::vector<Menu> menus;
     // Optional. Plain Up (-1) and Down (+1) in single-line text fields leave the caret in place.
     std::function<void(FormView&, Id, int)> onTextNavigate;
+    // Optional desktop anchor for a compact chooser opened with showDialog().
+    std::optional<MenuPoint> popupAt;
 };
 
 int run(Form form);

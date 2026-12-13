@@ -9,13 +9,16 @@
 #include <string_view>
 #include <vector>
 
-namespace xn::ui { struct Icon; }
+namespace xn::ui { struct Icon; struct IconRaster; }
 namespace xn::dock {
 
 // Coordinates and sizes are in logical pixels relative to the panel body.
 class Canvas {
 public:
     virtual ~Canvas() = default;
+    virtual double pixelScale() const { return 1; }
+    // Opaque ARGB pixels, scaled into logical bounds. False requests the portable fallback.
+    virtual bool blit(int,int,int,int,const ui::IconRaster&) { return false; }
     virtual void fill(int x, int y, int width, int height, ui::Color color) = 0;
     virtual void text(int x, int y, int width, int height, std::wstring_view value, ui::Color color) = 0;
     virtual void line(int x, int y, int endX, int endY, ui::Color color) {

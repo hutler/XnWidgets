@@ -329,6 +329,8 @@ int runInspector(xn::dock::Workspace& workspace,const std::filesystem::path& dir
     const auto savedViewport = check ? std::optional<ui::TreeViewport>{} : inspector::loadViewport(viewFile);
     std::optional<ui::TreeViewport> finalViewport;
     events.onOpened = [&] {
+        workspace.setCaptions({L"Object Inspector",{},{},{},
+            dock::WorkspaceCaptions::DockHint{L"Drag a tab to dock   |   Esc to cancel",L"Esc to cancel"}});
         if (auto* view = workspace.form(hierarchyPanel)) {
             if (savedViewport) view->setTreeViewport(tree,*savedViewport);
             syncInspector(*view);

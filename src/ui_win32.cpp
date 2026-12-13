@@ -1159,7 +1159,8 @@ bool Dialog::initialize(HWND window) {
     if (!embedded_) {
         POINT cursor{};
         GetCursorPos(&cursor);
-        resizeAt(cursor, frameSize(px(form_.width), px(form_.height)), true);
+        if (form_.popupAt) cursor={form_.popupAt->x,form_.popupAt->y};
+        resizeAt(cursor, frameSize(px(form_.width), px(form_.height)), !form_.popupAt);
     }
     layout();
     setTitle(form_.title);
@@ -1369,7 +1370,7 @@ int runWindow(Form form, HWND owner) {
     if (!std::isfinite(form.scale) || form.scale <= 0) return 1;
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     struct alignas(DWORD) { DLGTEMPLATE header; WORD menu, cls, title; } dialog{};
-    dialog.header.style = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
+    dialog.header.style = (owner && form.popupAt ? WS_POPUP | WS_BORDER : WS_OVERLAPPEDWINDOW) | WS_CLIPCHILDREN;
     dialog.header.cx = 200;
     dialog.header.cy = 120;
     Dialog state(std::move(form));
