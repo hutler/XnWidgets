@@ -2,7 +2,7 @@ add_executable(XnShowcase WIN32 entry.cpp showcase.cpp forms.cpp illustrations.c
     ../control_lab.cpp ../gallery.cpp ../gizmo.cpp ../splitter.cpp)
 set_target_properties(XnShowcase PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 target_compile_definitions(XnShowcase PRIVATE XN_SHOWCASE)
-target_link_libraries(XnShowcase PRIVATE xn_workspace xn_drawing xn_demo_preferences xn_notes_catalogs
+target_link_libraries(XnShowcase PRIVATE xn_workspace xn_drawing xn_svg xn_path_editor xn_demo_preferences xn_notes_catalogs
     xn_nodes xn_sequencer xn_gizmo xn_curves xn_gradient xn_range_slider
     xn_command_palette ${xn_lab_controls})
 if(MSVC)
@@ -12,7 +12,7 @@ if(MSVC)
 endif()
 
 # The full examples run in independent processes with their own event loops.
-add_dependencies(XnShowcase XnInputLab XnBasic XnGallery XnSettings XnSplitter XnNestedForm XnToolbar XnWidgets
+add_dependencies(XnShowcase XnVectorStudio XnInputLab XnBasic XnGallery XnSettings XnSplitter XnNestedForm XnToolbar XnWidgets
     XnContentBrowser XnControlLab XnCurveStudio XnGizmo XnTools XnStudioMenus XnNotes
     XnObjectInspector XnTextInspector)
 if(TARGET XnPlatformDemo)

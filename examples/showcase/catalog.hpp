@@ -7,7 +7,7 @@ using namespace xn;
 enum Page {
     lab=demo::labForm, image=demo::labPreview,
     library=10, controls, collections, tiles, graph, timeline, curve, colors, rangeBar, gizmo,
-    properties, menus, docking, text, localized, split, layout, tools, counter, cobalt, platform, inputLab
+    properties, menus, docking, text, localized, split, layout, tools, counter, cobalt, platform, inputLab, vectors
 };
 enum Category { all, forms, data, editors, windows };
 namespace input {
@@ -39,6 +39,8 @@ inline constexpr Example examples[]={
         L"Двигайте клипы и тяните за их края. Ctrl+Z отменяет."},
     {curve,editors,L"Кривая","XnCurveStudio",L"кривые безье curves bezier easing точки",
         L"Перетащите точки и направляющие кривой Безье."},
+    {vectors,editors,L"Векторная графика","XnVectorStudio",L"вектор SVG рисунок перо контур path vector studio anchor nodes bezier",
+        L"Тяните узлы реки и их касательные. Колесо меняет масштаб."},
     {gizmo,editors,L"3D-гизмо","XnGizmo",L"gizmo transform viewport 3d манипулятор перемещение вращение масштаб",
         L"W, E, R меняют режим. S включает привязку."},
     {collections,data,L"Коллекции","XnGallery",L"галерея listBox treeView tableView virtual список дерево таблица 100000 диалог документы",

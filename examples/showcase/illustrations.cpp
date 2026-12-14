@@ -56,6 +56,10 @@ static std::shared_ptr<const ui::Icon> draw(Page page) {
     case timeline:
         pill(12,15,14,6,blue);pill(20,24,16,6,mint);pill(14,33,16,6,lilac);
         stroke(23,9,23,39,amber);pill(21,9,4,4,amber);break;
+    case vectors:
+        stroke(10,31,20,13,mint,2);stroke(20,13,36,26,mint,2);
+        stroke(36,26,10,31,mint,2);
+        dot(10,31,white,7);dot(20,13,amber,7);dot(36,26,white,7);break;
     case curve:
         stroke(9,35,21,35,white,1);stroke(27,13,39,13,white,1);
         for (int i=0;i<=30;++i) {
