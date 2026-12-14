@@ -2,6 +2,7 @@
 #include "workspace_desktop_host.hpp"
 #include "skin_macos.hpp"
 #include "icon_macos.hpp"
+#include "surface_keys.hpp"
 #include <algorithm>
 #include <map>
 #include <cmath>
@@ -21,6 +22,12 @@ class CocoaCanvas final : public Canvas {
 public:
     explicit CocoaCanvas(double scale=1):scale_(scale) {}
     double pixelScale() const override { return scale_; }
+    bool overlay(int x,int y,int w,int h,const ui::IconRaster& raster) override {
+        if (!raster.valid() || w<=0 || h<=0) return false;
+        auto* rep=rasterRep(raster);
+        return rep && [rep drawInRect:NSMakeRect(x,y,w,h) fromRect:NSZeroRect operation:NSCompositingOperationSourceOver
+            fraction:1 respectFlipped:YES hints:nil];
+    }
     bool blit(int x,int y,int w,int h,const ui::IconRaster& raster) override {
         if (!raster.valid() || w<=0 || h<=0) return false;
         NSBitmapImageRep* rep=rasterRep(raster);
@@ -199,9 +206,12 @@ void populateMenu(NSMenu* menu,DesktopMenu items) {
 }
 @end
 
-@interface XNWorkspaceSurface : NSView {
+@interface XNWorkspaceSurface : NSView <NSTextInputClient> {
 @public Surface* surface; ui::Palette palette;
+    SurfaceKeys keys;
+    NSString* marked;
 }
+- (BOOL)key:(NSEvent*)e mapped:(Key)k released:(BOOL)up;
 @end
 @implementation XNWorkspaceSurface
 - (BOOL)isFlipped { return YES; }
@@ -219,15 +229,21 @@ void populateMenu(NSMenu* menu,DesktopMenu items) {
     if (kind==InputKind::wheel) input.wheel=e.hasPreciseScrollingDeltas ? e.scrollingDeltaY/12. : e.scrollingDeltaY;
     if (kind==InputKind::key && e.charactersIgnoringModifiers.length) {
         auto ch=[e.charactersIgnoringModifiers.uppercaseString characterAtIndex:0];
-        if (ch>='A' && ch<='Z') input.key=static_cast<Key>(ch);
+        if ((ch>='A' && ch<='Z') || (ch>='0' && ch<='9')) input.key=static_cast<Key>(ch);
+        else if (ch>=NSF1FunctionKey && ch<=NSF12FunctionKey) input.key=static_cast<Key>(int(Key::f1)+ch-NSF1FunctionKey);
         else switch(ch) {
             case 27: input.key=Key::escape; break; case NSDeleteFunctionKey: input.key=Key::erase; break;
             case NSLeftArrowFunctionKey: input.key=Key::left; break; case NSRightArrowFunctionKey: input.key=Key::right; break;
             case NSUpArrowFunctionKey: input.key=Key::up; break; case NSDownArrowFunctionKey: input.key=Key::down; break;
             case NSHomeFunctionKey: input.key=Key::home; break; case NSEndFunctionKey: input.key=Key::end; break;
+            case NSPageUpFunctionKey: input.key=Key::pageUp;break;case NSPageDownFunctionKey: input.key=Key::pageDown;break;
             case 13: input.key=Key::enter; break; case NSInsertFunctionKey: input.key=Key::insert; break;
             case 127: input.key=Key::backspace; break; case 32: input.key=Key::space; break; case 9: input.key=Key::tab; break;
         }
+    }
+    if (kind==InputKind::key) {
+        bool used=[self key:e mapped:input.key released:e.type==NSEventTypeKeyUp];
+        if (used || e.type==NSEventTypeKeyUp) return;
     }
     if (kind==InputKind::down && e.clickCount==2) input.kind=InputKind::doubleClick;
     if (kind==InputKind::down) [self.window makeFirstResponder:self];
@@ -237,8 +253,38 @@ void populateMenu(NSMenu* menu,DesktopMenu items) {
     }
     if (handled) self.needsDisplay=YES;
 }
-- (BOOL)resignFirstResponder {
+- (BOOL)key:(NSEvent*)e mapped:(Key)k released:(BOOL)up {
+    bool used=keys.send({up?KeyboardKind::release:KeyboardKind::press,k,e.keyCode,
+        bool(e.modifierFlags&NSEventModifierFlagControl),bool(e.modifierFlags&NSEventModifierFlagShift),
+        bool(e.modifierFlags&NSEventModifierFlagOption),bool(e.modifierFlags&NSEventModifierFlagCommand)});
+    if (used) self.needsDisplay=YES;
+    return used;
+}
+- (void)lostKeys:(NSNotification*)note {
+    if (keys.focus(nullptr)) self.needsDisplay=YES;
+    marked=nil;
     if (surface && surface->onInput && surface->onInput({InputKind::cancel})) self.needsDisplay=YES;
+}
+- (void)gotKeys:(NSNotification*)note {
+    if (self.window.firstResponder==self && keys.focus(surface)) self.needsDisplay=YES;
+}
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    auto* center=NSNotificationCenter.defaultCenter;
+    [center removeObserver:self name:NSWindowDidBecomeKeyNotification object:nil];
+    [center removeObserver:self name:NSWindowDidResignKeyNotification object:nil];
+    if (self.window) {
+        [center addObserver:self selector:@selector(lostKeys:) name:NSWindowDidResignKeyNotification object:self.window];
+        [center addObserver:self selector:@selector(gotKeys:) name:NSWindowDidBecomeKeyNotification object:self.window];
+    } else keys.focus(nullptr);
+}
+- (BOOL)becomeFirstResponder {
+    if (![super becomeFirstResponder]) return NO;
+    if (keys.focus(surface)) self.needsDisplay=YES;
+    return YES;
+}
+- (BOOL)resignFirstResponder {
+    [self lostKeys:nil];
     return [super resignFirstResponder];
 }
 - (NSMenu*)menuForEvent:(NSEvent*)e {
@@ -278,7 +324,45 @@ void populateMenu(NSMenu* menu,DesktopMenu items) {
 - (void)otherMouseDown:(NSEvent*)e { [self sendInput:InputKind::down event:e button:MouseButton::middle]; }
 - (void)otherMouseDragged:(NSEvent*)e { [self sendInput:InputKind::move event:e button:MouseButton::middle]; }
 - (void)otherMouseUp:(NSEvent*)e { [self sendInput:InputKind::up event:e button:MouseButton::middle]; }
-- (void)keyDown:(NSEvent*)e { [self sendInput:InputKind::key event:e button:MouseButton::none]; }
+- (void)keyDown:(NSEvent*)e {
+    [self sendInput:InputKind::key event:e button:MouseButton::none];
+    if (keys.active() && !(e.modifierFlags&(NSEventModifierFlagCommand|NSEventModifierFlagControl)))
+        [self interpretKeyEvents:@[e]];
+}
+- (void)keyUp:(NSEvent*)e { [self sendInput:InputKind::key event:e button:MouseButton::none]; }
+- (void)flagsChanged:(NSEvent*)e {
+    Key k;
+    switch(e.keyCode) {
+        case 56: case 60:k=Key::shift;break;
+        case 59: case 62:k=Key::control;break;
+        case 58: case 61:k=Key::alt;break;
+        case 54: case 55:k=Key::meta;break;
+        default:return;
+    }
+    [self key:e mapped:k released:keys.held(e.keyCode)];
+}
+- (void)insertText:(id)value replacementRange:(NSRange)range {
+    NSString* s=[value isKindOfClass:NSAttributedString.class] ? [value string] : value;
+    marked=nil;
+    NSData* bytes=[s dataUsingEncoding:NSUTF32LittleEndianStringEncoding];
+    KeyboardEvent text{KeyboardKind::text};
+    if (bytes.length) text.text.assign((const wchar_t*)bytes.bytes,bytes.length/4);
+    if (keys.send(std::move(text))) self.needsDisplay=YES;
+}
+- (void)setMarkedText:(id)value selectedRange:(NSRange)sel replacementRange:(NSRange)range {
+    marked=[value isKindOfClass:NSAttributedString.class] ? [value string] : [value copy];
+}
+- (void)unmarkText {marked=nil;}
+- (BOOL)hasMarkedText {return marked.length>0;}
+- (NSRange)markedRange {return NSMakeRange(marked.length?0:NSNotFound,marked.length);}
+- (NSRange)selectedRange {return NSMakeRange(marked.length,0);}
+- (NSArray*)validAttributesForMarkedText {return @[];}
+- (NSUInteger)characterIndexForPoint:(NSPoint)point {return NSNotFound;}
+- (NSAttributedString*)attributedSubstringForProposedRange:(NSRange)range actualRange:(NSRangePointer)actual {return nil;}
+- (NSRect)firstRectForCharacterRange:(NSRange)range actualRange:(NSRangePointer)actual {
+    return [self.window convertRectToScreen:[self convertRect:NSMakeRect(0,0,1,18) toView:nil]];
+}
+- (void)doCommandBySelector:(SEL)selector {}
 - (void)scrollWheel:(NSEvent*)e { [self sendInput:InputKind::wheel event:e button:MouseButton::none]; }
 @end
 @interface XNWorkspaceWindow : NSWindow {
@@ -342,7 +426,11 @@ void populateMenu(NSMenu* menu,DesktopMenu items) {
         }
         NSColor* text = skinned ? surfaceColor(tabSkin.text(row)) : NSColor.labelColor;
         if (tab.close.w) rect.size.width=tab.close.x-r.x;
-        [nsText(tab.title) drawInRect:NSInsetRect(rect,5,4) withAttributes:@{NSForegroundColorAttributeName:text}];
+        if (tab.icon && rect.size.width>=32) {
+            [desktop::iconImage(*tab.icon,16) drawInRect:NSMakeRect(r.x+5,r.y+(r.h-16)/2,16,16)];
+            rect.origin.x+=20;rect.size.width-=20;
+        }
+        if (rect.size.width>10) [nsText(tab.title) drawInRect:NSInsetRect(rect,5,4) withAttributes:@{NSForegroundColorAttributeName:text}];
         [text setStroke];
         drawCloseMark(tab.close,pressedClose==tab.panel,[](int x,int y,int xx,int yy){
             [NSBezierPath strokeLineFromPoint:NSMakePoint(x+.5,y+.5) toPoint:NSMakePoint(xx+.5,yy+.5)];

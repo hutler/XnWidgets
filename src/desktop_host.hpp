@@ -79,6 +79,7 @@ struct Item {
     ui::ButtonRole role=ui::ButtonRole::normal;
     std::vector<ui::Command> contextMenu;
     int progress=-1;
+    ui::Id id=0;
     FormRect rect() const { return {left,top,width,height}; }
 };
 struct FormNode {

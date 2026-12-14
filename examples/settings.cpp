@@ -1,4 +1,5 @@
 #include "preferences.hpp"
+#include "toolbar_icons.hpp"
 #include "xn/ui.hpp"
 #include <cmath>
 #include <utility>
@@ -95,8 +96,8 @@ struct SettingsForm {
             }, 5))
         }, 12);
         form.content = column({
-            tabs(pages, {{L"Общие", scrollArea(std::move(general))},
-                     {L"Оформление", scrollArea(std::move(appearance))}}),
+            tabs(pages, {{L"Общие", scrollArea(std::move(general)),toolIcon(ToolIcon::edit)},
+                     {L"Оформление", scrollArea(std::move(appearance)),toolIcon(ToolIcon::material)}}),
             label(L"", feedback),
             row({space(), button(cancel, L"Отмена", ButtonRole::cancel), std::move(confirm)})
         }, 12);

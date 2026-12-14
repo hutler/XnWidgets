@@ -13,9 +13,9 @@
 
 namespace xn::ui {
 namespace {
+using WideCodec=std::conditional_t<sizeof(wchar_t)==2,std::codecvt_utf8_utf16<wchar_t>,std::codecvt_utf8<wchar_t>>;
 std::string utf8(const std::wstring& text) {
-    // Both Unix backends use 32-bit wchar_t.
-    return std::wstring_convert<std::codecvt_utf8<wchar_t>>{}.to_bytes(text);
+    return std::wstring_convert<WideCodec>{}.to_bytes(text);
 }
 
 bool editable(Type t) { return t == Type::textField || t == Type::numberField || t == Type::multiline; }
@@ -70,7 +70,11 @@ int rowHeight(const Widget& w) {
     return w.type==Type::label ? 24 : w.type==Type::multiline ? 96 : 32;
 }
 
+#ifdef XN_TEST_HOST
+int runForm(Form,desktop::Window*) { return 0; }
+#else
 int runForm(Form form,desktop::Window* owner);
+#endif
 class BasicView final : public FormView {
 public:
     BasicView(Form f, desktop::Window& window) : form(std::move(f)), host(window) {
@@ -145,7 +149,7 @@ public:
                 }
                 return;
             }
-            auto text = std::wstring_convert<std::codecvt_utf8<wchar_t>>{}.from_bytes(value);
+            auto text = std::wstring_convert<WideCodec>{}.from_bytes(value);
             if (w.text == text) return;
             w.text = std::move(text);
             if (w.numberRange) refresh();
@@ -390,7 +394,11 @@ private:
             if (w.type==Type::colorPicker) controls.insert(controls.end(),detail::DesktopColorPicker::partCount-1,&w);
             if (w.type==Type::numberField && w.numberRange) controls.insert(controls.end(),2,&w);
             if (detail::isDesktopCollection(w.type)) {
+#ifdef XN_TEST_HOST
+                auto c=detail::mountCollection();
+#else
                 auto c=detail::collectionFactory.load(std::memory_order_relaxed)();
+#endif
                 c->initialize(w);
                 w.nodes.reset(); w.table.reset(); w.options.clear();
                 c->changed=[this,id=w.id]{ if (form.onChange) form.onChange(*this,id); };
@@ -400,7 +408,11 @@ private:
                 return;
             }
             if (w.type!=Type::tiles) return;
+#ifdef XN_TEST_HOST
+            auto grid=detail::mountTiles(w);
+#else
             auto grid=detail::tileFactory.load(std::memory_order_relaxed)(w);
+#endif
             grid->changed=[this,id=w.id]{ if (form.onChange) form.onChange(*this,id); };
             grid->activated=[this,id=w.id]{ if (form.onAction) form.onAction(*this,id); };
             grid->invalidate=[this,i=static_cast<int>(controls.size()-1)]{ host.redrawItem(i); };
@@ -493,6 +505,7 @@ private:
                     content.items.push_back({utf8(w.options[i]),true,enabled,0,header.naturalHeight,
                         selected?p.selection:p.surface,selected?p.onSelection:p.text,selected?p.accent:p.border});
                     auto& item=content.items.back(); item.tab=true; item.selected=selected;
+                    if (i<w.tabIcons.size() && w.tabIcons[i]) {item.icon=w.tabIcons[i];item.iconSize=px(16);}
                     bar.children.push_back(std::move(header));
                 }
                 node.children.push_back(std::move(bar));
@@ -623,9 +636,18 @@ private:
             return node;
         };
         content.root=append(append,form.content,false,true);
+        for (size_t i=0;i<controls.size();++i) content.items.at(i).id=controls[i]->id;
         host.present(content);
     }
 };
+#ifdef XN_TEST_HOST
+}
+std::unique_ptr<FormView> mountTestForm(Form form,desktop::Window& window) {
+    auto view=std::make_unique<BasicView>(std::move(form),window);
+    view->start(true);
+    return view;
+}
+#else
 bool supported(const Widget& w) {
     if (detail::isDesktopCollection(w.type)) {
         auto mount=detail::collectionFactory.load(std::memory_order_relaxed);
@@ -677,4 +699,5 @@ int runForm(Form form,desktop::Window* owner) {
 }
 int run(Form form) { return runForm(std::move(form),nullptr); }
 int FormView::showDialog(Form form) { return run(std::move(form)); }
+#endif
 }

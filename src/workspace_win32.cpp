@@ -1,4 +1,6 @@
 #include "dock.hpp"
+#include "surface_keys.hpp"
+#include "icon_win32.hpp"
 #include "dock_tab.hpp"
 #include "dock_overlay_win32.hpp"
 #include "divider_win32.hpp"
@@ -46,6 +48,8 @@ struct Host {
     ui::win32::Appearance appearance{};
     ui::Theme theme;
     Node root;
+    SurfaceKeys keyboard;
+    wchar_t lead=0;
     PanelId focusPanel = 0, capturedPanel = 0;
     MouseButton capturedButton = MouseButton::none;
     struct Bar { std::unique_ptr<ui::win32::Divider> divider; Node* node = nullptr; };
@@ -268,10 +272,26 @@ void label(HDC dc, Rect r, const wchar_t* value, ui::Color color, UINT align = D
 
 class PanelCanvas final : public Canvas {
 public:
+    using Canvas::overlay;
     PanelCanvas(HDC dc, Rect body) : dc_(dc), body_(body) {}
     double pixelScale() const override {
         SIZE size{};
         return GetViewportExtEx(dc_,&size) ? size.cx/96. : 1.;
+    }
+    bool overlay(int x,int y,int w,int h,const ui::IconRaster& raster) override {
+        if (!raster.valid() || w<=0 || h<=0) return false;
+        auto bitmap=ui::win32::alphaBitmap(raster,raster.width,raster.height,raster.width,raster.height);
+        if (!bitmap) return false;
+        auto src=CreateCompatibleDC(dc_);
+        bool ok=false;
+        if (src) {
+            auto old=SelectObject(src,bitmap);
+            ok=GdiAlphaBlend(dc_,body_.x+x,body_.y+y,w,h,src,0,0,raster.width,raster.height,
+                {AC_SRC_OVER,0,255,AC_SRC_ALPHA})!=FALSE;
+            SelectObject(src,old);DeleteDC(src);
+        }
+        DeleteObject(bitmap);
+        return ok;
     }
     bool blit(int x,int y,int w,int h,const ui::IconRaster& raster) override {
         if (!raster.valid() || w<=0 || h<=0) return false;
@@ -341,8 +361,11 @@ void Session::paint(Host& h, HDC dc) {
             const auto ink=painted ? art->tabs.text[row] : active ? palette.onSelection : palette.text;
             const auto close=tabCloseBounds(tab,tabClose.enabled(panel,menuPanels));
             if (close.w) tab.w=close.x-tab.x;
-            label(dc,tab,definition.title.c_str(),ink,DT_CENTER);
             PanelCanvas canvas(dc,{});
+            if (definition.icon && tab.w>=32 && canvas.overlay(tab.x+5,tab.y+(tab.h-16)/2,16,16,*definition.icon)) {
+                tab.x+=24;tab.w-=26;
+            }
+            label(dc,tab,definition.title.c_str(),ink,DT_CENTER);
             drawCloseMark(close,drag.closing && drag.panel==panel && drag.closeInside,
                 [&](int x,int y,int xx,int yy){ canvas.line(x,y,xx,yy,ink); });
         }
@@ -466,7 +489,7 @@ void Session::updateTitle(Host& h) {
         Node* group = h.root.findPanel(h.focusPanel);
         if (!group || group->active != h.focusPanel) {
             cancelInput(h);
-            h.focusPanel = 0;
+            h.keyboard.focus(nullptr); h.focusPanel = 0;
         }
     }
     mountPanels(h, h.root);
@@ -722,7 +745,7 @@ void Session::press(Host& h, POINT screen, bool doubleClick) {
         return;
     }
     // Closing a background tab preserves the current editor's keyboard focus.
-    h.focusPanel=0;
+    h.keyboard.focus(nullptr); h.focusPanel=0;
     SetFocus(h.hwnd);
     for (const Area& a : areas(h)) {
         if (!a.bounds.contains(p)) continue;
@@ -779,14 +802,15 @@ bool Session::surfaceInput(Host& h, SurfaceInput event, POINT screen) {
         const Rect body{a.bounds.x, a.bounds.y + tabHeight, a.bounds.w, a.bounds.h - tabHeight};
         if (!target && !body.contains(p)) continue;
         auto* surface = std::get_if<Surface>(&panels.at(id).definition.content);
-        if (!surface || !surface->onInput) return false;
+        if (!surface || (!surface->onInput && !surface->onKeyboard)) return false;
         event.x = p.x - body.x;
         event.y = p.y - body.y;
         event.width = body.w;
         event.height = body.h;
         event.ctrl = GetKeyState(VK_CONTROL) < 0;
         event.shift = GetKeyState(VK_SHIFT) < 0;
-        if (down) { SetFocus(h.hwnd); h.focusPanel = id; }
+        if (down) { SetFocus(h.hwnd); h.focusPanel = id; if (h.keyboard.focus(surface)) redraw(&h); }
+        if (!surface->onInput) return false;
         if (event.kind == InputKind::up && h.capturedPanel && event.button != h.capturedButton) return true;
         const bool consumed = surface->onInput(event);
         if (down && consumed && h.hwnd && h.focusPanel == id) {
@@ -806,11 +830,17 @@ bool Session::surfaceInput(Host& h, SurfaceInput event, POINT screen) {
 }
 
 Key surfaceKey(WPARAM key) {
-    if (key >= 'A' && key <= 'Z') return static_cast<Key>(key);
+    if ((key >= 'A' && key <= 'Z') || (key>='0' && key<='9') || (key>=VK_F1 && key<=VK_F12)) return static_cast<Key>(key);
     switch (key) {
     case VK_ESCAPE: return Key::escape;
     case VK_DELETE: return Key::erase;
     case VK_INSERT: return Key::insert;
+    case VK_PRIOR: return Key::pageUp;
+    case VK_NEXT: return Key::pageDown;
+    case VK_SHIFT: return Key::shift;
+    case VK_MENU: return Key::alt;
+    case VK_CONTROL: return Key::control;
+    case VK_LWIN: case VK_RWIN: return Key::meta;
     case VK_LEFT: return Key::left;
     case VK_RIGHT: return Key::right;
     case VK_UP: return Key::up;
@@ -1083,7 +1113,25 @@ LRESULT Session::message(Host* h, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (surfaceInput(*h, e, {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)})) return 0;
         break;
     }
-    case WM_KEYDOWN: {
+    case WM_CHAR:
+        if (h->keyboard.active()) {
+            wchar_t ch=wchar_t(wp);
+            if (ch>=0xd800 && ch<=0xdbff) {h->lead=ch;return 0;}
+            KeyboardEvent text{KeyboardKind::text};
+            if (h->lead && ch>=0xdc00 && ch<=0xdfff) text.text+=h->lead;
+            h->lead=0; text.text+=ch;
+            if (h->keyboard.send(text)) {redraw(h);return 0;}
+        }
+        break;
+    case WM_KEYUP: case WM_SYSKEYUP:
+    case WM_SYSKEYDOWN: case WM_KEYDOWN: {
+        const bool up=msg==WM_KEYUP || msg==WM_SYSKEYUP;
+        unsigned scan=(unsigned(lp)>>16)&511;
+        if (!scan) scan=512+unsigned(wp);
+        if (h->keyboard.send({up?KeyboardKind::release:KeyboardKind::press,surfaceKey(wp),scan,
+            GetKeyState(VK_CONTROL)<0,GetKeyState(VK_SHIFT)<0,GetKeyState(VK_MENU)<0,
+            GetKeyState(VK_LWIN)<0 || GetKeyState(VK_RWIN)<0})) {redraw(h);return 0;}
+        if (up || msg==WM_SYSKEYDOWN) break;
         if (wp == VK_ESCAPE && h->capturedPanel) { cancelInput(*h); return 0; }
         SurfaceInput e{InputKind::key};
         e.key = surfaceKey(wp);
@@ -1091,7 +1139,12 @@ LRESULT Session::message(Host* h, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (wp == VK_ESCAPE) cancelDrag();
         break;
     }
+    case WM_SETFOCUS:
+        if (h->focusPanel && h->keyboard.focus(std::get_if<Surface>(&panels.at(h->focusPanel).definition.content))) redraw(h);
+        break;
     case WM_KILLFOCUS:
+        h->lead=0;
+        if (h->keyboard.focus(nullptr)) redraw(h);
         cancelInput(*h);
         break;
     case WM_ACTIVATEAPP:
@@ -1219,7 +1272,7 @@ bool Session::setVisible(PanelId id, bool visible) {
     if (visible == !group->hidden.count(id)) return true;
     cancelDrag();
     cancelInput(*host);
-    if (visible || host->focusPanel==id) host->focusPanel=0;
+    if (visible || host->focusPanel==id) {host->keyboard.focus(nullptr);host->focusPanel=0;}
     group->setTabVisible(id,visible);
     updateTitle(*host);
     syncHostVisibility(*host);
@@ -1273,7 +1326,7 @@ bool Session::resetLayout() {
     if (monitors.empty()) return false;
     cancelDrag();
     std::vector<Host*> previous;
-    for (auto& h : hosts) if (h.hwnd) { cancelInput(h); h.focusPanel = 0; previous.push_back(&h); }
+    for (auto& h : hosts) if (h.hwnd) { cancelInput(h); h.keyboard.focus(nullptr); h.focusPanel = 0; previous.push_back(&h); }
     if (previous.empty()) return false;
     Host& main = *previous.front();
     std::vector<Host*> next{&main};
@@ -1415,7 +1468,7 @@ int Session::run(std::vector<std::vector<PanelId>> windows, const WorkspaceEvent
     if (layoutReady && !failed && !result && events.onClosing) events.onClosing();
     if (!failed && !result && !layoutFile.empty() && !saveLayout()) failed = true;
     layoutReady = false;
-    for (Host& h : hosts) if (h.hwnd) { cancelInput(h); DestroyWindow(h.hwnd); }
+    for (Host& h : hosts) if (h.hwnd) { cancelInput(h); h.keyboard.focus(nullptr); DestroyWindow(h.hwnd); }
     for (auto& entry : panels) entry.second.view.reset();
     hosts.clear();
     callbacks.events=nullptr;

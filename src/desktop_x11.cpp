@@ -865,7 +865,7 @@ void X11Window::paint() {
         if (item.icon) {
             const int size = std::min({item.iconSize, w, item.height});
             const int inset = item.iconOnly ? (w - size) / 2 : std::min((w-size)/2, content_.fontSize/2);
-            paintIcon(item, x+inset, size, background, skinned ? &art->buttons : nullptr, row, w);
+            paintIcon(item, x+inset, size, background, skinned ? atlas : nullptr, row, w);
             textInset = inset + size + content_.fontSize/2;
         }
         if (item.iconOnly || !font_ || !draw_) continue;

@@ -1,7 +1,7 @@
 #pragma once
 #include "xn/menu.hpp"
 
-#include "xn/theme.hpp"
+#include "xn/icon.hpp"
 #include "xn/split.hpp"
 #include <functional>
 #include <memory>
@@ -26,18 +26,6 @@ struct BoxLayout {
     int padding = 0, minWidth = 0, minHeight = 0;
     int maxWidth = 0, maxHeight = 0; // Zero means unlimited. Dimensions include padding.
     Align horizontal = Align::stretch, vertical = Align::stretch;
-};
-struct IconRaster {
-    int width = 0, height = 0;
-    std::vector<std::uint32_t> pixels; // Row-major, straight-alpha 0xAARRGGBB.
-    bool valid() const {
-        return width>0 && height>0 && pixels.size()/size_t(width)==size_t(height) && pixels.size()%size_t(width)==0;
-    }
-};
-struct Icon : IconRaster {
-    std::vector<IconRaster> variants;
-    // Choose the smallest valid raster at least as large as the target, or the largest available.
-    const IconRaster* rasterFor(int targetPixels) const;
 };
 struct Shortcut {
     wchar_t key = 0; // Latin A-Z or 0-9.
@@ -163,6 +151,7 @@ struct Widget {
     std::function<void(MenuPoint)> onContext;
     bool mixed = false; // Check boxes only. User input resolves mixed to checked.
     bool clearOnEscape = false; // Clear a nonempty single-line text field before dialog cancellation.
+    std::vector<std::shared_ptr<const Icon>> tabIcons;
     bool showsIconOnly() const { return iconOnly && icon && icon->rasterFor(1); }
 };
 
@@ -187,6 +176,7 @@ Widget scrollArea(Widget content, int minViewportHeight = 72, Id id = 0);
 struct TabPage {
     std::wstring title;
     Widget content;
+    std::shared_ptr<const Icon> icon;
 };
 // Pages keep their controls while hidden. Invalid initial selection opens the first page.
 // An empty group has no selection. A zero id makes the group anonymous.

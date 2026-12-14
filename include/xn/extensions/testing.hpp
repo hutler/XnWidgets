@@ -1,0 +1,57 @@
+#pragma once
+#include "xn/ui.hpp"
+#include "xn/surface.hpp"
+
+namespace xn::testing {
+struct Metrics {
+    int width=640,height=480,dpi=96,characterWidth=8,lineHeight=14;
+    // Optional monochrome glyph, sampled at logical pixel coordinates.
+    std::function<bool(char32_t,int,int)> ink;
+};
+struct Rect { int x,y,width,height; };
+class RasterCanvas final : public dock::Canvas {
+public:
+    explicit RasterCanvas(Metrics metrics={});
+    const ui::IconRaster& image() const { return image_; }
+    double pixelScale() const override { return metrics_.dpi/96.; }
+    using Canvas::overlay;
+    bool overlay(int,int,int,int,const ui::IconRaster&) override;
+    bool blit(int,int,int,int,const ui::IconRaster&) override;
+    void fill(int,int,int,int,ui::Color) override;
+    void text(int,int,int,int,std::wstring_view,ui::Color) override;
+private:
+    Metrics metrics_;
+    ui::IconRaster image_;
+    bool draw(int,int,int,int,const ui::IconRaster*,ui::Color,bool);
+};
+
+class Session {
+public:
+    explicit Session(ui::Form form,Metrics metrics={});
+    ~Session();
+    ui::FormView& view();
+    void resize(Metrics);
+    std::optional<Rect> bounds(ui::Id) const;
+    bool clipped(ui::Id) const;
+    ui::Id focus() const;
+    bool tab(bool backwards=false);
+    bool edit(ui::Id,const std::wstring&);
+    bool click(ui::Id);
+    bool closed() const;
+    ui::IconRaster snapshot() const;
+private:
+    struct Host;
+    std::unique_ptr<Host> host_;
+};
+class SurfaceSession {
+public:
+    explicit SurfaceSession(dock::Surface surface);
+    ~SurfaceSession();
+    bool focus(bool);
+    bool send(dock::KeyboardEvent);
+    bool send(const dock::SurfaceInput&);
+private:
+    struct State;
+    std::unique_ptr<State> state_;
+};
+}

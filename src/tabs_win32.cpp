@@ -1,4 +1,5 @@
 #include "tabs_win32.hpp"
+#include "icon_win32.hpp"
 #include "actions_win32.hpp"
 #include <commctrl.h>
 
@@ -60,6 +61,29 @@ bool TabPages::create(HWND parent, int nativeId, const Widget& w) {
     const bool valid = w.selectedIndex >= 0 && static_cast<size_t>(w.selectedIndex) < pages.size();
     select(valid ? w.selectedIndex : 0);
     return true;
+}
+
+TabPages::~TabPages() { if (images) ImageList_Destroy(images); }
+void TabPages::updateIcons(const Widget& w,int size) {
+    if (size==side || size<=0) return;
+    if (std::none_of(w.tabIcons.begin(),w.tabIcons.end(),[](auto& p){return bool(p);})) return;
+    auto list=ImageList_Create(size,size,ILC_COLOR32,int(w.tabIcons.size()),1);
+    if (!list) return;
+    TabCtrl_SetImageList(header,list);
+    if (images) ImageList_Destroy(images);
+    images=list;
+    side=size;
+    for (size_t i=0;i<w.tabIcons.size();++i) if (auto& icon=w.tabIcons[i]) {
+        auto raster=icon->rasterFor(side);
+        if (!raster) continue;
+        auto bitmap=iconBitmap(*raster,side,side,side);
+        if (!bitmap) continue;
+        TCITEMW item{};
+        item.mask=TCIF_IMAGE;
+        item.iImage=ImageList_Add(images,bitmap,nullptr);
+        DeleteObject(bitmap);
+        SendMessageW(header,TCM_SETITEMW,i,reinterpret_cast<LPARAM>(&item));
+    }
 }
 
 int TabPages::selected() const { return TabCtrl_GetCurSel(header); }

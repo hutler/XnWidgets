@@ -1,0 +1,151 @@
+#include "xn/extensions/testing.hpp"
+#include "desktop_host.hpp"
+#include "surface_keys.hpp"
+#include <codecvt>
+#include <locale>
+#include <stdexcept>
+
+namespace xn::ui { std::unique_ptr<FormView> mountTestForm(Form,desktop::Window&); }
+namespace xn::testing {
+namespace {
+using Codec=std::conditional_t<sizeof(wchar_t)==2,std::codecvt_utf8_utf16<wchar_t>,std::codecvt_utf8<wchar_t>>;
+using Text=std::wstring_convert<Codec>;
+int count(const std::string& s) {
+    return int(std::count_if(s.begin(),s.end(),[](unsigned char c){return (c&192)!=128;}));
+}
+}
+struct Session::Host : desktop::Window {
+    Metrics m;
+    desktop::Content content;
+    int current=-1;
+    bool done=false;
+    std::unique_ptr<ui::FormView> mounted;
+    void close() override { done=true; }
+    void topmost(bool) override {}
+    void setTitle(const std::string&) override {}
+    void redrawItem(int) override {}
+    void focus(int i) override { current=i; }
+    int focusedItem() const override { return current; }
+    void present(const desktop::Content& c) override { content=c; layout(); }
+    void layout() {
+        if (m.width<=0 || m.height<=0 || m.dpi<=0 || m.characterWidth<=0 || m.lineHeight<=0)
+            throw std::invalid_argument("Invalid form metrics");
+        content.fontSize=m.lineHeight;
+        content.measure(content.root,[&](const std::string& s){return count(s)*m.characterWidth;});
+        content.arrange(m.width,m.height);
+        if (current>=0 && !enabled(current)) current=-1;
+    }
+    int find(ui::Id id) const {
+        for (int i=0;i<int(content.items.size());++i) {
+            auto& item=content.items[i];
+            if (id>0 && item.id==id && item.visible && (!item.tab || item.selected)) return i;
+        }
+        return -1;
+    }
+    bool enabled(int i) const {
+        if (done || i<0 || i>=int(content.items.size())) return false;
+        auto& t=content.items[i];
+        return t.visible && t.enabled && !t.stepButton && (!t.tab || t.selected) &&
+            (t.button || t.editable || t.combo || t.slider || t.collection || t.tiles || t.divider || t.checkbox || t.radio);
+    }
+    desktop::FormRect visible(const desktop::Item& t) const {
+        auto r=t.rect().inside({0,0,m.width,m.height});
+        return t.port<0 ? r : r.inside(content.ports[t.port].clip);
+    }
+};
+Session::Session(ui::Form f,Metrics metrics):host_(std::make_unique<Host>()) {
+    host_->m=std::move(metrics);
+    host_->mounted=ui::mountTestForm(std::move(f),*host_);
+}
+Session::~Session()=default;
+ui::FormView& Session::view(){ return *host_->mounted; }
+void Session::resize(Metrics m){ host_->m=std::move(m);host_->layout(); }
+std::optional<Rect> Session::bounds(ui::Id id) const {
+    int i=host_->find(id);
+    if (i<0) return {};
+    auto r=host_->content.items[i].rect();
+    return Rect{r.x,r.y,r.w,r.h};
+}
+bool Session::clipped(ui::Id id) const {
+    int i=host_->find(id);
+    if (i<0) return false;
+    auto& t=host_->content.items[i];
+    auto r=host_->visible(t);
+    return r.w<t.width || r.h<t.height || (!t.iconOnly && (count(t.text)*host_->m.characterWidth+t.iconSize>r.w ||
+        (!t.text.empty() && host_->m.lineHeight>r.h)));
+}
+ui::Id Session::focus() const {
+    return host_->current<0 ? 0 : host_->content.items.at(host_->current).id;
+}
+bool Session::tab(bool back) {
+    int n=int(host_->content.items.size());
+    for (int step=1;step<=n;++step) {
+        int i=((host_->current<0 && back ? 0 : host_->current)+n+(back ? -step : step))%n;
+        if (host_->enabled(i)) {host_->focus(i);return true;}
+    }
+    return false;
+}
+bool Session::edit(ui::Id id,const std::wstring& s) {
+    int i=host_->find(id);
+    if (!host_->enabled(i)) return false;
+    auto& t=host_->content.items[i];
+    if (!t.editable || (t.maxLength>0 && s.size()>size_t(t.maxLength))) return false;
+    host_->focus(i);
+    auto value=Text{}.to_bytes(s);
+    t.text=value;
+    host_->edited(i,value);
+    return true;
+}
+bool Session::click(ui::Id id) {
+    int i=host_->find(id);
+    if (!host_->enabled(i)) return false;
+    host_->focus(i);
+    host_->activate(i);
+    return true;
+}
+bool Session::closed() const { return host_->done; }
+ui::IconRaster Session::snapshot() const {
+    auto& m=host_->m;
+    RasterCanvas c(m);
+    c.fill(0,0,m.width,m.height,host_->content.background);
+    for (auto& t:host_->content.items) if (t.visible) {
+        auto r=host_->visible(t);
+        if (!r.w || !r.h) continue;
+        c.fill(r.x,r.y,r.w,r.h,t.background);
+        int side=t.icon ? std::min({t.iconSize,r.h,r.w}) : 0;
+        if (side) c.overlay(r.x,r.y,side,side,*t.icon);
+        if (!t.iconOnly) c.text(r.x+side,r.y,r.w-side,r.h,Text{}.from_bytes(t.text),t.foreground);
+        if (host_->current>=0 && &t==&host_->content.items[host_->current])
+            c.fill(r.x,r.y+r.h-1,r.w,1,host_->content.accent);
+    }
+    return c.image();
+}
+struct SurfaceSession::State {
+    dock::Surface surface;
+    dock::detail::SurfaceKeys keys;
+    bool captured=false;
+};
+SurfaceSession::SurfaceSession(dock::Surface surface):state_(std::make_unique<State>()){state_->surface=std::move(surface);}
+SurfaceSession::~SurfaceSession()=default;
+bool SurfaceSession::focus(bool active) {
+    bool dirty=state_->keys.focus(active ? &state_->surface : nullptr);
+    if (!active && state_->captured) dirty|=send(dock::SurfaceInput{dock::InputKind::cancel});
+    return dirty;
+}
+bool SurfaceSession::send(dock::KeyboardEvent event) {
+    auto& keys=state_->keys;
+    if (keys.send(event)) return true;
+    if (keys.active() && event.kind==dock::KeyboardKind::press) {
+        dock::SurfaceInput e{dock::InputKind::key};
+        e.key=event.key;e.ctrl=event.ctrl;e.shift=event.shift;
+        return send(e);
+    }
+    return false;
+}
+bool SurfaceSession::send(const dock::SurfaceInput& e) {
+    bool handled=state_->surface.onInput && state_->surface.onInput(e);
+    if (e.kind==dock::InputKind::down && handled) state_->captured=true;
+    if (e.kind==dock::InputKind::up || e.kind==dock::InputKind::cancel) state_->captured=false;
+    return handled;
+}
+}

@@ -95,7 +95,7 @@ struct Session {
                 const auto tab=tabBounds(a,index++,platform->chromePixels(140),height);
                 const auto& definition=panels.at(panel);
                 tabs.push_back({tab,panel,definition.title,panel==a.group->active,{},
-                                tabCloseBounds(tab,tabClose.enabled(panel,menuPanels))});
+                                tabCloseBounds(tab,tabClose.enabled(panel,menuPanels)),definition.icon});
             }
             tabs[first].strip = {a.bounds.x, a.bounds.y, a.bounds.w, height};
             auto panel = a.group->active;

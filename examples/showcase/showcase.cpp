@@ -153,7 +153,7 @@ int gallery(Workspace& app,WorkspaceEvents& labEvents,const std::filesystem::pat
         return f;
     };
     auto add=[&](const Example& item) {
-        auto panel=[&](auto content){return app.addPanel({item.page,item.name,std::move(content)});};
+        auto panel=[&](auto content){return app.addPanel({item.page,item.name,std::move(content),illustration(item.page)});};
         switch(item.page) {
         case lab: case image:return true; // Already mounted by withLab.
         case menus:return panel(menuPage());

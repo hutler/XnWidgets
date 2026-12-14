@@ -1,4 +1,6 @@
 #include "workspace_desktop_host.hpp"
+#include "surface_keys.hpp"
+#include "text_x11.hpp"
 #include "popup_x11.hpp"
 #include "skin_x11.hpp"
 #include "contrast_x11.hpp"
@@ -31,6 +33,8 @@ class X11Host final : public DesktopHost {
     struct Child {
         ::Window window; int host; Surface* surface; ui::Palette palette; Time down=0; int downX=0,downY=0;
         MouseButton lastButton=MouseButton::none;
+        SurfaceKeys keys;
+        std::unique_ptr<desktop::TextServices> text;
     };
     Display* display_;
     X11Placement placement_;
@@ -98,6 +102,13 @@ class X11Host final : public DesktopHost {
         XWindowAttributes a{}; XGetWindowAttributes(display_,child.window,&a);
         input.width=int(a.width/scale_); input.height=int(a.height/scale_);
         unsigned flags=0;
+        if (child.text && (e.type==FocusIn || e.type==FocusOut || e.type==UnmapNotify)) {
+            if (e.type!=UnmapNotify && e.xfocus.mode!=NotifyNormal) return;
+            child.text->focus(e.type==FocusIn);
+            if (child.keys.focus(e.type==FocusIn?child.surface:nullptr)) paintChild(child);
+            if (e.type==FocusIn) return;
+            if (e.type==FocusOut) XUngrabPointer(display_,CurrentTime);
+        }
         if (e.type==KeyPress && child.surface->contextMenu) {
             const auto key=XLookupKeysym(&e.xkey,0);
             if (key==XK_Menu || (key==XK_F10 && (e.xkey.state&ShiftMask))) {
@@ -126,10 +137,17 @@ class X11Host final : public DesktopHost {
         } else if (e.type==MotionNotify) {
             input.kind=InputKind::move; flags=e.xmotion.state;
             input.x=int(e.xmotion.x/scale_); input.y=int(e.xmotion.y/scale_);
-        } else if (e.type==KeyPress) {
+        } else if (e.type==KeyPress || e.type==KeyRelease) {
+            if (e.type==KeyRelease && XEventsQueued(display_,QueuedAfterReading)) {
+                XEvent next{};XPeekEvent(display_,&next);
+                if (next.type==KeyPress && next.xkey.time==e.xkey.time && next.xkey.window==child.window &&
+                    next.xkey.keycode==e.xkey.keycode) return;
+            }
             flags=e.xkey.state; input.kind=InputKind::key;
             auto sym=XLookupKeysym(&e.xkey,0);
-            if (sym>=XK_a && sym<=XK_z) input.key=static_cast<Key>('A'+sym-XK_a);
+            if (sym>=XK_F1 && sym<=XK_F12) input.key=static_cast<Key>(int(Key::f1)+sym-XK_F1);
+            else if (sym>=XK_0 && sym<=XK_9) input.key=static_cast<Key>(sym);
+            else if (sym>=XK_a && sym<=XK_z) input.key=static_cast<Key>('A'+sym-XK_a);
             else switch(sym) {
                 case XK_Escape: input.key=Key::escape; break; case XK_Delete: input.key=Key::erase; break;
                 case XK_Left: input.key=Key::left; break; case XK_Right: input.key=Key::right; break;
@@ -137,8 +155,25 @@ class X11Host final : public DesktopHost {
                 case XK_Home: input.key=Key::home; break; case XK_End: input.key=Key::end; break;
                 case XK_Return: input.key=Key::enter; break; case XK_Insert: input.key=Key::insert; break;
                 case XK_BackSpace: input.key=Key::backspace; break; case XK_space: input.key=Key::space; break;
-                case XK_Tab: input.key=Key::tab; break;
+                case XK_Tab: case XK_ISO_Left_Tab: input.key=Key::tab; break;
+                case XK_Page_Up: input.key=Key::pageUp; break; case XK_Page_Down: input.key=Key::pageDown; break;
+                case XK_Shift_L: case XK_Shift_R: input.key=Key::shift;break;
+                case XK_Control_L: case XK_Control_R: input.key=Key::control;break;
+                case XK_Alt_L: case XK_Alt_R: input.key=Key::alt;break;
+                case XK_Super_L: case XK_Super_R: input.key=Key::meta;break;
             }
+            bool used=child.keys.send({e.type==KeyPress?KeyboardKind::press:KeyboardKind::release,
+                input.key,e.xkey.keycode,bool(flags&ControlMask),bool(flags&ShiftMask),bool(flags&Mod1Mask),bool(flags&Mod4Mask)});
+            bool dirty=used;
+            if (child.text && e.type==KeyPress && !(flags&ControlMask)) {
+                KeyboardEvent text{KeyboardKind::text};
+                auto value=child.text->lookup(e.xkey,sym);
+                try { text.text=std::wstring_convert<std::codecvt_utf8<wchar_t>>{}.from_bytes(value); }
+                catch (const std::range_error&) {}
+                dirty|=child.keys.send(std::move(text));
+            }
+            if (dirty) paintChild(child);
+            if (used || e.type==KeyRelease) return;
         } else if (e.type!=FocusOut && e.type!=UnmapNotify) return;
         input.ctrl=flags&ControlMask; input.shift=flags&ShiftMask;
         auto* surface=child.surface;
@@ -176,7 +211,11 @@ class X11Host final : public DesktopHost {
             const int inset = chromePixels(5);
             const auto ink=skinned ? art->tabs.text[row] : 0xffffff;
             const int end=tab.close.w ? tab.close.x : r.x+r.w;
-            canvas.text(r.x+inset,r.y,end-r.x-inset,r.h,tab.title,ink);
+            int left=r.x+inset;
+            const int side=chromePixels(16);
+            if (tab.icon && end-left>=side+2*inset && canvas.overlay(left,r.y+(r.h-side)/2,side,side,*tab.icon))
+                left+=side+inset;
+            if (end>left) canvas.text(left,r.y,end-left,r.h,tab.title,ink);
             drawCloseMark(tab.close,pressedClose==tab.panel,
                 [&](int x,int y,int xx,int yy){ canvas.line(x,y,xx,yy,ink); });
         }
@@ -437,10 +476,12 @@ public:
         if (children_.empty()) menuPalette_=palette;
         const auto w=XCreateSimpleWindow(display_,hosts_.at(host).window,0,0,1,1,0,0,0);
         if (!w) return false;
-        if (surface) XSelectInput(display_,w,ExposureMask|ButtonPressMask|ButtonReleaseMask|KeyPressMask|
+        if (surface) XSelectInput(display_,w,ExposureMask|ButtonPressMask|ButtonReleaseMask|KeyPressMask|KeyReleaseMask|
                                    PointerMotionMask|FocusChangeMask|StructureNotifyMask);
         else XSelectInput(display_,w,KeyPressMask);
-        children_.emplace(panel,Child{w,host,surface,palette}); return true;
+        auto& child=children_.emplace(panel,Child{w,host,surface,palette}).first->second;
+        if (surface && surface->onKeyboard) child.text=std::make_unique<desktop::TextServices>(display_,w);
+        return true;
     }
     void place(PanelId panel,int host,Rect r,bool show) override {
         auto& child=children_.at(panel);
@@ -473,7 +514,8 @@ public:
     }
     void destroyChild(PanelId id) override {
         auto window=children_.at(id).window;
-        popup_.closeFor(window); XDestroyWindow(display_,window); children_.erase(id);
+        children_.at(id).keys.focus(nullptr);
+        popup_.closeFor(window); children_.erase(id); XDestroyWindow(display_,window);
     }
     void dispatchUntil(std::chrono::steady_clock::time_point deadline) override {
         using namespace std::chrono;

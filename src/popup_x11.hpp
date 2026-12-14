@@ -26,6 +26,7 @@ class XCanvas final : public Canvas {
         return it->second;
     }
 public:
+    using Canvas::overlay;
     XCanvas(Display* d,Drawable target,GC gc,XftFont* font,double scale) :
         d_(d),target_(target),gc_(gc),draw_(XftDrawCreate(d,target,DefaultVisual(d,DefaultScreen(d)),DefaultColormap(d,DefaultScreen(d)))),
         font_(font),scale_(scale) {}
@@ -34,6 +35,36 @@ public:
         for (auto& entry:colors_) XftColorFree(d_,DefaultVisual(d_,DefaultScreen(d_)),DefaultColormap(d_,DefaultScreen(d_)),&entry.second);
     }
     double pixelScale() const override { return scale_; }
+    bool overlay(int x,int y,int w,int h,const ui::IconRaster& raster) override {
+        if (!raster.valid() || w<=0 || h<=0) return false;
+        ::Window root; int ox,oy; unsigned tw,th,border,depth;
+        if (!XGetGeometry(d_,target_,&root,&ox,&oy,&tw,&th,&border,&depth)) return false;
+        int left=px(x),top=px(y),right=px(x+w),bottom=px(y+h);
+        const int x0=std::max(0,left),y0=std::max(0,top);
+        const int dw=std::min(int(tw),right)-x0,dh=std::min(int(th),bottom)-y0;
+        if (dw<=0 || dh<=0) return true;
+        auto* visual=DefaultVisual(d_,DefaultScreen(d_));
+        if (visual->c_class!=TrueColor) return false;
+        auto* image=XGetImage(d_,target_,x0,y0,dw,dh,AllPlanes,ZPixmap);
+        if (!image) return false;
+        for (int j=0;j<dh;++j) for (int i=0;i<dw;++i) {
+            auto row=size_t(y0+j-top)*raster.height/(bottom-top);
+            auto argb=raster.pixels[row*raster.width+size_t(x0+i-left)*raster.width/(right-left)];
+            unsigned a=argb>>24;
+            if (!a) continue;
+            auto bg=XGetPixel(image,i,j);
+            auto mix=[&](unsigned long mask,int shift) {
+                unsigned long unit=mask&-mask;
+                if (!unit) return 0ul;
+                unsigned long max=mask/unit,src=(((argb>>shift)&255)*max+127)/255;
+                return unit*((src*a+(bg&mask)/unit*(255-a)+127)/255);
+            };
+            XPutPixel(image,i,j,mix(visual->red_mask,16)|mix(visual->green_mask,8)|mix(visual->blue_mask,0));
+        }
+        XPutImage(d_,target_,gc_,image,0,0,x0,y0,dw,dh);
+        XDestroyImage(image);
+        return true;
+    }
     bool blit(int x,int y,int w,int h,const ui::IconRaster& raster) override {
         if (!raster.valid() || w<=0 || h<=0) return false;
         desktop::drawRaster(d_,target_,gc_,raster,px(x),px(y),px(x+w)-px(x),px(y+h)-px(y),

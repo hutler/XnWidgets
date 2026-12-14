@@ -224,7 +224,13 @@ void Control::paintTabs(HDC dc) const {
         const bool skinned=drawAtlas(dc,r,art,row,artScale());
         if (!skinned) fill(r,paint.background);
         SetTextColor(dc,native(skinned ? art->text[row] : paint.text));
-        DrawTextW(dc, widget->options[i].c_str(), -1, &r, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+        RECT caption=r;
+        const int side=std::lround(16*artScale());
+        if (size_t(i)<widget->tabIcons.size() && widget->tabIcons[i] && r.right-r.left>=2*side) {
+            drawIcon(dc,*widget->tabIcons[i],r.left+side/2,(r.bottom-side)/2,side);
+            caption.left+=side+side/2;
+        }
+        DrawTextW(dc, widget->options[i].c_str(), -1, &caption, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
         if (!skinned && (state.checked || state.hover))
             fill({r.left, client.bottom - underline, r.right, client.bottom}, state.checked ? paint.accent : paint.border);
         if (state.focused && !(SendMessageW(window, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS)) {

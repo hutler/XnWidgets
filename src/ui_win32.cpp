@@ -712,6 +712,7 @@ void Dialog::measure(Item& item, HDC dc, int lineHeight) {
     }
     if (item.tabs) {
         if (item.children.empty()) { item.minimum = {}; return; }
+        item.tabs->updateIcons(w,px(16));
         TabCtrl_SetPadding(item.window, px(12), px(6));
         RECT tab{};
         TabCtrl_GetItemRect(item.window, 0, &tab);

@@ -16,6 +16,7 @@ struct Panel {
     PanelId id;
     std::wstring title;
     std::variant<ui::Form, Surface, NativePanel> content;
+    std::shared_ptr<const ui::Icon> icon;
 };
 
 namespace detail { struct Session; }

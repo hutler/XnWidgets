@@ -19,6 +19,7 @@ struct DesktopTab {
     Rect bounds; PanelId panel; std::wstring title; bool active;
     Rect strip{}; // The first visible tab carries the full header bounds for its group.
     Rect close{};
+    std::shared_ptr<const ui::Icon> icon;
 };
 
 struct ScreenPoint { double x, y; }; // AppKit global points can fall between logical pixels.
