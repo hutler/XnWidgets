@@ -48,3 +48,29 @@ Keep a cache per source on the UI thread. The key combines the rounded physical 
 The reader accepts a static UI subset. Use a positive viewBox or unitless width and height. It reads groups, paths (M L H V C S Q T A Z and relative forms), lines, circles, ellipses, polylines, polygons and rectangles with equal corner radii. Supported transforms are matrix, translate, scale and rotate. Use presentation attributes for fill, stroke, width, joins, caps and fill rule. Supported colors are #RGB, #RRGGBB, black, white, currentColor and none. Solid colors accept fill-opacity or stroke-opacity. Declare userSpaceOnUse linear and centered radial gradients before use in defs with explicit coordinates and ordered stops.
 
 This is a geometry converter for trusted artwork. CSS, fonts, text, images, scripts, external references, entities, filters, masks and animation are outside the subset. No resource fetches occur. Limits include 1 MiB per file, 4096 elements and 32 nested groups. The `svg` test exercises conversion, raster equivalence, cache eviction and rejection cases.
+
+## Interactive path editing
+
+Link `xn_path_editor`. It only requires `xn_vector`. The host supplies the document history. Keep the editor at a stable address while its surface or callbacks are live.
+
+```cpp
+#include <xn/extensions/path_editor.hpp>
+#include <xn/history.hpp>
+
+xn::paths::Editor editor;
+xn::History history;
+editor.setScene({xn::vg::Shape{}});
+editor.setTool(xn::paths::Tool::pen);
+editor.setGrid(10);
+editor.onEdit = [&](size_t i, auto before, auto after) {
+    history.record([&,i,before]{return editor.setShape(i,before);},
+                   [&,i,after]{return editor.setShape(i,after);});
+};
+auto panel = editor.surface();
+```
+
+- A scene is in paint order. Use `select(index)` to change the active object silently. `onSelect` reports canvas picks. Keep shape indices stable while replaying edits or resolve them through application IDs. Repaint the workspace after programmatic changes.
+- In Select mode drag a node or its handles. Shift or Ctrl toggles nodes. Drag any member to move the group. Snapping is in scene units. Delete removes selected nodes. Enter toggles the active contour. In Pen mode click to append an anchor or pull to create handles. Click the first point to close. Drawing after closure starts another contour.
+- Wheel zooms around the pointer. Pan with the middle button. Escape or capture loss rolls back a preview. A completed gesture invokes `onEdit` once. Copy both shapes if keeping them. Call `cancel()` before replaying history.
+
+The `path_editor` test exercises these operations on a headless surface.
