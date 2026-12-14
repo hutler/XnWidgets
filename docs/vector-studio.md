@@ -9,7 +9,8 @@ Build `XnVectorStudio` or open **Векторная графика** in XnShowca
 1. Drag one of the white nodes on the river. Select it to reveal handles. Hold Shift to select more nodes. Press Ctrl+Z and Ctrl+Y to replay a gesture.
 2. Select **Солнце** in the object tree. Undock **Инспектор**, choose a swatch, then move the panel back. For gradients the palette changes the first stop.
 3. Click **Контур** to create a stroked path. Click or drag to add anchors, then click the first anchor to close the contour. Switch back to **Выбор** to adjust points. **Вписать** fits the artwork.
-4. Click **SVG** to open the source panel. **Из рисунка** replaces the text with the current drawing. Copy it to save your work. **Применить SVG** imports the edited text as a single undoable replacement. The demo accepts ASCII markup and keeps edits in memory for the session.
+4. Click **SVG** to open the source panel. **Из рисунка** replaces the text with the current drawing. **Применить SVG** imports the edited text as a single undoable replacement. The source panel accepts ASCII markup.
+5. Click **Сохранить как** (Ctrl+Shift+S) to save the drawing and **Открыть SVG** (Ctrl+O) to reload it. The [file dialog](file-dialogs.md) asks for confirmation before replacing an existing SVG. Opening a document can be undone.
 
 Run `XnVectorStudio --check` to exercise the mounted forms, float and redock the inspector, edit a path through the surface callback, replay history and round-trip SVG. For a smaller build set `XN_BUILD_EXAMPLES=OFF` and `BUILD_TESTING=OFF` before adding XnWidgets. Link just the targets below that you use.
 

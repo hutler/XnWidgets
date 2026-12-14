@@ -32,6 +32,7 @@ The binary archives include this guide and both walkthroughs. The linked C++ fil
 | A new form widget or optional editor module | `xn_ui` or `xn_surface` | [Author a widget or extension](docs/authoring-widgets.md) |
 | An easing curve, RGBA gradient or range selector | `xn_curves`, `xn_gradient`, `xn_range_slider` | [Curve Studio integration](docs/curve-tools.md) |
 | 3D transform handles inside an engine-owned viewport | `xn_gizmo` | [World-space rays, overlay primitives and undo integration](docs/engine-gizmo.md) |
+| Open a file, choose a directory or confirm a save path | `xn_file_dialogs` | [File picker contract and tests](docs/file-dialogs.md), [Vector Studio](examples/vector_studio.cpp) |
 | Antialiased 2D paths, picking, SVG icons and anchor editing | `xn_vector`, optionally `xn_svg` or `xn_path_editor` | [Draw, import and edit a path](docs/vector-studio.md), [Vector Studio](examples/vector_studio.cpp) |
 | A drawn, interactive panel or editor extension | `xn_surface` for the interface, `xn_workspace` to host it | [Canvas and input](include/xn/surface.hpp), [nodes and sequencer](examples/tools.cpp) |
 

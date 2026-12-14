@@ -4,6 +4,7 @@ XnWidgets is an AI-first C++17 library for building native desktop tools. A codi
 
 ## Features
 
+- **File dialogs.** Choose a local file or folder, filter by extension and confirm replacements in a themed form. [File chooser guide](docs/file-dialogs.md)
 - **Vector artwork.** Draw and pick Bézier paths, edit anchors, and load or export static SVG. The renderer, SVG support and path editor are separate optional targets. [Vector Studio](docs/vector-studio.md)
 - **Editable virtual cells.** Edit text, numbers, check boxes and choices by row ID. Keep invalid drafts open with a reason and move between fields with Tab. [Table example](docs/input-and-testing.md#edit-a-virtual-table)
 - **Canvas and input.** Draw transparent icons, ellipses, polygons and dashed paths. Handle key repeats, committed text, focus changes and files dropped onto a form or canvas. [Input Lab](docs/input-and-testing.md)
@@ -57,6 +58,7 @@ The [platform readiness assessment](docs/platform-readiness.md) describes the te
 
 | For your application | Link | Example |
 | --- | --- | --- |
+| Open, save as and folder selection | `xn_file_dialogs` | [Use a file dialog from a form or dock panel](docs/file-dialogs.md) |
 | 2D paths and gradients, static SVG or interactive anchors | `xn_vector`, `xn_svg`, `xn_path_editor` | [Vector Studio guide](docs/vector-studio.md) |
 | Wrapping asset tiles with group selection, drag and on-demand previews | `xn_ui`, `xn_workspace` for dock panels | [Content Browser](docs/asset-tiles.md) |
 | Live translations and language packs | `xn_i18n`, optional `xn_i18n_json` | [Localize a dockable tool](docs/localization.md) and [Notes](examples/notes/main.cpp) |
@@ -93,7 +95,7 @@ Use **Ctrl+F** to search in Russian or English, or **Ctrl+P** for the command pa
 | Program | Try |
 | --- | --- |
 | [`XnShowcase`](examples/showcase) | Explore the whole collection from one window. Build the target to include companion apps. Run `XnShowcase --check` to exercise the catalog, search, live controls and layout reset. |
-| [`XnVectorStudio`](examples/vector_studio.cpp) | Drag the river's anchors, try the pen and edit the SVG source in a dock panel. |
+| [`XnVectorStudio`](examples/vector_studio.cpp) | Drag the river's anchors, try the pen, then save an SVG and open it again. |
 | [`XnInputLab`](examples/input_lab.cpp) | Hold a key, switch focus or drop local files on either panel. |
 | `XnBasic` | Try the same two-button counter as on Linux and macOS. |
 | `XnTextInspector` | Select part of **Name**, drag the **Inspector** tab outside the window, then type. The selection is replaced and **Object** shows the updated name. Dock the panel again to continue editing. |

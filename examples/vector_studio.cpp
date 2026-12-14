@@ -1,5 +1,8 @@
 #include "xn/dock.hpp"
 #include "xn/history.hpp"
+#include "xn/extensions/file_dialogs.hpp"
+#include <chrono>
+#include <cstdio>
 #include "vector_art.hpp"
 #include "toolbar_icons.hpp"
 #include <utility>
@@ -18,7 +21,7 @@ using vg::Paint;
 using vg::Shape;
 enum { art=1, objects, inspector, source };
 enum { layers=11, addPath, mode, fitView, snap, undo, redo, showSource, title, fillEnabled, fillColor,
-       strokeColor, thickness, closePath, deleteNodes, summary, markup, apply, refresh, status, swatch=100 };
+       strokeColor, thickness, closePath, deleteNodes, summary, markup, apply, refresh, status, openSvg, saveSvg, fileInfo, swatch=100 };
 constexpr Color palette[]={0x6ce1bc,0x54a2ff,0xa783ff,0xff85a6,0xffb76a,0xffe6a3};
 std::wstring wide(const std::string& value) { return {value.begin(),value.end()}; }
 Color rgb(const Paint& p) { return p.stops.empty() ? p.color.rgb : p.stops.front().color.rgb; }
@@ -35,6 +38,31 @@ std::shared_ptr<const Icon> dot(Color color) {
     static_cast<IconRaster&>(*icon)=svg::render(*circle,16,16,color);
     icon->variants.push_back(svg::render(*circle,32,32,color));
     return icon;
+}
+
+// Create new files exclusively. For replacement finish a sibling first so a
+// failed write leaves the existing document intact.
+bool writeSvg(const file_dialogs::Selection& selected,const std::string& data) {
+    namespace fs=std::filesystem;
+    auto output=selected.path;
+    if (selected.replaceExisting)
+        output+=".xn-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+#ifdef _WIN32
+    std::FILE* file=nullptr;
+    if (_wfopen_s(&file,output.c_str(),L"wbx")!=0) return false;
+#else
+    std::FILE* file=std::fopen(output.c_str(),"wbx");
+    if (!file) return false;
+#endif
+    const auto written=std::fwrite(data.data(),1,data.size(),file);
+    bool ok=std::fclose(file)==0 && written==data.size();
+    std::error_code ec;
+    if (ok && selected.replaceExisting) {
+        fs::rename(output,selected.path,ec);
+        ok=!ec;
+    }
+    if (!ok) fs::remove(output,ec);
+    return ok;
 }
 
 struct Studio {
@@ -130,6 +158,10 @@ struct Studio {
         bytes.reserve(text.size());
         for (auto c:text) bytes.push_back(char(c));
         auto doc=svg::parse(bytes,&error);
+        return importDocument(std::move(doc),error);
+    }
+    bool importDocument(std::optional<svg::Document> doc,const std::string& error) {
+        auto& panel=view(source);
         if (!doc || doc->shapes.empty() || !svg::render(*doc,128,128).valid()) {
             panel.setText(status,error.empty() ? L"Нет доступных контуров" : wide(error));
             return false;
@@ -140,8 +172,57 @@ struct Studio {
         panel.setText(status,L"Рисунок обновлён");
         return true;
     }
+    std::filesystem::path lastFolder;
+    file_dialogs::Options fileOptions(bool save) const {
+        file_dialogs::Options o;
+        o.title=save ? L"Сохранить SVG как" : L"Открыть SVG";
+        o.theme.mode=ThemeMode::dark;
+        o.directory=lastFolder;
+        if (save) o.suggestedName=L"drawing.svg";
+        o.filters={{L"SVG (*.svg)",{L"svg"}}};
+        o.labels={L"Открыть",L"Сохранить",L"Выбрать папку",L"Отмена",L"Вверх",L"Перейти",
+            L"Имя",L"Тип",L"Папка",L"Файл",L"Все файлы",L"Заменить",L"Файл уже существует. Заменить его?",
+            L"Не удалось прочитать папку",L"Проверьте имя и путь",L"Нужен файл с расширением .svg"};
+        return o;
+    }
+    void fileStatus(const std::wstring& message) {
+        view(objects).setText(fileInfo,message);
+        if (app.isPanelVisible(source)) view(source).setText(status,message);
+    }
+    bool openSvgFile(const std::filesystem::path& path) {
+        std::string error;
+        auto doc=svg::load(path,&error);
+        if (!importDocument(std::move(doc),error)) {
+            fileStatus(error.empty() ? L"Не удалось открыть SVG" : wide(error));
+            return false;
+        }
+        lastFolder=path.parent_path();
+        exportText();
+        fileStatus(L"SVG открыт");
+        return true;
+    }
+    bool saveSvgFile(const file_dialogs::Selection& selected) {
+        editor.cancel();
+        auto text=svg::write({preview.box,editor.scene()});
+        if (text.empty() || !writeSvg(selected,text)) {
+            fileStatus(L"Не удалось сохранить SVG");
+            return false;
+        }
+        lastFolder=selected.path.parent_path();
+        fileStatus(L"Рисунок сохранён");
+        return true;
+    }
+    void files(bool save) {
+        if (!app.isPanelVisible(objects)) app.setPanelVisible(objects,true);
+        auto& owner=view(objects);
+        if (save) {
+            if (auto pick=file_dialogs::saveFile(owner,fileOptions(true))) saveSvgFile(*pick);
+        } else if (auto pick=file_dialogs::openFile(owner,fileOptions(false))) openSvgFile(*pick);
+    }
     void action(Id id) {
         switch (id) {
+        case openSvg: files(false); break;
+        case saveSvg: files(true); break;
         case addPath: {
             editor.cancel();
             auto next=state();
@@ -204,7 +285,8 @@ struct Studio {
             row({comboBox(mode,{L"Выбор",L"Перо"}),iconButton(addPath,L"Контур",demo::toolIcon(demo::ToolIcon::add)),
                  button(fitView,L"Вписать")}),
             row({button(undo,L"Отменить"),button(redo,L"Повторить"),button(showSource,L"SVG")}),
-            std::move(list),checkBox(snap,L"Привязка к сетке",false)});
+            std::move(list),checkBox(snap,L"Привязка к сетке",false),
+            row({button(openSvg,L"Открыть SVG"),button(saveSvg,L"Сохранить как"),label(L"",fileInfo)})});
         f.onAction=[this](FormView&,Id id){action(id);};
         f.onChange=[this](FormView& v,Id id) {
             history.endGroup();
@@ -268,6 +350,20 @@ struct Studio {
         if (text.empty() || !applyText() || editor.scene().size()!=8 || !editor.scene()[7].path.contours[0].closed) return 9;
         view(source).setTextSilently(markup,L"<svg>");
         if (applyText() || editor.scene().size()!=8 || !replay(true) || names[6]!=L"Река") return 10;
+        namespace fs=std::filesystem;
+        const auto dir=fs::temp_directory_path()/("xn-studio-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        if (!fs::create_directory(dir)) return 11;
+        struct Cleanup {
+            fs::path file;
+            ~Cleanup(){std::error_code ec; fs::remove(file,ec); fs::remove(file.parent_path(),ec);}
+        } temp{dir/fs::u8path(u8"Пейзаж.svg")};
+        if (!saveSvgFile({temp.file}) || saveSvgFile({temp.file})) return 12;
+        action(addPath);
+        if (!openSvgFile(temp.file) || editor.scene().size()!=8 || !replay(true) || editor.scene().size()!=9) return 13;
+        if (!editor.select(1)) return 14;
+        action(swatch+1);
+        if (!saveSvgFile({temp.file,true}) || !openSvgFile(temp.file) || editor.scene().size()!=8 ||
+            rgb(editor.scene()[1].fill)!=palette[1]) return 15;
         return 0;
     }
     int run(bool check) {
@@ -277,7 +373,8 @@ struct Studio {
         if (!app.addPanel({art,L"Холст",canvas}) || !app.addPanel({objects,L"Объекты",browser()}) ||
             !app.addPanel({inspector,L"Инспектор",properties()}) || !app.addPanel({source,L"SVG",code()}) ||
             !app.setViewMenu(L"Вид",{objects,inspector,source},L"Сбросить раскладку") ||
-            !app.setCommands({{{L'Z'},[this]{replay(true);}},{{L'Y'},[this]{replay(false);}}})) return 1;
+            !app.setCommands({{{L'O'},[this]{files(false);}},{{L'S',true,false,true},[this]{files(true);}},
+                              {{L'Z'},[this]{replay(true);}},{{L'Y'},[this]{replay(false);}}})) return 1;
         WorkspaceEvents events;
         int result=check ? 2 : 0;
         events.onOpened=[&] {

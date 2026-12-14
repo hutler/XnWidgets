@@ -1,6 +1,6 @@
 # Each binary has the same entry point, file name and UI link settings as XnBasic.
 # Even the positive controls link every candidate archive, but exercise just one.
-set(probes xn_testing xn_drawing xn_vector xn_path_editor xn_svg xn_curves xn_gradient xn_commands xn_command_palette xn_automation xn_thumbnails xn_multi_edit
+set(probes xn_testing xn_drawing xn_vector xn_path_editor xn_svg xn_file_dialogs xn_curves xn_gradient xn_commands xn_command_palette xn_automation xn_thumbnails xn_multi_edit
     ${xn_lab_controls})
 set(probe_paths)
 foreach(module IN ITEMS unused ${probes})
