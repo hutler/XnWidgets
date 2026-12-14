@@ -28,6 +28,19 @@ void choose(xn::ui::FormView& owner) {
 - For an existing regular file, **Save as** enables **Replace**. Only this second button authorizes replacement of the displayed path. Editing the name, folder, selection or filter clears the pending confirmation. The picker rejects replacement of symbolic links. The caller must handle changes on disk after selection.
 - For a headless test, create a `file_dialogs::Dialog(Mode::save, options)` and pass its `form()` to `xn::testing::Session`. Inspect `result()` after the form closes. Mount a single form per dialog instance at a time. The [tests](../tests/file_dialogs.cpp) exercise all three modes without touching user files.
 
-[Vector Studio](../examples/vector_studio.cpp) opens a static SVG with **Ctrl+O** and saves the canvas with **Ctrl+Shift+S**. New files are created exclusively. Confirmed replacements write a sibling file first. The demo keeps the last successful folder for the current session. Apply edits in the SVG text panel before saving the canvas.
+## Recent folders
+
+The arrow beside the editable location opens a list of up to eight folders. A click on a row navigates there. Escape or Cancel dismisses the list. Clear history forgets the remembered locations. Invalid input stays out of the list. Cancelling a file operation does not undo a successful folder visit.
+
+```cpp
+// Keep this instance in application state, then reuse it for Open and Save.
+auto recent = std::make_shared<xn::file_dialogs::DirectoryHistory>();
+xn::file_dialogs::Options options;
+options.history = recent;
+```
+
+With a shared history, leave `options.directory` empty to start at the most recently visited readable location. An explicit directory takes priority. Without a shared history each dialog has its own list. Use `entries()` for a newest-first snapshot and `remember(path)` in oldest-first order for restoration. The host controls persistence and can call `clear()`. The module has no global history file.
+
+[Vector Studio](../examples/vector_studio.cpp) opens a static SVG with **Ctrl+O** and saves the canvas with **Ctrl+Shift+S**. New files are created exclusively. Confirmed replacements write a sibling file first. Open and Save share recent folders across restarts. The demo stores UTF-8 paths in `XnWidgets/VectorStudio/folders.txt` under the local application state directory. Apply edits in the SVG text panel before saving the canvas.
 
 Build `XnVectorStudio` and `xn_file_dialogs_test`. Run `ctest --test-dir build -C Release -R "file_dialogs|vector_studio" --no-tests=error --output-on-failure`. The studio check uses a temporary Unicode filename to exercise saving, refusal of an unconfirmed replacement, opening, Undo and a confirmed replacement.

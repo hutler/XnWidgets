@@ -4,7 +4,7 @@ XnWidgets is an AI-first C++17 library for building native desktop tools. A codi
 
 ## Features
 
-- **File dialogs.** Choose a local file or folder, filter by extension and confirm replacements in a themed form. [File chooser guide](docs/file-dialogs.md)
+- **File dialogs.** Choose a local file or folder, revisit recent folders, filter by extension and confirm replacements in a themed form. [File chooser guide](docs/file-dialogs.md)
 - **Vector artwork.** Draw and pick Bézier paths, edit anchors, and load or export static SVG. The renderer, SVG support and path editor are separate optional targets. [Vector Studio](docs/vector-studio.md)
 - **Editable virtual cells.** Edit text, numbers, check boxes and choices by row ID. Keep invalid drafts open with a reason and move between fields with Tab. [Table example](docs/input-and-testing.md#edit-a-virtual-table)
 - **Canvas and input.** Draw transparent icons, ellipses, polygons and dashed paths. Handle key repeats, committed text, focus changes and files dropped onto a form or canvas. [Input Lab](docs/input-and-testing.md)

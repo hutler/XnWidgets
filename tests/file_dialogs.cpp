@@ -59,6 +59,30 @@ int main() {
     CHECK(changed.click(D::go) && changed.click(D::accept));
     CHECK(save.result() && !save.result()->replaceExisting && save.result()->path==root/"folder"/"art.SVG");
 
+    auto recent=std::make_shared<DirectoryHistory>();
+    o.history=recent;
+    D nav(Mode::open,o);
+    testing::Session paths(nav.form());
+    CHECK(paths.edit(D::directory,L"folder") && paths.click(D::go));
+    CHECK(paths.edit(D::directory,L"absent") && paths.click(D::go) && paths.click(D::cancel));
+    CHECK(recent->entries().size()==2 && recent->entries().front()==root/"folder");
+    Options restored=o;
+    restored.directory.clear();
+    D again(Mode::save,restored);
+    testing::Session reopened(again.form());
+    CHECK(reopened.view().text(D::directory).find(L"folder")!=std::wstring::npos);
+    CHECK(reopened.click(D::up) && recent->entries().front()==root && recent->entries().size()==2);
+    CHECK(!recent->remember(root/"other.txt"));
+    for (int i=0;i<10;++i) {
+        auto path=root/"folder"/std::to_string(i);
+        CHECK(fs::create_directory(path) && recent->remember(path));
+    }
+    CHECK(recent->entries().size()==DirectoryHistory::limit && recent->entries().front()==root/"folder"/"9");
+    fs::remove(root/"folder"/"9");
+    testing::Session fallback(again.form());
+    CHECK(recent->entries().front()==root/"folder"/"8");
+    recent->clear();
+    CHECK(recent->entries().empty());
     D folder(Mode::folder,o);
     testing::Session e(folder.form());
     CHECK(!e.view().setSelectedTableRowId(D::entries,2));

@@ -4,6 +4,10 @@
 #include <chrono>
 #include <cstdio>
 #include "vector_art.hpp"
+#include "example_layout.hpp"
+#include <fstream>
+#include <iomanip>
+#include <sstream>
 #include "toolbar_icons.hpp"
 #include <utility>
 #ifdef _WIN32
@@ -42,7 +46,7 @@ std::shared_ptr<const Icon> dot(Color color) {
 
 // Create new files exclusively. For replacement finish a sibling first so a
 // failed write leaves the existing document intact.
-bool writeSvg(const file_dialogs::Selection& selected,const std::string& data) {
+bool writeFile(const file_dialogs::Selection& selected,const std::string& data) {
     namespace fs=std::filesystem;
     auto output=selected.path;
     if (selected.replaceExisting)
@@ -63,6 +67,37 @@ bool writeSvg(const file_dialogs::Selection& selected,const std::string& data) {
     }
     if (!ok) fs::remove(output,ec);
     return ok;
+}
+
+// Folder history is per application. The picker has no global state or I/O policy.
+void loadFolders(const std::filesystem::path& file,file_dialogs::DirectoryHistory& folders) {
+    namespace fs=std::filesystem;
+    std::error_code ec;
+    if (file.empty() || fs::file_size(file,ec)>1024*1024 || ec) return;
+    std::ifstream input(file,std::ios::binary);
+    std::string header,utf8;
+    if (!std::getline(input,header) || header!="XnFolders 1") return;
+    std::vector<fs::path> paths;
+    while (paths.size()<folders.limit && input>>std::quoted(utf8)) {
+        if (utf8.find('\0')!=std::string::npos) continue;
+        try {
+            auto path=fs::u8path(utf8);
+            if (path.is_absolute()) paths.push_back(std::move(path));
+        } catch (const std::exception&) {}
+    }
+    for (auto it=paths.rbegin();it!=paths.rend();++it) folders.remember(*it);
+}
+bool saveFolders(const std::filesystem::path& file,const file_dialogs::DirectoryHistory& folders) {
+    if (file.empty()) return false;
+    std::ostringstream data;
+    data<<"XnFolders 1\n";
+    for (auto& dir:folders.entries()) {
+        auto bytes=dir.u8string();
+        data<<std::quoted(std::string(bytes.begin(),bytes.end()))<<'\n';
+    }
+    std::error_code ec;
+    std::filesystem::create_directories(file.parent_path(),ec);
+    return !ec && writeFile({file,true},data.str());
 }
 
 struct Studio {
@@ -172,17 +207,19 @@ struct Studio {
         panel.setText(status,L"Рисунок обновлён");
         return true;
     }
-    std::filesystem::path lastFolder;
+    std::shared_ptr<file_dialogs::DirectoryHistory> folders=std::make_shared<file_dialogs::DirectoryHistory>();
+    bool foldersLoaded=false;
     file_dialogs::Options fileOptions(bool save) const {
         file_dialogs::Options o;
         o.title=save ? L"Сохранить SVG как" : L"Открыть SVG";
         o.theme.mode=ThemeMode::dark;
-        o.directory=lastFolder;
+        o.history=folders;
         if (save) o.suggestedName=L"drawing.svg";
         o.filters={{L"SVG (*.svg)",{L"svg"}}};
         o.labels={L"Открыть",L"Сохранить",L"Выбрать папку",L"Отмена",L"Вверх",L"Перейти",
             L"Имя",L"Тип",L"Папка",L"Файл",L"Все файлы",L"Заменить",L"Файл уже существует. Заменить его?",
-            L"Не удалось прочитать папку",L"Проверьте имя и путь",L"Нужен файл с расширением .svg"};
+            L"Не удалось прочитать папку",L"Проверьте имя и путь",L"Нужен файл с расширением .svg",
+            L"Недавние папки",L"Очистить историю"};
         return o;
     }
     void fileStatus(const std::wstring& message) {
@@ -196,7 +233,6 @@ struct Studio {
             fileStatus(error.empty() ? L"Не удалось открыть SVG" : wide(error));
             return false;
         }
-        lastFolder=path.parent_path();
         exportText();
         fileStatus(L"SVG открыт");
         return true;
@@ -204,20 +240,25 @@ struct Studio {
     bool saveSvgFile(const file_dialogs::Selection& selected) {
         editor.cancel();
         auto text=svg::write({preview.box,editor.scene()});
-        if (text.empty() || !writeSvg(selected,text)) {
+        if (text.empty() || !writeFile(selected,text)) {
             fileStatus(L"Не удалось сохранить SVG");
             return false;
         }
-        lastFolder=selected.path.parent_path();
         fileStatus(L"Рисунок сохранён");
         return true;
     }
     void files(bool save) {
+        auto file=examples::layoutPath("VectorStudio");
+        if (!file.empty()) file.replace_filename("folders.txt");
+        if (!foldersLoaded) {loadFolders(file,*folders);foldersLoaded=true;}
+        const auto previous=folders->entries();
         if (!app.isPanelVisible(objects)) app.setPanelVisible(objects,true);
         auto& owner=view(objects);
         if (save) {
             if (auto pick=file_dialogs::saveFile(owner,fileOptions(true))) saveSvgFile(*pick);
         } else if (auto pick=file_dialogs::openFile(owner,fileOptions(false))) openSvgFile(*pick);
+        if (previous!=folders->entries() && !saveFolders(file,*folders))
+            fileStatus(L"Не удалось сохранить историю папок");
     }
     void action(Id id) {
         switch (id) {
@@ -364,6 +405,14 @@ struct Studio {
         action(swatch+1);
         if (!saveSvgFile({temp.file,true}) || !openSvgFile(temp.file) || editor.scene().size()!=8 ||
             rgb(editor.scene()[1].fill)!=palette[1]) return 15;
+        const auto file=dir/"folders.txt";
+        folders->remember(dir.parent_path());
+        folders->remember(dir);
+        if (!saveFolders(file,*folders)) return 16;
+        file_dialogs::DirectoryHistory restored;
+        loadFolders(file,restored);
+        fs::remove(file);
+        if (restored.entries()!=folders->entries() || restored.entries().size()!=2) return 17;
         return 0;
     }
     int run(bool check) {
