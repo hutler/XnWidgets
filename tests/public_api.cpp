@@ -4,6 +4,26 @@
 #define CHECK(x) do { if (!(x)) {std::fprintf(stderr,"check failed at %d: %s\n",__LINE__,#x);return 1;} } while(false)
 using namespace xn;
 int main() {
+    // The old two-method Canvas and short aggregates remain usable after recompilation.
+    struct Legacy final : dock::Canvas {
+        void fill(int,int,int,int,ui::Color) override {}
+        void text(int,int,int,int,std::wstring_view,ui::Color) override {}
+    } legacy;
+    CHECK(!legacy.overlay(0,0,1,1,ui::IconRaster{1,1,{0xffffffff}}));
+    auto tabIcon=std::make_shared<ui::Icon>();
+    tabIcon->width=tabIcon->height=16;
+    tabIcon->pixels.assign(256,0xff123456);
+    tabIcon->variants={{24,24,std::vector<unsigned>(576,0xff654321)},{32,32,std::vector<unsigned>(1024,0xff456789)}};
+    auto tabs=ui::tabs(4,{{L"General",ui::label(L"A")},{L"Appearance",ui::label(L"B"),tabIcon}});
+    CHECK(!tabs.tabIcons.at(0) && tabs.tabIcons.at(1)==tabIcon);
+    for (int dpi:{96,144,192}) {
+        testing::RasterCanvas screen({16,16,dpi});
+        CHECK(screen.overlay(0,0,16,16,*tabIcon));
+        CHECK(screen.image().pixels.front()==(dpi==96 ? 0xff123456 : dpi==144 ? 0xff654321 : 0xff456789));
+    }
+    testing::RasterCanvas glyph({3,2,96,3,2,[](char32_t c,int x,int y){return c==U'X' && x==y;}});
+    glyph.text(0,0,3,2,L"X",0xffffff);
+    CHECK(glyph.image().pixels==std::vector<unsigned>({0xffffffff,0xff000000,0xff000000,0xff000000,0xffffffff,0xff000000}));
     testing::RasterCanvas c({32,32,144});
     ui::IconRaster src{3,1,{0x00000000,0x80ffffff,0xff123456}};
     CHECK(c.overlay(0,0,6,2,src));

@@ -32,6 +32,10 @@ struct Band : Canvas {
         if (w>0 && h>0) base.text(x,y+offset,w,h,s,color);
     }
     double pixelScale() const override { return base.pixelScale(); }
+    using Canvas::overlay;
+    bool overlay(int x,int y,int w,int h,const ui::IconRaster& r) override {
+        return base.overlay(x,y+offset,w,h,r);
+    }
     bool blit(int x,int y,int w,int h,const ui::IconRaster& r) override {
         return base.blit(x,y+offset,w,h,r);
     }

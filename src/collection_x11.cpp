@@ -144,8 +144,6 @@ private:
         XMapRaised(host.display,child_->handle);
         child_->focus(0);
     }
-
-private:
     int lastCollection_=-1;
 };
 }

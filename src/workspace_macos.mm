@@ -21,6 +21,7 @@ NSColor* surfaceColor(ui::Color c) {
 }
 class CocoaCanvas final : public Canvas {
 public:
+    using Canvas::overlay;
     explicit CocoaCanvas(double scale=1):scale_(scale) {}
     double pixelScale() const override { return scale_; }
     bool overlay(int x,int y,int w,int h,const ui::IconRaster& raster) override {

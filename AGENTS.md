@@ -6,6 +6,8 @@ The binary archives include this guide and both walkthroughs. The linked C++ fil
 
 | What the tool needs | CMake target | Working example and contract |
 | --- | --- | --- |
+| Edit virtual cells, add tab icons, handle external files or keyboard events | `xn_ui` or `xn_workspace` | [Stable keys, editing, validation and input](docs/input-and-testing.md), [Input Lab](examples/input_lab.cpp) |
+| Draw vector shapes or check layouts and pixels without opening windows | `xn_drawing`, `xn_testing` | [Painter and test session](docs/input-and-testing.md#test-without-a-window-server), [public API tests](tests/public_api.cpp) |
 | A searchable gallery of all live examples | `XnShowcase` | [Catalog and search aliases](examples/showcase/catalog.hpp), [live previews](examples/showcase/showcase.cpp). Build the target and run `XnShowcase --check` with its neighboring demo binaries. |
 | A window with labels, buttons and icon toolbars on Windows, Linux/X11 and macOS | `xn_ui` | [Counter](examples/basic.cpp), [icon toolbar](examples/toolbar.cpp), [widget API](include/xn/ui.hpp) |
 | Forms, editable properties, trees, virtual tables and dialogs | `xn_ui` | [Build a table tool from scratch](docs/build-a-tool.md), [widget gallery](examples/gallery.cpp) |

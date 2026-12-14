@@ -12,7 +12,7 @@ class FileDrag {
 public:
     bool accepted() const { return accepted_; }
     void leave() {
-        auto cb=std::move(callback_);
+        auto cb=std::exchange(callback_,{});
         target_=nullptr;entered_=accepted_=false;
         if (cb) {event_.phase=FilePhase::leave;cb(event_);}
     }
@@ -33,7 +33,7 @@ public:
         if (!accepted_) {leave();return false;}
         auto paths=read();
         if (paths.empty()) {leave();return false;}
-        auto cb=std::move(callback_);
+        auto cb=std::exchange(callback_,{});
         target_=nullptr;entered_=accepted_=false;
         auto event=std::move(event_);event.phase=FilePhase::drop;event.paths=std::move(paths);
         return cb(event);

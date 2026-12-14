@@ -4,6 +4,9 @@ XnWidgets is an AI-first C++17 library for building native desktop tools. A codi
 
 ## Features
 
+- **Editable virtual cells.** Edit text, numbers, check boxes and choices by row ID. Keep invalid drafts open with a reason and move between fields with Tab. [Table example](docs/input-and-testing.md#edit-a-virtual-table)
+- **Canvas and input.** Draw transparent icons, ellipses, polygons and dashed paths. Handle key repeats, committed text, focus changes and files dropped onto a form or canvas. [Input Lab](docs/input-and-testing.md)
+- **Headless UI tests.** Mount a form in memory, send input by ID and compare focus, bounds, clipping and raster output at fixed DPI. [Testing guide](docs/input-and-testing.md#test-without-a-window-server)
 - **Asset and inspector controls.** Choose assets with previews, search a list, browse folder paths and edit tags, keyboard shortcuts and linked vector components. [Control Lab](docs/control-lab.md)
 - **Interactive previews.** Inspect RGBA images, drag numeric values, prioritize status items and attach actions to timed notifications. [Surface controls](docs/control-lab.md#surface-controls)
 
@@ -70,6 +73,8 @@ The [platform readiness assessment](docs/platform-readiness.md) describes the te
 | Cache tile previews within a pixel memory budget | `xn_thumbnails` | [Thumbnail queue and lifetime](docs/thumbnails.md) |
 | Multi-select object tree and application-controlled drag/drop | `xn_keyed_tree` | [Cross-platform keyed tree](docs/keyed-tree.md) |
 | Document undo and redo | `xn_history` | [Inspector walkthrough](docs/build-a-dockable-inspector.md) and [editor gestures](examples/tools.cpp) |
+| Vector shapes on a canvas | `xn_drawing` | [Drawing and overlays](docs/input-and-testing.md#draw-an-overlay-or-a-shape) |
+| In-memory forms and raster tests | `xn_testing` | [Test sessions](tests/public_api.cpp) |
 | A custom-drawn panel | `xn_surface` for drawing and input, `xn_workspace` to host it | [Scene panel](examples/workspace.cpp) |
 | A node graph or a timeline | `xn_nodes` or `xn_sequencer` | [Two-panel demo](examples/tools.cpp) and [extension API](docs/editor-extensions.md) |
 | Easing curves, color gradients or a viewport range slider | `xn_curves`, `xn_gradient`, `xn_range_slider` | [Curve Studio and public APIs](docs/curve-tools.md) |
@@ -86,6 +91,7 @@ Use **Ctrl+F** to search in Russian or English, or **Ctrl+P** for the command pa
 | Program | Try |
 | --- | --- |
 | [`XnShowcase`](examples/showcase) | Explore the whole collection from one window. Build the target to include companion apps. Run `XnShowcase --check` to exercise the catalog, search, live controls and layout reset. |
+| [`XnInputLab`](examples/input_lab.cpp) | Hold a key, switch focus or drop local files on either panel. |
 | `XnBasic` | Try the same two-button counter as on Linux and macOS. |
 | `XnTextInspector` | Select part of **Name**, drag the **Inspector** tab outside the window, then type. The selection is replaced and **Object** shows the updated name. Dock the panel again to continue editing. |
 | `XnToolbar` | Click the plus to increment the counter or the curved arrow to reset it. Hover to see the command descriptions. [Toolbar API](docs/collections.md#icon-toolbars) |
