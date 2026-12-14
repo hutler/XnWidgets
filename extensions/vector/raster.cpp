@@ -183,6 +183,10 @@ struct Brush {
         }
         return true;
     }
+    bool uniformRow() const {
+        return paint.kind==Paint::Kind::solid ||
+               (paint.kind==Paint::Kind::linear && paint.start.x==paint.end.x && !inverse.b);
+    }
     Sample at(double x,double y) const {
         if (paint.kind==Paint::Kind::solid) return sample(paint.color,current);
         auto d=paint.end-paint.start, p=inverse.apply({x,y})-paint.start;
@@ -211,6 +215,7 @@ bool draw(ui::IconRaster& image,Edges& edges,FillRule rule,const Brush& brush,Re
     std::vector<double> coverage(image.width);
     auto next=edges.begin();
     const double right=clip.x+clip.width, bottom=clip.y+clip.height;
+    const bool constant=brush.uniformRow();
     for (int y=int(clip.y);y<bottom;++y) {
         int begin=image.width, end=0;
         for (int sampleIndex=0;sampleIndex<4;++sampleIndex) {
@@ -240,9 +245,18 @@ bool draw(ui::IconRaster& image,Edges& edges,FillRule rule,const Brush& brush,Re
                     coverage[i]+=.25*((std::min)(last,i+1.)-(std::max)(left,double(i)));
             }
         }
-        for (int x=begin;x<end;++x) if (coverage[x]>0) {
-            over(image.pixels[size_t(y)*image.width+x],brush.at(x+.5,y+.5)*coverage[x]);
-            coverage[x]=0;
+        if (begin<end) {
+            // A solid or a vertical gradient needs one sample per row. Opaque
+            // interior pixels also need no readback or unpremultiplication.
+            auto row=image.pixels.data()+size_t(y)*image.width;
+            const auto ink=constant ? brush.at(begin+.5,y+.5) : Sample{};
+            std::uint32_t opaque=0;
+            if (ink.a==1) over(opaque,ink);
+            for (int x=begin;x<end;++x) if (coverage[x]>0) {
+                if (opaque && coverage[x]==1) row[x]=opaque;
+                else over(row[x],(constant ? ink : brush.at(x+.5,y+.5))*coverage[x]);
+                coverage[x]=0;
+            }
         }
         if (next==edges.end() && active.empty()) break;
     }

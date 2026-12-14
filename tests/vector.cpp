@@ -47,6 +47,14 @@ int main() {
     s.fill=Paint::linear({.5,0},{8.5,0},{{0,{0xff0000}},{1,{0x0000ff}}});
     img=rasterize({s},9,9);
     CHECK(img.pixels[0]==0xffff0000 && img.pixels[4]==0xff800080 && img.pixels[8]==0xff0000ff);
+    // A vertical gradient is constant along a scanline only until the object rotates.
+    s.fill=Paint::linear({0,.5},{0,8.5},{{0,{0xff0000}},{1,{0x0000ff}}});
+    auto vertical=rasterize({s},9,9);
+    CHECK(vertical.pixels[0]==vertical.pixels[8] && vertical.pixels[36]==0xff800080);
+    s.transform={0,1,-1,0,9,0};
+    auto rotated=rasterize({s},9,9);
+    CHECK(rotated.pixels[0]==0xff0000ff && rotated.pixels[8]==0xffff0000);
+    s.transform={};
     s.fill=Paint::radial({4.5,4.5},4,{{0,{0xffffff}},{1,{0,0}}});
     img=rasterize({s},9,9);
     CHECK(img.pixels[40]==0xffffffff && img.pixels[42]==0x80ffffff && !img.pixels[44]);
