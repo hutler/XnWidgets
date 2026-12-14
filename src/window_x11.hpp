@@ -1,5 +1,6 @@
 #pragma once
 #include "desktop_host.hpp"
+#include "files_x11.hpp"
 #include "popup_x11.hpp"
 #include "workspace_layout_x11.hpp"
 #include "tile_peer.hpp"
@@ -102,6 +103,7 @@ private:
     friend class X11Canvas;
     friend class X11Rows;
     friend class X11Tiles;
+    std::unique_ptr<Xdnd> files_;
     std::unique_ptr<X11Canvas> tileInput_,rowInput_;
     X11Canvas* canvas(int i) const;
     int width_,height_;

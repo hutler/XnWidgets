@@ -344,6 +344,7 @@ public:
     virtual void close() = 0;
     virtual void present(const Content&) = 0;
     virtual void focus(int index) = 0;
+    FileHandler onFiles;
     virtual void setMenus(const std::vector<ui::Menu>&) {}
     std::function<void(ui::Id)> command;
     std::function<bool(ui::ButtonRole)> dialogKey;

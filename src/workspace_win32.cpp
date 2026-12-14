@@ -1,5 +1,6 @@
 #include "dock.hpp"
 #include "surface_keys.hpp"
+#include "files_win32.hpp"
 #include "icon_win32.hpp"
 #include "dock_tab.hpp"
 #include "dock_overlay_win32.hpp"
@@ -35,6 +36,7 @@ struct Session;
 struct Host {
     Session* owner = nullptr;
     HWND hwnd = nullptr;
+    xn::detail::DropRegistration files;
     UINT dpi = 96;
     bool keepWhenEmpty = false;
     bool startMaximized = false;
@@ -1173,6 +1175,7 @@ LRESULT Session::message(Host* h, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (wp && layoutReady && h->keepWhenEmpty && !failed && !layoutFile.empty()) saveLayout();
         return 0;
     case WM_NCDESTROY:
+        h->files.detach();
         RemovePropW(hwnd,L"XnWidgets.WorkspaceHost");
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
         h->hwnd = nullptr;
@@ -1198,6 +1201,19 @@ Host* Session::createHost(RECT bounds) {
         hosts.pop_back();
         return nullptr;
     }
+    if (std::any_of(panels.begin(),panels.end(),[](auto& entry) {
+        auto* s=std::get_if<Surface>(&entry.second.definition.content);
+        return s && s->onFiles;
+    })) h.files.attach(hwnd,[this,&h](int x,int y)->xn::detail::FileHit {
+        auto p=local(h,{x,y});
+        for (auto& a:areas(h)) {
+            auto r=a.bounds;
+            if (!r.contains(p) || p.y<r.y+tabHeight || !a.group->active) continue;
+            auto* s=std::get_if<Surface>(&panels.at(a.group->active).definition.content);
+            if (s && s->onFiles) return {&s->onFiles,p.x-r.x,p.y-r.y-tabHeight};
+        }
+        return {};
+    });
     return &h;
 }
 

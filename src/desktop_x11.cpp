@@ -45,6 +45,9 @@ void X11Window::topmost(bool enabled) {
 }
 
 void X11Window::present(const Content& content) {
+    if (!embedded_ && onFiles && !files_) files_=std::make_unique<Xdnd>(display,handle,[this](int x,int y) {
+        return xn::detail::FileHit{&onFiles,x,y};
+    });
     if (!font_ || content.fontSize != content_.fontSize) {
         if (comboPopup_) comboPopup_->close();
         if (font_) XftFontClose(display, font_);
@@ -139,6 +142,7 @@ void X11Window::resumeFocus() {
 }
 
 void X11Window::event(XEvent& e) {
+    if (files_ && files_->event(e)) return;
     if (rowInput_ && rowInput_->editorEvent(e)) return;
     if (tileInput_ && tileInput_->editorEvent(e)) return;
     if (contrast_.changed(e)) { if (appearanceChanged) appearanceChanged(); paint(); return; }

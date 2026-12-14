@@ -1,6 +1,7 @@
 #pragma once
 
 #include "xn/icon.hpp"
+#include "xn/files.hpp"
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -80,6 +81,7 @@ struct Surface {
     std::function<std::vector<SurfaceAction>(int x, int y)> contextMenu;
     // Return true to suppress the legacy key event and request repaint.
     std::function<bool(const KeyboardEvent&)> onKeyboard;
+    FileHandler onFiles;
 };
 
 } // namespace xn::dock

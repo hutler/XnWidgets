@@ -1,3 +1,4 @@
+#include "files_macos.hpp"
 #import <AppKit/AppKit.h>
 #include "workspace_desktop_host.hpp"
 #include "skin_macos.hpp"
@@ -206,7 +207,7 @@ void populateMenu(NSMenu* menu,DesktopMenu items) {
 }
 @end
 
-@interface XNWorkspaceSurface : NSView <NSTextInputClient> {
+@interface XNWorkspaceSurface : XNFileReceiver <NSTextInputClient> {
 @public Surface* surface; ui::Palette palette;
     SurfaceKeys keys;
     NSString* marked;
@@ -627,6 +628,7 @@ public:
         NSView* view;
         if (surface) {
             auto* drawn=[[XNWorkspaceSurface alloc] initWithFrame:NSZeroRect];
+            if (surface->onFiles) [drawn acceptFiles:surface->onFiles];
             drawn->surface=surface; drawn->palette=palette; view=drawn;
         } else view=[[NSView alloc] initWithFrame:NSZeroRect];
         if (!view) return false;

@@ -1,3 +1,4 @@
+#include "../input_lab.hpp"
 #include "catalog.hpp"
 #include "editors.hpp"
 #include "xn/extensions/command_palette.hpp"
@@ -157,6 +158,7 @@ int gallery(Workspace& app,WorkspaceEvents& labEvents,const std::filesystem::pat
         switch(item.page) {
         case lab: case image:return true; // Already mounted by withLab.
         case menus:return panel(menuPage());
+        case inputLab:return panel(demo::inputSurface(app));
         case graph:return panel(demo::withHistory(editors.nodes.surface(),editors.graphs,repaint));
         case timeline:return panel(demo::withHistory(editors.timelineEditor.surface(),editors.clips,repaint));
         case gizmo:return panel(demo::gizmoPreview());

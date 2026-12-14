@@ -2,6 +2,7 @@
 #include "xn/menu.hpp"
 
 #include "xn/icon.hpp"
+#include "xn/files.hpp"
 #include "xn/split.hpp"
 #include <functional>
 #include <memory>
@@ -319,6 +320,7 @@ struct Form {
     std::function<void(FormView&, Id, int)> onTextNavigate;
     // Optional desktop anchor for a compact chooser opened with showDialog().
     std::optional<MenuPoint> popupAt;
+    FileHandler onFiles;
 };
 
 int run(Form form);

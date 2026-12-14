@@ -1,5 +1,6 @@
 #include "workspace_desktop_host.hpp"
 #include "surface_keys.hpp"
+#include "files_x11.hpp"
 #include "text_x11.hpp"
 #include "popup_x11.hpp"
 #include "skin_x11.hpp"
@@ -29,6 +30,7 @@ class X11Host final : public DesktopHost {
         X11FrameState frame;
         PanelId focusedForm=0;
         std::array<::Window,9> overlay{};
+        std::unique_ptr<desktop::Xdnd> files;
     };
     struct Child {
         ::Window window; int host; Surface* surface; ui::Palette palette; Time down=0; int downX=0,downY=0;
@@ -241,6 +243,7 @@ class X11Host final : public DesktopHost {
     }
     void dispatch(XEvent& e) {
         if (XFilterEvent(&e,None)) return;
+        for (auto& pair:hosts_) if (pair.second.files && pair.second.files->event(e)) return;
         if (contrast_.changed(e)) {
             for (auto& entry : hosts_) { XClearWindow(display_, entry.second.window); paint(entry.second); }
             for (auto& entry : formWindows) entry.second->event(e);
@@ -346,6 +349,18 @@ public:
         XSetWMProtocols(display_,w,&close_,1);
         XSelectInput(display_,w,StructureNotifyMask|ExposureMask|ButtonPressMask|ButtonReleaseMask|Button1MotionMask|KeyPressMask|FocusChangeMask);
         auto& host=hosts_.emplace(id,Host{w,{}}).first->second;
+        host.files=std::make_unique<desktop::Xdnd>(display_,w,[this,w,id](int x,int y)->xn::detail::FileHit {
+            for (auto& [panel,child]:children_) if (child.host==id) {
+                XWindowAttributes attr{};
+                if (!XGetWindowAttributes(display_,child.window,&attr) || attr.map_state!=IsViewable) continue;
+                int u=x-attr.x,v=y-attr.y;
+                if (u<0 || v<0 || u>=attr.width || v>=attr.height) continue;
+                if (child.surface) return {&child.surface->onFiles,int(u/scale_),int(v/scale_)};
+                auto it=formWindows.find(panel);
+                if (it!=formWindows.end()) return {&it->second->onFiles,u,v};
+            }
+            return {};
+        });
         setHostTitle(id,title);
         placement_.rememberNormal(w,host.frame);
         return true;

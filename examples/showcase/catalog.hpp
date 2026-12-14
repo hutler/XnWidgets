@@ -7,7 +7,7 @@ using namespace xn;
 enum Page {
     lab=demo::labForm, image=demo::labPreview,
     library=10, controls, collections, tiles, graph, timeline, curve, colors, rangeBar, gizmo,
-    properties, menus, docking, text, localized, split, layout, tools, counter, cobalt, platform
+    properties, menus, docking, text, localized, split, layout, tools, counter, cobalt, platform, inputLab
 };
 enum Category { all, forms, data, editors, windows };
 namespace input {
@@ -63,6 +63,8 @@ inline constexpr Example examples[]={
         L"Сузьте панель и проверьте перенос кнопок."},
     {tools,forms,L"Тулбар","XnToolbar",L"toolbar кнопки иконки панель инструментов подсказки",
         L"Наведите мышь на иконку, чтобы увидеть подсказку."},
+    {inputLab,windows,L"Input Lab","XnInputLab",L"files drop alpha drawing keyboard canvas surface",
+        L"Click the canvas and type, or drop files from your desktop."},
     {counter,forms,L"Счётчик","XnBasic",L"basic counter button label кнопка",
         L"Нажмите +1 несколько раз, затем сбросьте значение."},
 #ifdef XN_SHOWCASE_SKINS

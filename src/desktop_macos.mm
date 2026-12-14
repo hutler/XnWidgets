@@ -1,3 +1,4 @@
+#include "files_macos.hpp"
 #import <AppKit/AppKit.h>
 #include "desktop_host.hpp"
 #include "collection_macos.hpp"
@@ -122,7 +123,7 @@ static bool routeEditorKey(NSView* sender,NSInteger index,NSEvent* event,bool na
 }
 @end
 
-@interface XNContentView : NSView <NSTextViewDelegate> {
+@interface XNContentView : XNFileReceiver <NSTextViewDelegate> {
 @public
     xn::desktop::Window* owner;
 }
@@ -520,6 +521,7 @@ public:
                 isEqual:NSAppearanceNameDarkAqua];
     }
     void present(const Content& source) override {
+        if (onFiles) [content acceptFiles:onFiles];
         model=source;
         while (ports.count<model.ports.size()) {
             auto* scroll=[NSScrollView new];

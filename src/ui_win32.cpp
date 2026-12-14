@@ -1,3 +1,4 @@
+#include "files_win32.hpp"
 #include "xn/ui.hpp"
 #include "embedded_win32.hpp"
 #include "control_win32.hpp"
@@ -63,6 +64,7 @@ public:
 
 private:
     Form form_;
+    xn::detail::DropRegistration files_;
     bool embedded_;
     Id silentText_ = 0;
     HWND window_ = nullptr;
@@ -1151,6 +1153,10 @@ bool Dialog::wheelAt(POINT screen, int delta) {
 bool Dialog::initialize(HWND window) {
     window_ = window;
     dpi_ = GetDpiForWindow(window);
+    if (form_.onFiles) files_.attach(window,[this](int x,int y) {
+        POINT p{x,y}; ScreenToClient(window_,&p);
+        return xn::detail::FileHit{&form_.onFiles,MulDiv(p.x,96,dpi_),MulDiv(p.y,96,dpi_)};
+    });
     SetDialogDpiChangeBehavior(window, DDC_DISABLE_ALL, DDC_DISABLE_ALL);
     refreshTheme();
     if (!actions_.initialize(window, form_.menus)) return false;
@@ -1198,6 +1204,7 @@ INT_PTR CALLBACK Dialog::procedure(HWND window, UINT msg, WPARAM wp, LPARAM lp) 
         return !self->embedded_;
     }
     if (self && msg == WM_NCDESTROY) {
+        self->files_.detach();
         self->actions_.detach();
         self->window_ = nullptr;
         SetWindowLongPtrW(window, DWLP_USER, 0);

@@ -81,6 +81,7 @@ public:
         collect(form.content);
     }
     void start(bool standalone) {
+        host.onFiles=form.onFiles;
         host.activate = [this](int i) {
             if (i < 0 || static_cast<size_t>(i) >= controls.size()) return;
             auto& w = *controls[i];
