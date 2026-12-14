@@ -18,7 +18,10 @@ static NSString* cellText(const std::wstring& s) {
 }
 - (void)removeCell {
     if (monitor) { [NSEvent removeMonitor:monitor];monitor=nil; }
-    if ([field isKindOfClass:NSTextField.class]) ((NSTextField*)field).delegate=nil;
+    if ([field isKindOfClass:NSTextField.class]) {
+        ((NSTextField*)field).delegate=nil;
+        if (field.currentEditor && self.window.firstResponder==field.currentEditor) [field abortEditing];
+    }
     [field removeFromSuperview];field=nil;
     [reason removeFromSuperview];reason=nil;
 }
@@ -60,7 +63,14 @@ static NSString* cellText(const std::wstring& s) {
     else { [self.window makeFirstResponder:self];if (tab) routeFormTab(self,e); }
 }
 - (void)controlTextDidEndEditing:(NSNotification*)note {
-    if (note.object==field) { collection->editor.cancel();[self removeCell]; }
+    if (note.object==field) {
+        // AppKit is already ending the editing session in this callback.
+        auto* previous=field;
+        field=nil;
+        collection->editor.cancel();
+        [self removeCell];
+        [previous removeFromSuperview];
+    }
 }
 - (void)openCell {
     [self removeCell];
@@ -75,13 +85,24 @@ static NSString* cellText(const std::wstring& s) {
         check.state=edit.value==L"1" ? NSControlStateValueOn : NSControlStateValueOff;
         field=check;
     } else {
-        NSTextField* input=[NSTextField textFieldWithString:cellText(edit.value)];
-        input.delegate=self;input.cell.usesSingleLineMode=YES;field=input;
+        NSTextField* input=[[NSTextField alloc] initWithFrame:NSZeroRect];
+        input.stringValue=cellText(edit.value);
+        input.bezeled=NO;input.cell.usesSingleLineMode=YES;field=input;
     }
     field.font=font;field.toolTip=cellText(edit.cell.tooltip);
     [self addSubview:field];[self positionCell];
-    [self.window makeFirstResponder:field];
-    if ([field isKindOfClass:NSTextField.class]) [(NSTextField*)field selectText:nil];
+    if ([field isKindOfClass:NSTextField.class]) {
+        // AppKit shares a field editor. Establish its selection before observing
+        // end-edit notifications, just like the tile rename control.
+        auto* input=(NSTextField*)field;
+        if (![self.window makeFirstResponder:input]) {
+            collection->editor.cancel();[self removeCell];return;
+        }
+        [input selectText:nil];
+        input.delegate=self;
+    } else if (![self.window makeFirstResponder:field]) {
+        [self.window makeFirstResponder:self];
+    }
     __weak XNRowCollection* weakSelf=self;
     monitor=[NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown|NSEventMaskLeftMouseDown handler:^NSEvent*(NSEvent* e){
         XNRowCollection* v=weakSelf;
