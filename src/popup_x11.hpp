@@ -37,32 +37,31 @@ public:
     double pixelScale() const override { return scale_; }
     bool overlay(int x,int y,int w,int h,const ui::IconRaster& raster) override {
         if (!raster.valid() || w<=0 || h<=0) return false;
-        ::Window root; int ox,oy; unsigned tw,th,border,depth;
-        if (!XGetGeometry(d_,target_,&root,&ox,&oy,&tw,&th,&border,&depth)) return false;
-        int left=px(x),top=px(y),right=px(x+w),bottom=px(y+h);
-        const int x0=std::max(0,left),y0=std::max(0,top);
-        const int dw=std::min(int(tw),right)-x0,dh=std::min(int(th),bottom)-y0;
-        if (dw<=0 || dh<=0) return true;
-        auto* visual=DefaultVisual(d_,DefaultScreen(d_));
-        if (visual->c_class!=TrueColor) return false;
-        auto* image=XGetImage(d_,target_,x0,y0,dw,dh,AllPlanes,ZPixmap);
-        if (!image) return false;
+        // The destination may be unmapped, obscured or offscreen during docking.
+        // Composite on the server without reading back a window with XGetImage.
+        auto format=XRenderFindStandardFormat(d_,PictStandardARGB32);
+        auto dst=draw_ ? XftDrawPicture(draw_) : 0;
+        if (!format || !dst) return false;
+        int left=px(x),top=px(y),dw=px(x+w)-left,dh=px(y+h)-top;
+        if (dw<=0 || dh<=0 || dw>32767 || dh>32767 || size_t(dw)*dh>67108864) return false;
+        auto* img=XCreateImage(d_,DefaultVisual(d_,DefaultScreen(d_)),32,ZPixmap,0,nullptr,dw,dh,32,0);
+        if (!img) return false;
+        img->data=static_cast<char*>(std::calloc(dh,img->bytes_per_line));
+        if (!img->data) {XDestroyImage(img);return false;}
         for (int j=0;j<dh;++j) for (int i=0;i<dw;++i) {
-            auto row=size_t(y0+j-top)*raster.height/(bottom-top);
-            auto argb=raster.pixels[row*raster.width+size_t(x0+i-left)*raster.width/(right-left)];
-            unsigned a=argb>>24;
-            if (!a) continue;
-            auto bg=XGetPixel(image,i,j);
-            auto mix=[&](unsigned long mask,int shift) {
-                unsigned long unit=mask&-mask;
-                if (!unit) return 0ul;
-                unsigned long max=mask/unit,src=(((argb>>shift)&255)*max+127)/255;
-                return unit*((src*a+(bg&mask)/unit*(255-a)+127)/255);
-            };
-            XPutPixel(image,i,j,mix(visual->red_mask,16)|mix(visual->green_mask,8)|mix(visual->blue_mask,0));
+            auto argb=raster.pixels[size_t(j)*raster.height/dh*raster.width+size_t(i)*raster.width/dw];
+            auto channel=[&](int s){return (((argb>>s&255)*(argb>>24)+127)/255)<<s;};
+            XPutPixel(img,i,j,(argb&0xff000000)|channel(16)|channel(8)|channel(0));
         }
-        XPutImage(d_,target_,gc_,image,0,0,x0,y0,dw,dh);
-        XDestroyImage(image);
+        auto map=XCreatePixmap(d_,target_,dw,dh,32);
+        auto gc=XCreateGC(d_,map,0,nullptr);
+        XPutImage(d_,map,gc,img,0,0,0,0,dw,dh);
+        auto src=XRenderCreatePicture(d_,map,format,0,nullptr);
+        XRenderComposite(d_,PictOpOver,src,None,dst,0,0,0,0,left,top,dw,dh);
+        XRenderFreePicture(d_,src);
+        XFreeGC(d_,gc);
+        XFreePixmap(d_,map);
+        XDestroyImage(img);
         return true;
     }
     bool blit(int x,int y,int w,int h,const ui::IconRaster& raster) override {

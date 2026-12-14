@@ -170,11 +170,19 @@ bool DesktopCollection::setLabel(Id key,std::wstring value) {
 bool DesktopCollection::setRows(TableRows rows) {
     if (type_!=Type::table || !table_.rowIds) return false;
     auto next=TableModel::keyed(table_.columns,std::move(rows));
+    next.cells=table_.cells;
     std::unordered_map<Id,int> index;
     if (!indexRows(next,index)) return false;
     auto find=[&](int i){return lookup(index,(*table_.rowIds)[i]);};
     selected_=survivor(selected_,count(),find); first_=std::max(0,survivor(first_,count(),find));
-    table_=std::move(next); tableIndex_=std::move(index); clampScroll(); redraw(); return true;
+    table_=std::move(next); tableIndex_=std::move(index); clampScroll();
+    if (editor.id) {
+        auto it=tableIndex_.find(editor.id);
+        if (it==tableIndex_.end()) editor.cancel();
+        else reveal(it->second);
+        if (syncEditor) syncEditor();
+    }
+    redraw(); return true;
 }
 bool DesktopCollection::refreshRow(Id key) {
     int i=lookup(tableIndex_,key);
@@ -210,6 +218,42 @@ Id DesktopCollection::rowToken(int row) const {
     if (type_==Type::table && table_.rowIds) return (*table_.rowIds)[row];
     return -1-row; // Unkeyed collections have stable indices only.
 }
+TileRect DesktopCollection::cellBounds() const {
+    auto it=tableIndex_.find(editor.id);
+    if (it==tableIndex_.end()) return {};
+    int x=-horizontal_;
+    for (int c=0;c<=editor.column;++c) {
+        int w=std::max(1L,std::lround(table_.columns[c].width*scale_));
+        if (c==editor.column) return {x,header()+(it->second-first_)*line_,w,line_};
+        x+=w;
+    }
+    return {};
+}
+bool DesktopCollection::editCell(Id id,int column) {
+    auto it=tableIndex_.find(id);
+    if (it==tableIndex_.end() || !table_.cells) return false;
+    if (column<0) {
+        for (int c=0;c<int(table_.columns.size());++c) if (editCell(id,c)) return true;
+        return false;
+    }
+    if (!editor.begin(table_,it->second,column)) return false;
+    reveal(it->second);
+    auto r=cellBounds();
+    horizontal_+=r.x<0 ? r.x : std::max(0,r.x+r.w-width_);
+    clampScroll();redraw();
+    return true;
+}
+bool DesktopCollection::submitCell(std::wstring text,int step) {
+    auto id=editor.id;
+    auto col=editor.column;
+    if (!editor.submit(std::move(text))) return false;
+    if (step && tableIndex_.count(id)) {
+        for (int c=col+step;c>=0 && c<int(table_.columns.size());c+=step)
+            if (editCell(id,c)) break;
+    }
+    redraw();
+    return true;
+}
 void DesktopCollection::press(int x,int y,bool twice) {
     const Id previous=clickTarget_;
     clickTarget_=0;
@@ -225,6 +269,16 @@ void DesktopCollection::press(int x,int y,bool twice) {
     if (twice) {
         // The first click may have sorted, removed or scrolled the target away.
         if (!previous || previous!=rowToken(row) || row!=selected_) return;
+        if (table_.cells) {
+            int edge=-horizontal_;
+            for (int col=0;col<int(table_.columns.size());++col) {
+                edge+=std::max(1L,std::lround(table_.columns[col].width*scale_));
+                if (x<edge) {
+                    if (editCell(previous,col)) return;
+                    break;
+                }
+            }
+        }
         if (branch) toggle(row);
         else if (activated) activated();
         return;
@@ -277,7 +331,13 @@ void DesktopCollection::paint(const TilePainter& p,const Palette& colors,bool fo
         int64_t x=-horizontal_;
         for (int col=0;col<int(table_.columns.size()) && x<width_;++col) {
             int w=std::max(1L,std::lround(table_.columns[col].width*scale_));
-            if (x+w>0) p.text({int(x)+3,y,std::max(0,w-6),line_},row<0 ? table_.columns[col].title : table_.cell(row,col),ink);
+            if (x+w>0) {
+                auto cell=describeCell(table_,row,col);
+                if (cell.background && row!=selected_) p.fill({int(x),y,w,line_},*cell.background);
+                auto text=row<0 ? table_.columns[col].title : table_.cell(row,col);
+                if (cell.kind==CellKind::check) text=text==L"1" ? L"\u2611" : L"\u2610";
+                p.text({int(x)+3,y,std::max(0,w-6),line_},text,row==selected_ ? ink : cell.foreground.value_or(ink));
+            }
             x+=w;
         }
     };

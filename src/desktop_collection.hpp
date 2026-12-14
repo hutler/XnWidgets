@@ -7,6 +7,9 @@ namespace xn::ui::detail {
 // requested only while painting. Programmatic changes never emit a selection event.
 class DesktopCollection final : public CollectionPeer {
 public:
+    TileRect cellBounds() const override;
+    bool editCell(Id id,int column) override;
+    bool submitCell(std::wstring text,int step) override;
     bool initialize(const Widget& w) override;
     bool setNodes(std::vector<TreeNode> nodes) override;
     bool setLabel(Id key,std::wstring text) override;

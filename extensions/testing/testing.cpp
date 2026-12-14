@@ -1,6 +1,7 @@
 #include "xn/extensions/testing.hpp"
 #include "desktop_host.hpp"
 #include "surface_keys.hpp"
+#include "collection_peer.hpp"
 #include <codecvt>
 #include <locale>
 #include <stdexcept>
@@ -33,7 +34,12 @@ struct Session::Host : desktop::Window {
         content.fontSize=m.lineHeight;
         content.measure(content.root,[&](const std::string& s){return count(s)*m.characterWidth;});
         content.arrange(m.width,m.height);
+        for (auto& t:content.items) if (t.visible && t.collection) t.collection->resize(t.width,t.height,content.scale);
         if (current>=0 && !enabled(current)) current=-1;
+    }
+    ui::detail::CollectionPeer* peer(ui::Id id) const {
+        int i=find(id);
+        return enabled(i) ? content.items[i].collection.get() : nullptr;
     }
     int find(ui::Id id) const {
         for (int i=0;i<int(content.items.size());++i) {
@@ -103,6 +109,27 @@ bool Session::click(ui::Id id) {
     host_->activate(i);
     return true;
 }
+bool Session::beginCell(ui::Id table,ui::Id row,int column) {
+    auto* peer=host_->peer(table);
+    if (!peer || peer->editor.id || !peer->editCell(row,column)) return false;
+    host_->focus(host_->find(table));return true;
+}
+bool Session::submitCell(ui::Id table,std::wstring draft,int step) {
+    auto* peer=host_->peer(table);
+    if (!peer || step<-1 || step>1 || !peer->submitCell(std::move(draft),step)) return false;
+    if (step && !peer->editor.id) tab(step<0);
+    return true;
+}
+void Session::cancelCell(ui::Id table) {
+    if (auto* peer=host_->peer(table)) peer->editor.cancel();
+}
+std::optional<Session::Draft> Session::draft(ui::Id table) const {
+    auto* peer=host_->peer(table);
+    if (!peer || !peer->editor.id) return {};
+    auto& e=peer->editor;
+    return Draft{e.id,e.column,e.value,e.error};
+}
+
 bool Session::closed() const { return host_->done; }
 ui::IconRaster Session::snapshot() const {
     auto& m=host_->m;

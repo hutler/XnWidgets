@@ -42,6 +42,36 @@ int main() {
     surface.send(SurfaceInput{InputKind::down});
     surface.focus(false);
     CHECK(canceled==1 && events==std::vector<K>({K::focusIn,K::press,K::repeat,K::text,K::release,K::press,K::cancel,K::focusOut}));
+ui::Form table;
+    std::vector<int> ids(100000);
+    for (int i=0;i<100000;++i) ids[i]=i+1;
+    int reads=0,committed=0;
+    auto read=[&](int,int){++reads;return std::wstring(L"1");};
+    auto model=ui::TableModel::keyed({{L"Name"},{L"N"},{L"On"},{L"State"}},{ids,read});
+    auto cells=std::make_shared<ui::TableCells>();
+    cells->describe=[](int,int col) {
+        auto kind=std::vector<ui::CellKind>{ui::CellKind::text,ui::CellKind::number,ui::CellKind::check,ui::CellKind::choice};
+        return ui::TableCell{kind.at(col),{L"1",L"2"}};
+    };
+    cells->commit=[&](int key,int,const std::wstring& draft)->std::wstring {
+        if (draft.empty()) return L"Required";
+        committed=key;return {};
+    };
+    model.cells=cells;
+    table.content=ui::tableView(5,std::move(model));
+    testing::Session grid(table);
+    CHECK(grid.beginCell(5,42,0) && !grid.beginCell(5,99,0) && reads==1);
+    CHECK(!grid.submitCell(5,L"") && grid.draft(5)->error==L"Required");
+    std::reverse(ids.begin(),ids.end());
+    CHECK(grid.view().setTableRows(5,{ids,read}));
+    CHECK(grid.submitCell(5,L"ABC",1) && committed==42 && grid.draft(5)->column==1);
+    CHECK(!grid.submitCell(5,L"2q") && grid.draft(5)->value==L"2q");
+    CHECK(grid.submitCell(5,L"-2.5",1) && grid.submitCell(5,L"0",1));
+    CHECK(!grid.submitCell(5,L"x") && grid.submitCell(5,L"2",-1) && grid.draft(5)->column==2);
+    grid.cancelCell(5);
+    CHECK(!grid.draft(5) && grid.beginCell(5,42,1));
+    CHECK(grid.view().setTableRows(5,{{1,3},read}) && !grid.draft(5) && !grid.submitCell(5,L"1"));
+
     ui::Form form;
     form.content=ui::column({ui::textField(1,L""),ui::button(2,L"Apply")});
     int edits=0;

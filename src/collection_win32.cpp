@@ -103,7 +103,8 @@ bool Collection::initialize(HWND window, Widget& w) {
                                       !indexTableRows(*w.table,tableIndex_))) return false;
         if (w.options.size() > INT_MAX) return false;
         count_ = w.table ? w.table->rows : static_cast<int>(w.options.size());
-        ListView_SetExtendedListViewStyle(window_, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
+        ListView_SetExtendedListViewStyle(window_, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER |
+            (w.table && w.table->cells ? LVS_EX_INFOTIP : 0));
         const int columns = w.table ? static_cast<int>(w.table->columns.size()) : 1;
         for (int i = 0; i < columns; ++i) {
             LVCOLUMNW column{};
@@ -137,9 +138,109 @@ int Collection::hit(POINT point) const {
     return ListView_SubItemHitTest(window_,&info);
 }
 
+bool Collection::openCell(int row,int column) {
+    if (field_ || !edit_.begin(*widget_->table,row,column)) return false;
+    auto kind=edit_.cell.kind;
+    bool combo=kind==CellKind::choice, check=kind==CellKind::check;
+    DWORD style=WS_CHILD|WS_VISIBLE|(combo ? CBS_DROPDOWNLIST|WS_VSCROLL : check ? BS_AUTOCHECKBOX : ES_AUTOHSCROLL);
+    field_=CreateWindowExW(0,combo ? WC_COMBOBOXW : check ? WC_BUTTONW : WC_EDITW,
+        check || combo ? L"" : edit_.value.c_str(),style,0,0,1,1,window_,nullptr,GetModuleHandleW(nullptr),nullptr);
+    if (!field_) { edit_.cancel();return false; }
+    SetWindowSubclass(field_,cellProc,2,reinterpret_cast<DWORD_PTR>(this));
+    SendMessageW(field_,WM_SETFONT,SendMessageW(window_,WM_GETFONT,0,0),TRUE);
+    if (combo) {
+        for (auto& option:edit_.cell.options) {
+            auto i=SendMessageW(field_,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(option.c_str()));
+            if (option==edit_.value) SendMessageW(field_,CB_SETCURSEL,i,0);
+        }
+    } else if (check) SendMessageW(field_,BM_SETCHECK,edit_.value==L"1" ? BST_CHECKED : BST_UNCHECKED,0);
+    positionCell(true);
+    SetFocus(field_);
+    if (!combo && !check) SendMessageW(field_,EM_SETSEL,0,-1);
+    return true;
+}
+void Collection::positionCell(bool reveal) {
+    if (!field_) return;
+    auto it=tableIndex_.find(edit_.id);
+    if (it==tableIndex_.end()) {endCell(true);return;}
+    RECT r{},area{};
+    GetClientRect(window_,&area);
+    if (reveal) ListView_EnsureVisible(window_,it->second,FALSE);
+    if (!ListView_GetSubItemRect(window_,it->second,edit_.column,LVIR_BOUNDS,&r)) return;
+    const int width=ListView_GetColumnWidth(window_,edit_.column);
+    if (reveal && (r.left<0 || r.left+width>area.right)) {
+        ListView_Scroll(window_,r.left<0 || width>area.right ? r.left : r.left+width-area.right,0);
+        ListView_GetSubItemRect(window_,it->second,edit_.column,LVIR_BOUNDS,&r);
+    }
+    const int h=r.bottom-r.top;
+    SetWindowPos(field_,HWND_TOP,r.left,r.top,width,edit_.cell.kind==CellKind::choice ? 8*h : h,SWP_NOACTIVATE);
+    if (!edit_.error.empty()) {
+        if (!note_) note_=CreateWindowExW(0,WC_STATICW,nullptr,WS_CHILD|WS_VISIBLE|SS_CENTER|SS_CENTERIMAGE,
+            0,0,0,0,window_,nullptr,GetModuleHandleW(nullptr),nullptr);
+        SetWindowTextW(note_,edit_.error.c_str());
+        SetWindowPos(note_,HWND_TOP,0,r.bottom+h<=area.bottom ? r.bottom : r.top-h,area.right,h,SWP_NOACTIVATE);
+    }
+}
+void Collection::endCell(bool restore) {
+    auto field=field_;
+    field_=nullptr;composing_=false;
+    edit_.cancel();
+    if (note_) {DestroyWindow(note_);note_=nullptr;}
+    if (field) {
+        RemoveWindowSubclass(field,cellProc,2);
+        if (restore && GetFocus()==field) SetFocus(window_);
+        DestroyWindow(field);
+    }
+}
+void Collection::commitCell(int step) {
+    auto id=edit_.id;
+    int col=edit_.column;
+    std::wstring draft(GetWindowTextLengthW(field_)+1,L'\0');
+    draft.resize(GetWindowTextW(field_,draft.data(),int(draft.size())));
+    if (edit_.cell.kind==CellKind::check) draft=SendMessageW(field_,BM_GETCHECK,0,0)==BST_CHECKED ? L"1" : L"0";
+    if (!edit_.submit(std::move(draft))) {positionCell(true);return;}
+    endCell(true);
+    refreshTableRow(id);
+    if (!step) return;
+    auto it=tableIndex_.find(id);
+    if (it!=tableIndex_.end())
+        for (int c=col+step;c>=0 && c<int(widget_->table->columns.size());c+=step)
+            if (openCell(it->second,c)) return;
+    SendMessageW(GetAncestor(window_,GA_ROOT),WM_NEXTDLGCTL,step<0,FALSE);
+}
+LRESULT CALLBACK Collection::cellProc(HWND w,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR id,DWORD_PTR data) {
+    auto& owner=*reinterpret_cast<Collection*>(data);
+    if (msg==WM_NCDESTROY) { RemoveWindowSubclass(w,cellProc,id);owner.field_=nullptr; }
+    if (msg==WM_IME_STARTCOMPOSITION) owner.composing_=true;
+    if (msg==WM_IME_ENDCOMPOSITION) owner.composing_=false;
+    if (msg==WM_KILLFOCUS && IsWindow(w) && !IsChild(w,reinterpret_cast<HWND>(wp))) {
+        owner.endCell(false);return 0;
+    }
+    if (!owner.composing_ && (wp==VK_ESCAPE || wp==VK_RETURN || wp==VK_TAB)) {
+        if (msg==WM_GETDLGCODE && lp) return DLGC_WANTMESSAGE;
+        if (msg==WM_CHAR) return 0;
+        if (msg==WM_KEYDOWN) {
+            if (wp==VK_ESCAPE) owner.endCell(true);
+            else owner.commitCell(wp==VK_TAB ? (GetKeyState(VK_SHIFT)<0 ? -1 : 1) : 0);
+            return 0;
+        }
+    }
+    return DefSubclassProc(w,msg,wp,lp);
+}
+
 LRESULT CALLBACK Collection::input(HWND w,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR id,DWORD_PTR data) {
     auto& c=*reinterpret_cast<Collection*>(data);
-    if (msg==WM_NCDESTROY) RemoveWindowSubclass(w,input,id);
+    if (msg==WM_NCDESTROY) {c.field_=c.note_=nullptr;RemoveWindowSubclass(w,input,id);}
+    if (msg==WM_KEYDOWN && wp==VK_F2 && c.widget_->table && c.widget_->table->cells) {
+        for (int col=0;col<int(c.widget_->table->columns.size());++col)
+            if (c.openCell(c.selected(),col)) return 0;
+    }
+    if (c.field_ && (msg==WM_SIZE || msg==WM_MOUSEWHEEL || msg==WM_VSCROLL || msg==WM_HSCROLL ||
+                     msg==LVM_SCROLL || msg==LVM_SETCOLUMNWIDTH)) {
+        auto result=DefSubclassProc(w,msg,wp,lp);
+        c.positionCell(false);
+        return result;
+    }
     if (msg==WM_GETDLGCODE && lp && wp==VK_RETURN)
         return DefSubclassProc(w,msg,wp,lp)|DLGC_WANTMESSAGE;
     if (msg==WM_CHAR && wp==VK_RETURN) return 0;
@@ -155,6 +256,11 @@ LRESULT CALLBACK Collection::input(HWND w,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR 
             const auto first=c.clickTarget_;
             c.clickTarget_=0;
             if (!token || first!=token || row!=c.selected()) return 0;
+            if (c.widget_->table && c.widget_->table->cells) {
+                LVHITTESTINFO info{};
+                info.pt={GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};
+                if (ListView_SubItemHitTest(w,&info)==row && c.openCell(row,info.iSubItem)) return 0;
+            }
             // Let the native tree handle expansion of a branch on a double-click.
             if (c.widget_->type!=Type::tree || c.tree_.children[row].empty()) {
                 if (c.activated) c.activated();
@@ -281,7 +387,8 @@ bool Collection::selectTableRowId(Id id) {
 bool Collection::setTableRows(TableRows rows) {
     const auto previous = widget_->table;
     if (!previous->rowIds || !rows.cell) return false;
-    auto next = std::make_shared<const TableModel>(TableModel::keyed(previous->columns,std::move(rows)));
+    auto next = std::make_shared<TableModel>(TableModel::keyed(previous->columns,std::move(rows)));
+    next->cells=previous->cells;
     const auto& ids = *previous->rowIds;
     if (*next->rowIds == ids) {
         widget_->table = std::move(next);
@@ -321,6 +428,7 @@ bool Collection::setTableRows(TableRows rows) {
         }
     }
     ListView_Scroll(window_,horizontal - GetScrollPos(window_,SB_HORZ),0);
+    positionCell(true);
     InvalidateRect(window_,nullptr,FALSE);
     return true;
 }
@@ -473,6 +581,26 @@ void Collection::select(int index) {
 }
 
 LRESULT Collection::notify(NMHDR& event) {
+    auto& table=widget_->table;
+    if (table && table->cells && event.code==NM_CUSTOMDRAW) {
+        auto& info=reinterpret_cast<NMLVCUSTOMDRAW&>(event);
+        if (info.nmcd.dwDrawStage==CDDS_PREPAINT) return CDRF_NOTIFYITEMDRAW;
+        if (info.nmcd.dwDrawStage==CDDS_ITEMPREPAINT) return CDRF_NOTIFYSUBITEMDRAW;
+        if (info.nmcd.dwDrawStage==(CDDS_ITEMPREPAINT|CDDS_SUBITEM)) {
+            auto cell=detail::describeCell(*table,int(info.nmcd.dwItemSpec),info.iSubItem);
+            if (cell.foreground) info.clrText=native(*cell.foreground);
+            if (cell.background) info.clrTextBk=native(*cell.background);
+        }
+        return CDRF_DODEFAULT;
+    }
+    if (table && table->cells && event.code==LVN_GETINFOTIPW) {
+        auto& tip=reinterpret_cast<NMLVGETINFOTIPW&>(event);
+        LVHITTESTINFO hit{};
+        GetCursorPos(&hit.pt);ScreenToClient(window_,&hit.pt);
+        if (ListView_SubItemHitTest(window_,&hit)==tip.iItem && tip.pszText && tip.cchTextMax>0)
+            lstrcpynW(tip.pszText,detail::describeCell(*table,tip.iItem,hit.iSubItem).tooltip.c_str(),tip.cchTextMax);
+        return 0;
+    }
     if (event.code == TVN_GETDISPINFOW) {
         auto& item = reinterpret_cast<NMTVDISPINFOW&>(event).item;
         const int index = static_cast<int>(item.lParam);
@@ -487,9 +615,10 @@ LRESULT Collection::notify(NMHDR& event) {
         auto& item = reinterpret_cast<NMLVDISPINFOW&>(event).item;
         if (!(item.mask & LVIF_TEXT) || !item.pszText || item.cchTextMax <= 0 ||
             item.iItem < 0 || item.iItem >= count_) return 0;
-        const auto& table = widget_->table;
         if (table && (item.iSubItem < 0 || static_cast<size_t>(item.iSubItem) >= table->columns.size())) return 0;
-        const auto value = table ? table->cell(item.iItem, item.iSubItem) : widget_->options[item.iItem];
+        auto value = table ? table->cell(item.iItem, item.iSubItem) : widget_->options[item.iItem];
+        if (table && detail::describeCell(*table,item.iItem,item.iSubItem).kind==CellKind::check)
+            value=value==L"1" ? L"\u2611" : L"\u2610";
         const auto size = std::min(value.size(), static_cast<size_t>(item.cchTextMax - 1));
         std::copy_n(value.data(), size, item.pszText);
         item.pszText[size] = L'\0';

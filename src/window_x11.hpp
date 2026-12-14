@@ -72,7 +72,7 @@ public:
     void present(const Content& content) override;
     void redrawItem(int i) override;
     bool menuAnchor(int index,int& x,int& y) const override;
-    int focusedItem() const override { return hasFocus_ || (tileInput_ && tileInput_->editing()) ? focus_ : -1; }
+    int focusedItem() const override { return hasFocus_ || (rowInput_ && rowInput_->editing()) || (tileInput_ && tileInput_->editing()) ? focus_ : -1; }
     void focus(int i) override;
     void focusTextEnd(int index) override;
     void rememberFocus() override;

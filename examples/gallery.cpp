@@ -174,6 +174,24 @@ Form gallery() {
     tree.text = L"Папки";
     Documents documents;
     auto model = TableModel::keyed({{L"Номер",88},{L"Документ",246},{L"Статус",154}},documents.rows());
+    auto cells=std::make_shared<TableCells>();
+    cells->describe=[](Id,int col) {
+        TableCell c;
+        if (col==1) {c.kind=CellKind::text;c.tooltip=L"Double-click to rename";}
+        if (col==2) {c.kind=CellKind::choice;c.options={L"\u0427\u0435\u0440\u043d\u043e\u0432\u0438\u043a",L"\u0413\u043e\u0442\u043e\u0432"};c.foreground=0x5088ac;}
+        return c;
+    };
+    auto active=std::make_shared<Documents>(std::move(documents));
+    cells->commit=[active](Id key,int col,const std::wstring& draft)->std::wstring {
+        auto row=::document(*active->edits,key);
+        if (col==1) {
+            if (draft.find_first_not_of(L" \t")==std::wstring::npos) return L"Enter a document name";
+            row.name=draft;
+        } else row.draft=draft==L"\u0427\u0435\u0440\u043d\u043e\u0432\u0438\u043a";
+        (*active->edits)[key]=std::move(row);
+        return {};
+    };
+    model.cells=cells;
     auto table = tableView(records, std::move(model), 0);
     table.text = L"Документы";
     auto collections = column({grid(2, {column({label(L"&Категории"), std::move(list)}, 4),
@@ -192,9 +210,9 @@ Form gallery() {
         {L"Коллекции", std::move(collections)}, {L"Свойства", propertyPage(objects.front())}}),
         label(L"Выполнено 25 %", status)}, 10);
 
-    form.onAction = [theme = form.theme, scale = form.scale, documents = std::move(documents)](FormView& view, Id id) mutable {
+    form.onAction = [theme = form.theme, scale = form.scale, active](FormView& view, Id id) mutable {
         if (id == addRecord || id == editRecord || id == deleteRecord) {
-            changeDocument(view,documents,id,theme,scale);
+            changeDocument(view,*active,id,theme,scale);
             return;
         }
         if (id == quit) { view.close(); return; }

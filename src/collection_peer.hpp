@@ -1,11 +1,17 @@
 #pragma once
 #include "tile_peer.hpp"
+#include "table_editor.hpp"
 
 namespace xn::ui::detail {
 inline bool isDesktopCollection(Type t) { return t==Type::list || t==Type::tree || t==Type::table; }
 
 class CollectionPeer {
 public:
+    TableEditor editor;
+    virtual TileRect cellBounds() const=0;
+    virtual bool editCell(Id id,int column)=0;
+    virtual bool submitCell(std::wstring text,int step)=0;
+    std::function<void()> syncEditor;
     virtual ~CollectionPeer() = default;
     virtual bool initialize(const Widget& w) = 0;
     virtual bool setNodes(std::vector<TreeNode> nodes) = 0;

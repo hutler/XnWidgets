@@ -40,6 +40,18 @@ struct Command {
 };
 struct Menu { std::wstring title; std::vector<Command> commands; };
 struct TableColumn { std::wstring title; int width = 120; }; // Logical units.
+enum class CellKind { readOnly,text,number,check,choice };
+struct TableCell {
+    CellKind kind=CellKind::readOnly;
+    std::vector<std::wstring> options;
+    std::wstring tooltip;
+    std::optional<Color> foreground,background;
+};
+struct TableCells {
+    std::function<TableCell(Id,int)> describe;
+    // Empty result accepts the draft. Otherwise the editor displays the reason and remains open.
+    std::function<std::wstring(Id,int,const std::wstring&)> commit;
+};
 struct TableRows {
     std::vector<Id> ids; // Display order, with a unique positive ID for each row.
     std::function<std::wstring(Id rowId, int column)> cell;
@@ -49,6 +61,7 @@ struct TableModel {
     int rows = 0;
     std::function<std::wstring(int row, int column)> cell;
     std::shared_ptr<const std::vector<Id>> rowIds; // Present for a keyed model, including an empty one.
+    std::shared_ptr<const TableCells> cells;
     static TableModel keyed(std::vector<TableColumn> columns, TableRows rows);
 };
 struct TileItem {

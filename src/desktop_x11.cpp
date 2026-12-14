@@ -11,6 +11,7 @@ X11Window::X11Window(Display* d, ::Window w, int width, int height, bool embedde
 
 X11Window::~X11Window() {
     if (comboPopup_) comboPopup_->close();
+    rowInput_.reset();
     tileInput_.reset();
     if (font_) XftFontClose(display, font_);
     if (draw_) XftDrawDestroy(draw_);
@@ -138,6 +139,7 @@ void X11Window::resumeFocus() {
 }
 
 void X11Window::event(XEvent& e) {
+    if (rowInput_ && rowInput_->editorEvent(e)) return;
     if (tileInput_ && tileInput_->editorEvent(e)) return;
     if (contrast_.changed(e)) { if (appearanceChanged) appearanceChanged(); paint(); return; }
     if (e.xany.window != handle) return;
@@ -165,6 +167,7 @@ void X11Window::event(XEvent& e) {
         if (comboPopup_) comboPopup_->close();
         width_=e.xconfigure.width; height_=e.xconfigure.height;
         arrange();
+        if (rowInput_) rowInput_->reposition();
         if (tileInput_) tileInput_->reposition();
         hover_=hit(pointerX_,pointerY_); paint(); break;
     case MotionNotify: {
@@ -497,6 +500,7 @@ bool X11Window::scrollTo(int index,int offset) {
     offset=std::clamp(offset,0,p.limit());
     if (offset==p.offset) return false;
     p.offset=offset; arrange();
+    if (rowInput_) rowInput_->reposition();
     if (tileInput_) tileInput_->reposition();
     paint();
     return true;

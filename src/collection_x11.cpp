@@ -11,7 +11,9 @@ public:
             std::abs(e.x_root-lastClickX_)<=4 && std::abs(e.y_root-lastClickY_)<=4;
         lastCollection_=twice ? -1 : i;
         lastClick_=e.time; lastClickX_=e.x_root; lastClickY_=e.y_root;
-        item.collection->press(e.x-item.left,e.y-item.top,twice);
+        auto collection=item.collection;
+        collection->press(e.x-item.left,e.y-item.top,twice);
+        if (twice && collection->editor.id) open(i,collection);
     }
     void resetClick() override { lastCollection_=-1; }
     void release(const Item& item,const XButtonEvent&) override { item.collection->release(); }
@@ -26,6 +28,123 @@ public:
         return true;
     }
     void navigate(const Item& item,ui::detail::TileKey key,bool) override { item.collection->key(key); }
+~X11Rows() override { if (rows_) rows_->syncEditor=nullptr; }
+    bool editing() const override {return bool(rows_);}
+    bool key(const Item& item,KeySym sym,bool shift) override {
+        if (sym==XK_F2 && item.collection->editCell(item.collection->selectedId(),-1)) {
+            open(host.focus_,item.collection);
+            return true;
+        }
+        return X11Canvas::key(item,sym,shift);
+    }
+    void reposition() override {
+        if (!rows_) return;
+        auto& item=host.content_.items[index_];
+        auto r=rows_->cellBounds();
+        auto b=FormRect{item.left+r.x,item.top+r.y,r.w,r.h}.inside(item.rect()).inside(host.clipFor(item));
+        if (!rows_->editor.id || !b.w || !b.h || !item.visible || !item.enabled) { close(false);return; }
+        if (!rows_->editor.error.empty()) {
+            b.w=std::min(item.left+item.width-b.x,std::max(b.w,260));b.h+=r.h;
+        }
+        XMoveResizeWindow(host.display,child_->handle,b.x,b.y,b.w,b.h);
+    }
+    bool editorEvent(XEvent& e) override {
+        if (!child_) return false;
+        if (child_->popupEvent(e)) return true;
+        if (e.xany.window!=child_->handle) return false;
+        if (!rows_) {
+            if (e.type==SelectionRequest) child_->event(e);
+            return true;
+        }
+        if (e.type==FocusOut && e.xfocus.mode==NotifyNormal) {
+            ::Window current;int revert;
+            XGetInputFocus(host.display,&current,&revert);
+            if (current!=child_->handle) {close(false);return true;}
+        }
+        if (e.type==KeyPress) {
+            auto k=XLookupKeysym(&e.xkey,0);
+            if (k==XK_Escape) {close(true);return true;}
+            bool tab=k==XK_Tab || k==XK_ISO_Left_Tab;
+            if (tab || k==XK_Return || k==XK_KP_Enter) {
+                auto peer=rows_;
+                int index=index_;
+                auto value=peer->editor.value;
+                if (child_->content_.items.front().editable)
+                    value=convert_.from_bytes(child_->content_.items.front().text);
+                if (!peer->submitCell(value,tab ? (e.xkey.state&ShiftMask ? -1 : 1) : 0)) {present();return true;}
+                if (peer->editor.id) open(index,peer);
+                else {
+                    close(true);
+                    if (tab) {auto next=e;next.xkey.window=host.handle;host.event(next);}
+                }
+                return true;
+            }
+        }
+        child_->event(e);
+        return true;
+    }
+private:
+    std::shared_ptr<ui::detail::CollectionPeer> rows_;
+    std::unique_ptr<X11Window> child_;
+    std::wstring_convert<std::codecvt_utf8<wchar_t>> convert_;
+    int index_=-1;
+    void close(bool restore) {
+        if (!rows_) return;
+        rows_->editor.cancel();rows_->syncEditor=nullptr;rows_.reset();
+        if (child_->comboPopup_) child_->comboPopup_->close();
+        if (restore) host.focus(index_);
+        XUnmapWindow(host.display,child_->handle);
+    }
+    void present() {
+        auto& e=rows_->editor;
+        auto& item=host.content_.items[index_];
+        Content form;
+        form.fontSize=host.content_.fontSize;form.background=item.background;form.accent=host.content_.accent;
+        Item field{};
+        int h=rows_->cellBounds().h;
+        field.height=h;field.enabled=true;field.editable=true;field.text=convert_.to_bytes(e.value);
+        field.surface=field.background=item.background;field.foreground=item.foreground;
+        field.selection=item.selection;field.onSelection=item.onSelection;field.border=item.border;
+        field.tooltip=convert_.to_bytes(e.cell.tooltip);
+        if (e.cell.kind==ui::CellKind::choice) {
+            field.editable=false;field.combo=ComboState{{},-1};
+            for (auto& s:e.cell.options) {
+                if (s==e.value) field.combo->index=int(field.combo->options.size());
+                field.combo->options.push_back(convert_.to_bytes(s));
+            }
+        } else if (e.cell.kind==ui::CellKind::check) {
+            field.editable=false;field.button=field.checkbox=true;field.text.clear();field.selected=e.value==L"1";
+        }
+        form.items.push_back(std::move(field));
+        form.root.children.push_back({{},0,0,false,false,0,h});
+        if (!e.error.empty()) {
+            form.items.push_back({convert_.to_bytes(e.error),false,true,0,h,0x842222,0xffffff,0});
+            form.root.children.push_back({{},1,0,false,false,0,h});
+        }
+        child_->present(form);
+        reposition();
+    }
+    void open(int i,std::shared_ptr<ui::detail::CollectionPeer> peer) {
+        if (rows_ && rows_!=peer) close(false);
+        rows_=std::move(peer);index_=i;
+        if (!child_) {
+            auto w=XCreateSimpleWindow(host.display,host.handle,0,0,1,1,0,0,0);
+            child_=std::make_unique<X11Window>(host.display,w,1,1);
+            child_->choose=[this](int,int n) {
+                auto& e=rows_->editor;e.value=e.cell.options.at(n);present();
+            };
+            child_->activate=[this](int) {
+                auto& e=rows_->editor;e.value=e.value==L"1" ? L"0" : L"1";present();
+            };
+        }
+        rows_->syncEditor=[this]{reposition();};
+        present();
+        if (!rows_) return;
+        child_->cursors_[0]={0,child_->content_.items[0].text.size()};
+        XMapRaised(host.display,child_->handle);
+        child_->focus(0);
+    }
+
 private:
     int lastCollection_=-1;
 };

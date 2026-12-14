@@ -24,7 +24,7 @@ inline const IconRaster* Icon::rasterFor(int targetPixels) const {
     auto consider = [&](const IconRaster& raster) {
         if (raster.width <= 0 || raster.height <= 0 ||
             std::uint64_t(raster.width) * raster.height != raster.pixels.size()) return;
-        const int size = std::max(raster.width, raster.height);
+        const int size = (std::max)(raster.width, raster.height);
         if (!best || (bestSize < targetPixels ? size > bestSize : size >= targetPixels && size < bestSize)) {
             best = &raster;
             bestSize = size;

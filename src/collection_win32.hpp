@@ -2,6 +2,7 @@
 
 #include "xn/ui.hpp"
 #include "theme_win32.hpp"
+#include "table_editor.hpp"
 #include <commctrl.h>
 #include <atomic>
 #include <unordered_map>
@@ -57,6 +58,14 @@ public:
     void arrange(double scale) override;
     void applyColors(const ControlPaint& colors, bool highContrast) override;
 private:
+    detail::TableEditor edit_;
+    HWND field_=nullptr, note_=nullptr;
+    bool composing_=false;
+    bool openCell(int row,int column);
+    void positionCell(bool reveal);
+    void endCell(bool restore);
+    void commitCell(int step);
+    static LRESULT CALLBACK cellProc(HWND,UINT,WPARAM,LPARAM,UINT_PTR,DWORD_PTR);
     HWND window_ = nullptr;
     Widget* widget_ = nullptr;
     int count_ = 0, last_ = -1;

@@ -37,6 +37,11 @@ public:
     bool tab(bool backwards=false);
     bool edit(ui::Id,const std::wstring&);
     bool click(ui::Id);
+    bool beginCell(ui::Id table,ui::Id row,int column);
+    bool submitCell(ui::Id table,std::wstring value,int tabDirection=0);
+    void cancelCell(ui::Id table);
+    struct Draft { ui::Id row; int column; std::wstring value,error; };
+    std::optional<Draft> draft(ui::Id table) const;
     bool closed() const;
     ui::IconRaster snapshot() const;
 private:
