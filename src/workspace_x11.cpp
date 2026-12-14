@@ -146,7 +146,7 @@ class X11Host final : public DesktopHost {
                     next.xkey.keycode==e.xkey.keycode) return;
             }
             flags=e.xkey.state; input.kind=InputKind::key;
-            auto sym=XLookupKeysym(&e.xkey,0);
+            auto sym=bindingSymbol(e.xkey);
             if (sym>=XK_F1 && sym<=XK_F12) input.key=static_cast<Key>(int(Key::f1)+sym-XK_F1);
             else if (sym>=XK_0 && sym<=XK_9) input.key=static_cast<Key>(sym);
             else if (sym>=XK_a && sym<=XK_z) input.key=static_cast<Key>('A'+sym-XK_a);
@@ -222,9 +222,20 @@ class X11Host final : public DesktopHost {
                 [&](int x,int y,int xx,int yy){ canvas.line(x,y,xx,yy,ink); });
         }
     }
+    static KeySym bindingSymbol(XKeyEvent& event) {
+        auto sym=XLookupKeysym(&event,0);
+        // Prefer a Latin group for bindings without changing committed UTF-8.
+        if (sym>=128 && sym<0xff00) {
+            for (int group=1;group<=3;++group) {
+                auto alternate=XLookupKeysym(&event,2*group);
+                if (alternate>=XK_a && alternate<=XK_z) return alternate;
+            }
+        }
+        return sym;
+    }
     bool shortcut(XKeyEvent& event) {
         if (!events.command) return false;
-        auto sym=XLookupKeysym(&event,0);
+        auto sym=bindingSymbol(event);
         if (sym>=XK_a && sym<=XK_z) sym+=XK_A-XK_a;
         if (sym==XK_Escape) sym=27;
         if (sym!=27 && !((sym>=XK_A && sym<=XK_Z) || (sym>=XK_0 && sym<=XK_9))) return false;

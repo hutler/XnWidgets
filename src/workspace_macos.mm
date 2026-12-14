@@ -229,7 +229,7 @@ void populateMenu(NSMenu* menu,DesktopMenu items) {
     input.shift=(e.modifierFlags&NSEventModifierFlagShift)!=0;
     if (kind==InputKind::wheel) input.wheel=e.hasPreciseScrollingDeltas ? e.scrollingDeltaY/12. : e.scrollingDeltaY;
     if (kind==InputKind::key && e.charactersIgnoringModifiers.length) {
-        auto ch=[e.charactersIgnoringModifiers.uppercaseString characterAtIndex:0];
+        auto ch=shortcutLetter([e.charactersIgnoringModifiers.uppercaseString characterAtIndex:0]);
         if ((ch>='A' && ch<='Z') || (ch>='0' && ch<='9')) input.key=static_cast<Key>(ch);
         else if (ch>=NSF1FunctionKey && ch<=NSF12FunctionKey) input.key=static_cast<Key>(int(Key::f1)+ch-NSF1FunctionKey);
         else switch(ch) {
@@ -483,7 +483,7 @@ class AppKitHost final : public DesktopHost {
         if (chars.length!=1) return false;
         if ([chars characterAtIndex:0]==0x1b && events.cancel && events.cancel()) return true;
         const auto flags=event.modifierFlags;
-        ui::Shortcut key{static_cast<wchar_t>([chars characterAtIndex:0]),
+        ui::Shortcut key{shortcutLetter([chars characterAtIndex:0]),
                          bool(flags&(NSEventModifierFlagCommand|NSEventModifierFlagControl)),
                          bool(flags&NSEventModifierFlagOption),bool(flags&NSEventModifierFlagShift)};
         if (events.command && events.command(key)) return true;

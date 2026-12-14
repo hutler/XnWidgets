@@ -8,6 +8,7 @@ inline bool isDesktopCollection(Type t) { return t==Type::list || t==Type::tree 
 class CollectionPeer {
 public:
     TableEditor editor;
+    virtual std::wstring cellTip(int x,int y) const=0;
     virtual TileRect cellBounds() const=0;
     virtual bool editCell(Id id,int column)=0;
     virtual bool submitCell(std::wstring text,int step)=0;

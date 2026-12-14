@@ -197,7 +197,17 @@ void X11Window::event(XEvent& e) {
             cursors_[focus_].move(position(pointerX_,pointerY_),true);
             paint(); break;
         }
-        if (hovered != hover_) { hover_ = hovered; updateCursor(hovered); paint(); }
+        bool tipChanged=false;
+        if (hovered>=0) {
+            auto& target=content_.items.at(hovered);
+            if (target.collection) {
+                auto tip=target.collection->cellTip(pointerX_-target.left,pointerY_-target.top);
+                auto text=std::wstring_convert<std::codecvt_utf8<wchar_t>>{}.to_bytes(tip);
+                tipChanged=target.tooltip!=text;
+                target.tooltip=std::move(text);
+            }
+        }
+        if (hovered != hover_ || tipChanged) { hover_ = hovered; updateCursor(hovered); paint(); }
         break;
     }
     case LeaveNotify: updateCursor(-1); pointerX_ = pointerY_ = hover_ = -1; paint(); break;
@@ -898,8 +908,8 @@ void X11Window::paint() {
         const auto& item = content_.items[hover_];
         if (item.tooltip.empty()) return;
         const int w = std::min(width_, textWidth(item.tooltip) + 10);
-        const int x = std::max(0, std::min(item.left, width_ - w));
-        const int y = item.top + item.height;
+        const int x = std::max(0, std::min(item.collection ? pointerX_ : item.left, width_ - w));
+        const int y = item.collection ? std::max(0,std::min(pointerY_+12,height_-font_->height-6)) : item.top + item.height;
         XSetForeground(display, gc_, color(item.foreground).pixel);
         XFillRectangle(display, handle, gc_, x, y, w, font_->height + 6);
         XftDrawSetClip(draw_, nullptr);

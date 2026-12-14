@@ -218,6 +218,16 @@ Id DesktopCollection::rowToken(int row) const {
     if (type_==Type::table && table_.rowIds) return (*table_.rowIds)[row];
     return -1-row; // Unkeyed collections have stable indices only.
 }
+std::wstring DesktopCollection::cellTip(int x,int y) const {
+    if (!table_.cells || y<header() || x<0 || x>=width_ || y>=height_) return {};
+    auto row=rowAt(first_+(y-header())/line_);
+    int64_t right=-horizontal_;
+    for (int c=0;c<int(table_.columns.size());++c) {
+        right+=std::max(1L,std::lround(table_.columns[c].width*scale_));
+        if (x<right) return describeCell(table_,row,c).tooltip;
+    }
+    return {};
+}
 TileRect DesktopCollection::cellBounds() const {
     auto it=tableIndex_.find(editor.id);
     if (it==tableIndex_.end()) return {};

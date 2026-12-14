@@ -747,7 +747,7 @@ void Session::press(Host& h, POINT screen, bool doubleClick) {
         return;
     }
     // Closing a background tab preserves the current editor's keyboard focus.
-    h.keyboard.focus(nullptr); h.focusPanel=0;
+    if (hit.panel) { h.keyboard.focus(nullptr);h.focusPanel=0; }
     SetFocus(h.hwnd);
     for (const Area& a : areas(h)) {
         if (!a.bounds.contains(p)) continue;

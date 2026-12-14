@@ -112,7 +112,17 @@ static NSString* cellText(const std::wstring& s) {
     collection->syncEditor=[weakSelf]{[weakSelf positionCell];};
     [super configure:item scale:density font:face accent:accent];
 }
-- (void)resizeModel { if (collection) collection->resize(int(NSWidth(self.bounds)),int(NSHeight(self.bounds)),scale); [self positionCell]; }
+- (NSString*)view:(NSView*)view stringForToolTip:(NSToolTipTag)tag point:(NSPoint)p userData:(void*)data {
+    if (!collection) return nil;
+    auto tip=collection->cellTip(int(p.x),int(p.y));
+    return tip.empty() ? nil : cellText(tip);
+}
+- (void)resizeModel {
+    if (collection) collection->resize(int(NSWidth(self.bounds)),int(NSHeight(self.bounds)),scale);
+    [self removeAllToolTips];
+    [self addToolTipRect:self.bounds owner:self userData:nullptr];
+    [self positionCell];
+}
 - (void)paintModel:(const xn::ui::detail::TilePainter&)painter {
     if (collection) collection->paint(painter,palette,self.window.firstResponder==self,self.window.backingScaleFactor);
 }

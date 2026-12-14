@@ -88,6 +88,70 @@ bool dragInSurface(const NativeViewport& view,int localX,int startY,int endY) {
     XFlush(d); return true;
 #endif
 }
+bool checkSurface() {
+    using K=KeyboardKind;
+    std::vector<K> actual;
+    Workspace w(L"Surface input");
+    NativeViewport state;
+    NativePanel probe;
+    probe.onCreate=probe.onChange=[&](const NativeViewport& s){ state=s; };
+    Surface canvas;
+    bool painted=false,ok=true;
+    int tick=0;
+    auto icon=std::make_shared<xn::ui::Icon>();
+    icon->width=icon->height=2;
+    icon->pixels={0xff000000,0x80ff0000,0x00000000,0xffffffff};
+    canvas.paint=[&](Canvas& c,int,int,auto&){painted=c.overlay(2,2,16,16,*icon);};
+    canvas.onKeyboard=[&](const KeyboardEvent& k) {
+        if (k.kind!=K::text && k.kind!=K::focusIn && k.kind!=K::focusOut) actual.push_back(k.kind);
+        return true;
+    };
+    if (!w.addPanel({1,L"Viewport",probe}) || !w.addPanel({2,L"Surface with a long title",canvas,icon})) return false;
+    WorkspaceEvents events;
+    events.frameIntervalMs=25;
+    events.onOpened=[&]{ok=w.dockPanel(2,1,Placement::right);};
+    events.onTick=[&]{
+        ++tick;
+        if (tick==2) ok=ok && dragInSurface(state,20,20,21);
+        if (tick==4 && ok) {
+#ifdef _WIN32
+            auto child=static_cast<HWND>(state.handle.view),host=GetParent(child);
+            for (auto msg:{WM_KEYDOWN,WM_KEYDOWN,WM_KEYUP,WM_KEYDOWN}) SendMessageW(host,msg,'A',30<<16);
+            SetFocus(child);
+#elif defined(__APPLE__)
+            auto* child=(__bridge NSView*)state.handle.view;
+            auto* win=child.window;
+            NSResponder* view=win.firstResponder;
+            for (int i=0;i<4;++i) {
+                auto* e=[NSEvent keyEventWithType:i==2?NSEventTypeKeyUp:NSEventTypeKeyDown location:NSZeroPoint
+                    modifierFlags:0 timestamp:0 windowNumber:win.windowNumber context:nil
+                    characters:@"a" charactersIgnoringModifiers:@"a" isARepeat:i==1 keyCode:0];
+                if (i==2) [view keyUp:e];else [view keyDown:e];
+            }
+            [win makeFirstResponder:nil];
+#else
+            auto* d=static_cast<Display*>(state.handle.display);
+            ::Window current;int revert;
+            XGetInputFocus(d,&current,&revert);
+            if (current==None || current==PointerRoot) {ok=false;return;}
+            Time stamp=50;
+            for (int t:{KeyPress,KeyPress,KeyRelease,KeyPress}) {
+                XEvent e{};
+                e.xkey.type=t;e.xkey.window=current;e.xkey.display=d;e.xkey.root=DefaultRootWindow(d);
+                e.xkey.time=stamp++;e.xkey.keycode=XKeysymToKeycode(d,XK_a);e.xkey.same_screen=True;
+                XSendEvent(d,current,False,t==KeyPress?KeyPressMask:KeyReleaseMask,&e);
+            }
+            XSetInputFocus(d,state.handle.xid,RevertToParent,CurrentTime);XFlush(d);
+#endif
+        }
+        if (tick>=9) w.requestClose();
+    };
+    int result=w.run({{1,2}},events);
+    bool passed=ok && painted && actual==std::vector<K>{K::press,K::repeat,K::release,K::press,K::cancel};
+    if (!passed) std::fprintf(stderr,"surface input ok=%d painted=%d key count=%zu\n",ok,painted,actual.size());
+    return !result && passed;
+}
+
 bool checkTree() {
     xn::ui::KeyedTree tree;
     const xn::ui::KeyedTree::Keys group{"brush-a","brush-b"};
@@ -142,7 +206,7 @@ void postShortcut(NativeHandle h,char key) {
     PostMessageW(child,WM_KEYDOWN,key,1);
 #elif defined(__APPLE__)
     auto* window=((__bridge NSView*)h.view).window;
-    auto* text=[NSString stringWithFormat:@"%c",key-'A'+'a'];
+    auto* text=key=='S' ? @"\u044b" : [NSString stringWithFormat:@"%c",key-'A'+'a'];
     auto* event=[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
         modifierFlags:NSEventModifierFlagCommand timestamp:0 windowNumber:window.windowNumber context:nil
         characters:text charactersIgnoringModifiers:text isARepeat:NO keyCode:0];
@@ -318,12 +382,13 @@ int main() {
 #ifdef _WIN32
     return win32test::onDesktop([](std::wstring&){
         win32test::require(check(),"native viewport contract"); win32test::require(checkTree(),"keyed tree native drag");
+        win32test::require(checkSurface(),"native keyboard events and raster overlay");
         win32test::require(checkCurve(),"native curve handle drag");
         win32test::require(checkCommands(),"workspace command and close contract");
     });
 #elif defined(__APPLE__)
-    @autoreleasepool { return check() && checkTree() && checkCurve() && checkCommands() ? 0 : 1; }
+    @autoreleasepool { return check() && checkTree() && checkSurface() && checkCurve() && checkCommands() ? 0 : 1; }
 #else
-    return check() && checkTree() && checkCurve() && checkCommands() ? 0 : 1;
+    return check() && checkTree() && checkSurface() && checkCurve() && checkCommands() ? 0 : 1;
 #endif
 }
