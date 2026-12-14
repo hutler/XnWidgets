@@ -17,6 +17,7 @@ function(measure app binary expected)
         if(library MATCHES "^xn_(theme|ui|ui_model|desktop)$")
             list(APPEND core "${member}")
         elseif(library STREQUAL expected OR
+               (expected MATCHES "^xn_(svg|path_editor)$" AND library STREQUAL "xn_vector") OR
                (expected MATCHES "^xn_(command_palette|shortcut_edit)$" AND library STREQUAL "xn_commands"))
             list(APPEND extensions "${member}")
             list(APPEND linked "${library}")

@@ -30,3 +30,21 @@ void badge(xn::dock::Canvas& canvas,int w,int h,const xn::ui::Palette& palette) 
 - This is a CPU renderer for UI graphics. Curves subdivide to a subpixel tolerance in the destination. Coverage uses four scanlines per pixel and fractional horizontal spans. Images are limited to 16,384 pixels per side and 16,777,216 pixels total. A shape may produce at most 500,000 edges. Singular transforms, invalid geometry or excessive subdivision can fail a frame. Cache static artwork in the host when appropriate.
 
 Run `ctest --test-dir build -C Release -R vector_graphics --output-on-failure --no-tests=error` to exercise geometry, picking, alpha and fractional DPI without a window.
+
+## SVG artwork
+
+Link `xn_svg` and include `<xn/extensions/svg.hpp>`. Use `xn::svg::parse(source, &error)` or `load(path, &error)` to get an optional `Document`. The two fields are the logical `viewBox` and editable `shapes`. `write(document)` exports normalized paths, dropping empty paths and original markup. An empty string indicates export failure. `render(document, width, height, rgb)` centers the view box and preserves its aspect ratio.
+
+```cpp
+auto doc = xn::svg::parse("<svg viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='currentColor'/></svg>");
+if (doc) {
+    xn::svg::IconCache icons(*doc);
+    auto icon = icons.get(16, 1.5, 0x54cab0); // 24 physical pixels
+}
+```
+
+Keep a cache per source on the UI thread. The key combines the rounded physical size and current RGB. The default capacity is eight entries, with a maximum of 64. Icons up to 1024 pixels per side are supported. Outstanding shared pointers survive eviction.
+
+The reader accepts a static UI subset. Use a positive viewBox or unitless width and height. It reads groups, paths (M L H V C S Q T A Z and relative forms), lines, circles, ellipses, polylines, polygons and rectangles with equal corner radii. Supported transforms are matrix, translate, scale and rotate. Use presentation attributes for fill, stroke, width, joins, caps and fill rule. Supported colors are #RGB, #RRGGBB, black, white, currentColor and none. Solid colors accept fill-opacity or stroke-opacity. Declare userSpaceOnUse linear and centered radial gradients before use in defs with explicit coordinates and ordered stops.
+
+This is a geometry converter for trusted artwork. CSS, fonts, text, images, scripts, external references, entities, filters, masks and animation are outside the subset. No resource fetches occur. Limits include 1 MiB per file, 4096 elements and 32 nested groups. The `svg` test exercises conversion, raster equivalence, cache eviction and rejection cases.
