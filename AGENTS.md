@@ -24,7 +24,7 @@ The binary archives include this guide and both walkthroughs. The linked C++ fil
 | Linked vector, tags or shortcut capture | `xn_vector_edit`, `xn_tags`, `xn_shortcut_edit` | [Binding and input](docs/control-lab.md#form-controls) |
 | Folder navigation, drag editing, image preview, status or notifications | `xn_breadcrumbs`, `xn_scrubber`, `xn_image_view`, `xn_status_bar`, `xn_toasts` | [Surface controls](docs/control-lab.md#surface-controls) |
 | Text search with Clear and Escape | `xn_search_field` | [Connect a search field to a collection](docs/search-field.md) |
-| Multiple selected IDs, mixed check boxes and atomic group edits | `xn_multi_edit` | [Group editing and validation](docs/multi-edit.md), [public API](include/xn/extensions/multi_edit.hpp) |
+| Collapsible property categories, choices, mixed values and atomic group edits | `xn_multi_edit` | [Group editing and validation](docs/multi-edit.md), [public API](include/xn/extensions/multi_edit.hpp) |
 | Bound inspector fields and shared undo | `xn_properties`, `xn_history` | [Typed bindings](include/xn/properties.hpp), [document history](include/xn/history.hpp), [walkthrough](docs/build-a-dockable-inspector.md) |
 | Native viewport, document commands and quit decisions on Windows, Linux/X11 and macOS | `xn_workspace` | [Viewport lifecycle](docs/native-viewport.md), [commands and close requests](docs/workspace-commands.md) |
 | A tree that moves multiple application IDs together | `xn_keyed_tree` and `xn_workspace` | [Model and drag/drop contract](docs/keyed-tree.md) |

@@ -36,12 +36,12 @@ inline bool writeProfile(const std::filesystem::path& path,const std::string& by
     std::remove(name.c_str()); return false;
 }
 inline bool saveObjects(const std::filesystem::path& file,const Objects& objects) {
-    std::ostringstream bytes; bytes<<"XnObjects 1\n";
+    std::ostringstream bytes; bytes<<"XnObjects 2\n";
     std::wstring_convert<std::codecvt_utf8<wchar_t>> utf;
     try {
         for (auto& [id,o]:objects) {
-            if (o.name.size()>nameLimit) return false;
-            bytes<<id<<' '<<o.visible<<' '<<std::quoted(utf.to_bytes(o.name))<<'\n';
+            if (o.name.size()>nameLimit || !knownLayer(o.layer)) return false;
+            bytes<<id<<' '<<o.visible<<' '<<std::quoted(utf.to_bytes(o.layer))<<' '<<std::quoted(utf.to_bytes(o.name))<<'\n';
         }
     } catch (const std::range_error&) {return false;}
     return bytes && writeProfile(file,bytes.str());
@@ -50,16 +50,24 @@ inline void loadObjects(const std::filesystem::path& file,Objects& objects) {
     std::error_code ec;
     if (std::filesystem::file_size(file,ec)>4*1024*1024 || ec) return;
     std::ifstream in(file); std::string header;
-    if (!std::getline(in,header) || header!="XnObjects 1") return;
+    if (!std::getline(in,header) || (header!="XnObjects 1" && header!="XnObjects 2")) return;
     Objects next=objects;
     int id,visible; std::string name;
     std::wstring_convert<std::codecvt_utf8<wchar_t>> utf;
     while ((in>>std::ws).peek()!=EOF) {
-        if (!(in>>id>>visible>>std::quoted(name)) || (visible!=0 && visible!=1)) return;
+        std::string layer;
+        if (!(in>>id>>visible) || (visible!=0 && visible!=1)) return;
+        if (header=="XnObjects 2" && !(in>>std::quoted(layer))) return;
+        if (!(in>>std::quoted(name))) return;
         try {
             auto text=utf.from_bytes(name);
             if (text.size()>nameLimit) return;
-            if (auto it=next.find(id);it!=next.end()) { it->second.name=std::move(text); it->second.visible=visible; }
+            if (auto it=next.find(id);it!=next.end()) {
+                it->second.name=std::move(text);
+                it->second.visible=visible;
+                auto value=utf.from_bytes(layer);
+                if (knownLayer(value)) it->second.layer=std::move(value);
+            }
         } catch (const std::range_error&) {return;}
     }
     objects=std::move(next);

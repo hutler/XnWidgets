@@ -230,8 +230,16 @@ void checkWalkthrough(const wchar_t* exe, std::wstring& desktop) {
     HWND hierarchy = FindWindowExW(objects, nullptr, L"#32770", nullptr);
     HWND fields = FindWindowExW(inspector, nullptr, L"#32770", nullptr);
     HWND tree = FindWindowExW(hierarchy, nullptr, WC_TREEVIEWW, nullptr);
-    HWND name = FindWindowExW(fields, nullptr, L"Edit", nullptr);
-    HWND visible = FindWindowExW(fields, nullptr, L"Button", L"Show object");
+    auto category=[](HWND form,const wchar_t* title) {
+        auto body=FindWindowExW(form,nullptr,L"XnWidgets.ScrollArea",nullptr);
+        return FindWindowExW(body,nullptr,L"XnWidgets.TabPage",title);
+    };
+    HWND body=FindWindowExW(fields,nullptr,L"XnWidgets.ScrollArea",nullptr);
+    HWND name = FindWindowExW(category(fields,L"Identity"), nullptr, L"Edit", nullptr);
+    HWND display=category(fields,L"Display");
+    HWND visible = FindWindowExW(display, nullptr, L"Button", L"Show object");
+    HWND layer=FindWindowExW(display,nullptr,L"ComboBox",nullptr);
+    HWND fold=FindWindowExW(body,nullptr,L"Button",L"Display");
     // Tree selection is posted to the form. Wait for a later message to the same UI thread.
     auto flushEdits = [&] {
         const auto modified = SendMessageW(name,EM_GETMODIFY,0,0) != 0;
@@ -260,9 +268,9 @@ void checkWalkthrough(const wchar_t* exe, std::wstring& desktop) {
         return FindWindowExW(FindWindowExW(form,nullptr,TOOLBARCLASSNAMEW,nullptr),nullptr,L"Button",caption);
     };
     const HWND undo = historyButton(hierarchy,L"Undo"), redo = historyButton(fields,L"Redo");
-    HWND choose=FindWindowExW(fields,nullptr,L"Button",L"Group...");
-    HWND single=FindWindowExW(fields,nullptr,L"Button",L"Single");
-    HWND applyName=FindWindowExW(fields,nullptr,L"Button",L"Apply name");
+    HWND choose=FindWindowExW(body,nullptr,L"Button",L"Group...");
+    HWND single=FindWindowExW(body,nullptr,L"Button",L"Single");
+    HWND applyName=FindWindowExW(body,nullptr,L"Button",L"Apply name");
     require(choose && single && applyName && PostMessageW(choose,BM_CLICK,0,0),"open group picker");
     HWND picker=demo.window(L"#32770",L"Choose objects");
     HWND area=FindWindowExW(picker,nullptr,L"XnWidgets.ScrollArea",nullptr);
@@ -279,6 +287,29 @@ void checkWalkthrough(const wchar_t* exe, std::wstring& desktop) {
     auto flag=[&]{ return SendMessageW(visible,BM_GETCHECK,0,0); };
     require(flag()==BST_INDETERMINATE && value(name).empty() && !IsWindowEnabled(applyName) &&
             !IsWindowEnabled(undo),"mixed selection does not write");
+    auto currentLayer=[&]{return SendMessageW(layer,CB_GETCURSEL,0,0);};
+    require(layer && fold && currentLayer()==CB_ERR,"mixed layer has no selection");
+    SendMessageW(fold,BM_CLICK,0,0);
+    require(!IsWindowVisible(layer) && IsWindowVisible(name),"collapse just Display");
+    SendMessageW(fold,BM_CLICK,0,0);
+    require(IsWindowVisible(layer) && !IsWindowEnabled(undo) && currentLayer()==CB_ERR,
+            "expanding a mixed layer never writes");
+    SendMessageW(layer,WM_KEYDOWN,VK_END,0);
+    require(currentLayer()==3 && IsWindowEnabled(undo),"apply Overlay to three objects");
+    // Post a real shortcut through the workspace loop on the private test desktop.
+    const auto target=GetWindowThreadProcessId(layer,nullptr);
+    require(AttachThreadInput(GetCurrentThreadId(),target,TRUE),"share inspector input state");
+    BYTE keys[256]{};
+    keys[VK_CONTROL]=keys[VK_LCONTROL]=0x80;
+    require(SetKeyboardState(keys) && PostMessageW(layer,WM_KEYDOWN,'Z',1),"send Ctrl+Z to layer");
+    flushEdits();
+    keys[VK_CONTROL]=keys[VK_LCONTROL]=0;
+    require(SetKeyboardState(keys) && AttachThreadInput(GetCurrentThreadId(),target,FALSE),"release test Ctrl");
+    require(currentLayer()==CB_ERR && !IsWindowEnabled(undo) && IsWindowEnabled(redo),
+            "one Ctrl+Z restores mixed layers and empties the history");
+    SendMessageW(redo,BM_CLICK,0,0);
+    require(currentLayer()==3,"redo layer batch");
+    SendMessageW(undo,BM_CLICK,0,0);
     SendMessageW(visible,WM_KEYDOWN,VK_SPACE,1);
     SendMessageW(visible,WM_KEYUP,VK_SPACE,1);
     require(flag()==BST_CHECKED && IsWindowEnabled(undo),"Space resolves a mixed value to checked");
@@ -293,12 +324,18 @@ void checkWalkthrough(const wchar_t* exe, std::wstring& desktop) {
     SendMessageW(redo,BM_CLICK,0,0);
     require(flag()==BST_CHECKED,"redo group visibility");
     SendMessageW(undo,BM_CLICK,0,0);
+    SendMessageW(name,WM_SETTEXT,0,reinterpret_cast<LPARAM>(L"   "));
+    SendMessageW(applyName,BM_CLICK,0,0);
+    require(value(name)==L"   " && IsWindowEnabled(applyName) && !IsWindowEnabled(undo) &&
+            FindWindowExW(body,nullptr,L"Static",L"Enter a shared name."),"invalid draft and message survive rejection");
     SendMessageW(name,WM_SETTEXT,0,reinterpret_cast<LPARAM>(L"Draft"));
     require(IsWindowEnabled(applyName) && !IsWindowEnabled(undo),"explicit group name commit required");
     SendMessageW(single,BM_CLICK,0,0);
-    require(flag()==BST_CHECKED && value(name)==L"Camera" && !IsWindowEnabled(applyName),"discard draft on selection change");
-    require(selectRow(light) && value(name) == L"Key light" &&
+    require(flag()==BST_CHECKED && value(name)==L"Camera" && currentLayer()==0 && !IsWindowEnabled(applyName),"discard draft on selection change");
+    require(selectRow(light) && value(name) == L"Key light" && currentLayer()==1 &&
             SendMessageW(visible, BM_GETCHECK, 0, 0) == BST_UNCHECKED, "light has its own fields");
+    SendMessageW(layer,WM_KEYDOWN,VK_END,0);
+    require(currentLayer()==3,"change the light's own layer");
     SendMessageW(name, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"Rim light"));
     SendMessageW(visible, BM_CLICK, 0, 0);
     require(TreeView_GetSelection(tree) == light, "rename keeps the same selected tree item");
@@ -385,7 +422,8 @@ void checkWalkthrough(const wchar_t* exe, std::wstring& desktop) {
     typeSearch(L"Camera");
     require(TreeView_GetCount(tree)==0 && !IsWindowEnabled(name),"start Escape check on an empty result");
     SendMessageW(hierarchy,WM_NEXTDLGCTL,reinterpret_cast<WPARAM>(search),TRUE);
-    require(searchFocused() && (SendMessageW(search,WM_GETDLGCODE,VK_ESCAPE,0)&DLGC_WANTMESSAGE),
+    require(searchFocused(),"search receives focus after native shortcut test");
+    require((SendMessageW(search,WM_GETDLGCODE,VK_ESCAPE,0)&DLGC_WANTMESSAGE)!=0,
             "focused search claims Escape while there is text");
     SendMessageW(search,WM_KEYDOWN,VK_ESCAPE,1);
     require(value(search).empty() && !IsWindowEnabled(clear),"Escape clears filter and disables Clear");
@@ -439,8 +477,9 @@ void checkWalkthrough(const wchar_t* exe, std::wstring& desktop) {
         const RECT restored = bounds(floating);
         require(EqualRect(&expected, &restored), "restore detached inspector position and size");
         fields = FindWindowExW(floating, nullptr, L"#32770", nullptr);
-        name = FindWindowExW(fields, nullptr, L"Edit", nullptr);
-        visible = FindWindowExW(fields, nullptr, L"Button", L"Show object");
+        name = FindWindowExW(category(fields,L"Identity"), nullptr, L"Edit", nullptr);
+        visible = FindWindowExW(category(fields,L"Display"), nullptr, L"Button", L"Show object");
+        layer = FindWindowExW(category(fields,L"Display"),nullptr,L"ComboBox",nullptr);
         hierarchy = FindWindowExW(objects, nullptr, L"#32770", nullptr);
         tree = FindWindowExW(hierarchy, nullptr, WC_TREEVIEWW, nullptr);
         flushEdits();
@@ -459,7 +498,7 @@ void checkWalkthrough(const wchar_t* exe, std::wstring& desktop) {
     require(value(FindWindowExW(hierarchy,nullptr,L"Edit",nullptr)).empty() &&
             std::abs(GetScrollPos(tree,SB_HORZ) - horizontal) <= 1,
             "relaunch after searching starts with the normal tree and its original horizontal offset");
-    require(light && TreeView_GetSelection(tree) == light && value(name) == L"Rim light" &&
+    require(light && TreeView_GetSelection(tree) == light && value(name) == L"Rim light" && currentLayer()==3 &&
             SendMessageW(visible, BM_GETCHECK, 0, 0) == BST_CHECKED, "first frame shows the previously selected light");
     require(foreground && background && (TreeView_GetItemState(tree,foreground,TVIS_EXPANDED) & TVIS_EXPANDED) &&
             !(TreeView_GetItemState(tree,background,TVIS_EXPANDED) & TVIS_EXPANDED) &&
@@ -548,7 +587,7 @@ void checkWalkthrough(const wchar_t* exe, std::wstring& desktop) {
     search = FindWindowExW(hierarchy,nullptr,L"Edit",nullptr);
     typeSearch(L"еТаЛ");
     HWND tabInspector = FindWindowExW(objects,nullptr,L"#32770",L"Inspector");
-    require(TreeView_GetCount(tree) == 4 && value(FindWindowExW(tabInspector,nullptr,L"Edit",nullptr)) == L"Деталь B",
+    require(TreeView_GetCount(tree) == 4 && value(FindWindowExW(category(tabInspector,L"Identity"),nullptr,L"Edit",nullptr)) == L"Деталь B",
             "rename performed inside search was saved under the correct stable ID");
     closeSession(tabRestart);
 }

@@ -9,13 +9,19 @@
 #include <filesystem>
 #include <map>
 #include <string>
+#include <vector>
 
 namespace inspector {
 inline constexpr int nameLimit = 256;
+inline const std::vector<std::wstring> layers{L"Default",L"Lighting",L"Environment",L"Overlay"};
+inline bool knownLayer(const std::wstring& value) {
+    return std::find(layers.begin(),layers.end(),value)!=layers.end();
+}
 struct Object {
     std::wstring name;
     bool visible;
     xn::ui::Id parent = 0; // Zero places an object directly under Scene.
+    std::wstring layer = L"Default";
 };
 using Objects = std::map<xn::ui::Id, Object>;
 
@@ -44,6 +50,9 @@ inline void loadObjects(const std::filesystem::path& file, Objects& objects) {
             record.name[nameLimit] != 0 || (record.visible != 0 && record.visible != 1)) continue;
         object.name = record.name;
         object.visible = record.visible != 0;
+        wchar_t layer[64]{};
+        GetPrivateProfileStringW(L"Layers.v1",std::to_wstring(id).c_str(),L"",layer,64,file.c_str());
+        if (knownLayer(layer)) object.layer=layer;
     }
 }
 
@@ -67,7 +76,10 @@ inline bool saveObjects(const std::filesystem::path& file, const Objects& object
             if (object.name.size() > nameLimit) return false;
             std::copy(object.name.begin(), object.name.end(), record.name);
             record.visible = object.visible;
-            if (!WritePrivateProfileStructW(section, std::to_wstring(id).c_str(), &record, sizeof(record), temporary.c_str()))
+            const auto key=std::to_wstring(id);
+            if (!knownLayer(object.layer) ||
+                !WritePrivateProfileStructW(section,key.c_str(),&record,sizeof(record),temporary.c_str()) ||
+                !WritePrivateProfileStringW(L"Layers.v1",key.c_str(),object.layer.c_str(),temporary.c_str()))
                 return false;
         }
         return true;

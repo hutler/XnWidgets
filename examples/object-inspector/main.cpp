@@ -20,6 +20,7 @@ constexpr ui::Id tree = 1, nameField = 2, visibleField = 3;
 constexpr ui::Id searchField = 4, clearSearch = 5, searchLabel = 6;
 constexpr ui::Id undo = 7, redo = 8, errorLabel = 9;
 constexpr ui::Id chooseGroup = 11, single = 12, applyName = 13;
+constexpr ui::Id layerField = 14, identitySection = 15, displaySection = 16;
 constexpr auto searchCaption = L"&Search by name";
 constexpr ui::Id rootId = 10, cameraId = 40, lightId = 70;
 
@@ -28,6 +29,8 @@ Objects sceneObjects() {
     Objects objects{{cameraId, {L"Camera", true}}, {lightId, {L"Key light", false}},
                     {set, {L"Set dressing", true}}, {foreground, {L"Foreground", true, set}},
                     {background, {L"Background", true, set}}};
+    objects.at(lightId).layer=L"Lighting";
+    objects.at(set).layer=L"Environment";
     for (auto group : {foreground, background}) {
         for (int i = 1; i <= 48; ++i)
             objects.emplace(group + i, inspector::Object{L"Prop " + std::to_wstring(i), true, group});
@@ -98,7 +101,7 @@ void reportError(const wchar_t* message) {
 }
 }
 int runInspector(xn::dock::Workspace& workspace,const std::filesystem::path& directory,xn::dock::WorkspaceEvents events,
-                 bool check) {
+                 bool check, std::vector<ui::Id> initialGroup = {}) {
     if (!check && directory.empty()) {
         reportError(L"Could not locate the local user profile.");
         return 1;
@@ -145,6 +148,13 @@ int runInspector(xn::dock::Workspace& workspace,const std::filesystem::path& dir
         propertiesChanged = true;
         return true;
     };
+    auto layer = [&](ui::Id id, const std::wstring& value) {
+        auto object=objects.find(id);
+        if (object==objects.end() || !inspector::knownLayer(value)) return false;
+        object->second.layer=value;
+        propertiesChanged=true;
+        return true;
+    };
     auto editValue = [&](const auto& apply, auto old, auto next, int group) {
         const ui::Id id = selected;
         if (!apply(id,next)) return false;
@@ -160,7 +170,11 @@ int runInspector(xn::dock::Workspace& workspace,const std::filesystem::path& dir
             validateName},inspector::nameLimit),
         ui::flagProperty(visibleField,L"&Visible",{
             [&]{ return objects.at(selected).visible; },
-            [&](bool value){ return editValue(visibility,objects.at(selected).visible,value,0); }},L"Show object")
+            [&](bool value){ return editValue(visibility,objects.at(selected).visible,value,0); }},L"Show object"),
+        ui::choiceProperty(layerField,L"&Layer",{
+            [&]{ return objects.at(selected).layer; },
+            [&](const std::wstring& value){ return editValue(layer,objects.at(selected).layer,value,0); }
+        },inspector::layers)
     });
     multi_edit::Editor group(history,{
         [&](ui::Id id,ui::Id field) -> std::optional<multi_edit::Value> {
@@ -168,6 +182,7 @@ int runInspector(xn::dock::Workspace& workspace,const std::filesystem::path& dir
             if (it==objects.end()) return {};
             if (field==nameField) return it->second.name;
             if (field==visibleField) return it->second.visible;
+            if (field==layerField) return it->second.layer;
             return {};
         },
         [&](ui::Id field,const multi_edit::Changes& changes) {
@@ -176,7 +191,9 @@ int runInspector(xn::dock::Workspace& workspace,const std::filesystem::path& dir
             for (const auto& change : changes) {
                 auto& object=next.at(change.object);
                 if (field==nameField) object.name=std::get<std::wstring>(change.after);
-                else object.visible=std::get<bool>(change.after);
+                else if (field==layerField) object.layer=std::get<std::wstring>(change.after);
+                else if (field==visibleField) object.visible=std::get<bool>(change.after);
+                else return false;
             }
             if (field==nameField) {
                 auto* view=workspace.form(hierarchyPanel);
@@ -189,10 +206,12 @@ int runInspector(xn::dock::Workspace& workspace,const std::filesystem::path& dir
             return true;
         },
         [](ui::Id,ui::Id field,const multi_edit::Value& value) {
+            if (field==layerField && !inspector::knownLayer(std::get<std::wstring>(value)))
+                return std::wstring(L"Choose an existing layer.");
             return field==nameField ? validateName(std::get<std::wstring>(value)) : std::wstring{};
         }
     });
-    multi_edit::Snapshot names,flags;
+    multi_edit::Snapshot names,flags,layers;
     bool nameDraft=false;
     auto loadInspector = [&] {
         auto* view=workspace.form(inspectorPanel);
@@ -208,10 +227,17 @@ int runInspector(xn::dock::Workspace& workspace,const std::filesystem::path& dir
         }
         names=group.inspect(nameField);
         flags=group.inspect(visibleField);
-        names.load(*view);
-        flags.load(*view);
-        view->setText(errorLabel,std::to_wstring(group.selection().size())+
-            (names.state()==multi_edit::State::mixed ? L" selected, names differ" : L" selected"));
+        layers=group.inspect(layerField);
+        names.load(*view,properties);
+        flags.load(*view,properties);
+        layers.load(*view,properties);
+        auto hint=std::to_wstring(group.selection().size())+L" selected";
+        const bool differentNames=names.state()==multi_edit::State::mixed;
+        const bool differentLayers=layers.state()==multi_edit::State::mixed;
+        if (differentNames && differentLayers) hint+=L", mixed names and layers";
+        else if (differentNames) hint+=L", mixed names";
+        else if (differentLayers) hint+=L", mixed layers";
+        view->setText(errorLabel,hint);
     };
     auto selectGroup = [&](std::vector<ui::Id> ids) {
         if (group.select(std::move(ids))) loadInspector();
@@ -223,13 +249,16 @@ int runInspector(xn::dock::Workspace& workspace,const std::filesystem::path& dir
         if (!group.selection().empty()) group.select({});
         loadInspector();
     };
-    auto commitGroup = [&](ui::FormView& view,const multi_edit::Snapshot& snapshot,multi_edit::Value value) {
+    auto commitGroup = [&](ui::FormView& view,const multi_edit::Snapshot& snapshot) {
         auto* hierarchy=workspace.form(hierarchyPanel);
         if (!hierarchy) return;
         if (hierarchy->selectedTreeId(tree)!=selected) { syncInspector(*hierarchy); return; }
-        const auto result=group.commit(snapshot,std::move(value));
+        const auto result=group.commit(snapshot,properties,view);
+        if (!result) {
+            view.setText(errorLabel,result.message.empty() ? L"Group edit rejected." : result.message);
+            return; // Keep the draft and its original snapshot for correction.
+        }
         loadInspector();
-        if (!result) view.setText(errorLabel,result.message.empty() ? L"Group edit rejected." : result.message);
         updateButtons();
     };
     auto replay = [&](bool backwards) {
@@ -242,7 +271,8 @@ int runInspector(xn::dock::Workspace& workspace,const std::filesystem::path& dir
         {{redo,L"Redo",{L'Y'},L"Redo document edit"},[&]{ replay(false); },
             [&]{ return ui::MenuState{history.canRedo(),false}; }}
     });
-    auto historyButtons = [&]{ return ui::toolbar(catalog.list()); };
+    if (!workspace.setCommands(catalog.shortcuts())) return 1;
+    auto historyButtons = [&]{ return catalog.toolbar({undo,redo}); };
     ui::Form hierarchy;
     auto nodes = treeNodes(objects);
     const auto row = std::find_if(nodes.begin(), nodes.end(), [selected](const auto& node) { return node.id == selected; });
@@ -290,7 +320,13 @@ int runInspector(xn::dock::Workspace& workspace,const std::filesystem::path& dir
             auto ids=pickGroup(view,objects,group.selection(),selected);
             if (!ids.empty()) selectGroup(std::move(ids));
         } else if (action==single) selectGroup({});
-        else if (action==applyName && nameDraft) commitGroup(view,names,view.text(nameField));
+        else if (action==applyName && nameDraft) {
+            if (view.text(nameField).find_first_not_of(L" \t")==std::wstring::npos) {
+                view.setText(errorLabel,L"Enter a shared name.");
+                return;
+            }
+            commitGroup(view,names);
+        }
         else catalog.invoke(action);
     };
     hierarchy.onAction = actionHandler;
@@ -303,9 +339,14 @@ int runInspector(xn::dock::Workspace& workspace,const std::filesystem::path& dir
     }
 
     ui::Form inspector;
-    inspector.content = ui::column({properties.grid(),ui::label(L"",errorLabel),
-        ui::row({ui::button(chooseGroup,L"Group..."),ui::button(single,L"Single"),ui::button(applyName,L"Apply name")}),
-        historyButtons()});
+    auto fields=properties.categories({
+        {identitySection,L"Identity",{nameField}},
+        {displaySection,L"Display",{visibleField,layerField}}
+    },84);
+    inspector.content = ui::column({ui::scrollArea(ui::column({
+        ui::flow({ui::button(chooseGroup,L"Group..."),ui::button(single,L"Single"),ui::button(applyName,L"Apply name")}),
+        ui::label(L"",errorLabel),std::move(fields)
+    }),28),historyButtons()});
     inspector.onAction = actionHandler;
     auto inspectorChanged = [&](ui::FormView& view, ui::Id control) {
         if (!group.selection().empty()) {
@@ -313,9 +354,12 @@ int runInspector(xn::dock::Workspace& workspace,const std::filesystem::path& dir
                 nameDraft=true;
                 view.setEnabled(applyName,true);
                 view.setEnabled(visibleField,false);
+                view.setEnabled(layerField,false);
                 view.setText(errorLabel,L"Apply name to "+std::to_wstring(group.selection().size())+L" objects");
             } else if (control==visibleField && !nameDraft && view.checkState(control)!=ui::CheckState::mixed) {
-                commitGroup(view,flags,view.checked(control));
+                commitGroup(view,flags);
+            } else if (control==layerField && !nameDraft) {
+                commitGroup(view,layers);
             }
             return;
         }
@@ -334,6 +378,7 @@ int runInspector(xn::dock::Workspace& workspace,const std::filesystem::path& dir
         if (auto* view = workspace.form(hierarchyPanel)) {
             if (savedViewport) view->setTreeViewport(tree,*savedViewport);
             syncInspector(*view);
+            if (!initialGroup.empty()) selectGroup(std::move(initialGroup));
         }
         updateButtons();
     };
@@ -372,6 +417,22 @@ int runInspector(xn::dock::Workspace& workspace,const std::filesystem::path& dir
                            !objects.at(lightId).visible && objects.at(100).visible;
                 };
                 if (!outcome && (!mixed() || !inspectorView->text(nameField).empty() || history.canUndo())) outcome=23;
+                auto originalLayers=[&] {
+                    return objects.at(cameraId).layer==L"Default" && objects.at(lightId).layer==L"Lighting" &&
+                           objects.at(100).layer==L"Environment" && inspectorView->selectedIndex(layerField)==-1;
+                };
+                inspectorView->setChecked(displaySection,false);
+                if (!outcome && (!originalLayers() || history.canUndo())) outcome=28;
+                inspectorView->setChecked(displaySection,true);
+                inspectorView->setSelectedIndex(layerField,3);
+                inspectorChanged(*inspectorView,layerField);
+                if (!outcome && (objects.at(cameraId).layer!=L"Overlay" || objects.at(lightId).layer!=L"Overlay" ||
+                    objects.at(100).layer!=L"Overlay" || !catalog.invoke(undo) || !originalLayers() || history.canUndo())) outcome=29;
+                inspectorView->setText(nameField,L"   ");
+                actionHandler(*inspectorView,applyName);
+                if (!outcome && (inspectorView->text(nameField)!=L"   " || !nameDraft || history.canUndo() ||
+                    objects.at(cameraId).name!=L"Camera" || objects.at(lightId).name!=L"Key light")) outcome=30;
+                selectGroup({cameraId,lightId,100});
                 inspectorView->setChecked(visibleField,true);
                 inspectorChanged(*inspectorView,visibleField);
                 if (!outcome && (!objects.at(lightId).visible || !inspectorView->checked(visibleField) ||

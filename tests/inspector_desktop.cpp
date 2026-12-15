@@ -8,19 +8,27 @@
 #include <X11/keysym.h>
 #endif
 
-int runInspector(xn::dock::Workspace&,const std::filesystem::path&,xn::dock::WorkspaceEvents,bool = false);
+int runInspector(xn::dock::Workspace&,const std::filesystem::path&,xn::dock::WorkspaceEvents,bool,
+                 std::vector<xn::ui::Id>);
 namespace {
 void require(bool ok,const char* message) { if (!ok) throw std::runtime_error(message); }
-enum class Key { down, space, escape };
+enum class Key { down, space, escape, undo };
 void press(Key key) {
-    const bool down=key==Key::down, escape=key==Key::escape;
+    const bool down=key==Key::down, escape=key==Key::escape, undo=key==Key::undo;
 #ifdef __APPLE__
     NSWindow* w=nil;
     for (NSWindow* candidate in NSApp.windows) {
-        const auto cls=down ? NSClassFromString(@"XNTileView") : escape ? NSTextView.class : NSButton.class;
+        const auto cls=down ? NSClassFromString(@"XNTileView") : (escape || undo) ? NSTextView.class : NSButton.class;
         if (candidate.visible && [candidate.firstResponder isKindOfClass:cls]) {w=candidate; break;}
     }
     require(w,"focused native window");
+    if (undo) {
+        [NSApp postEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+            modifierFlags:NSEventModifierFlagControl timestamp:NSProcessInfo.processInfo.systemUptime
+            windowNumber:w.windowNumber context:nil characters:@"z" charactersIgnoringModifiers:@"z"
+            isARepeat:NO keyCode:6] atStart:NO];
+        return;
+    }
     unichar ch=down ? NSDownArrowFunctionKey : escape ? 27 : ' ';
     NSString* s=[NSString stringWithCharacters:&ch length:1];
     if (!down && [w.firstResponder isKindOfClass:NSButton.class]) { [(NSButton*)w.firstResponder performClick:nil]; return; }
@@ -33,13 +41,15 @@ void press(Key key) {
     XGetInputFocus(d,&w,&revert);
     if (w==None || w==PointerRoot) {XCloseDisplay(d); throw std::runtime_error("native control has no focus");}
     XEvent e{}; e.xkey.type=KeyPress; e.xkey.display=d; e.xkey.window=w; e.xkey.root=DefaultRootWindow(d);
-    e.xkey.same_screen=True; e.xkey.keycode=XKeysymToKeycode(d,down ? XK_Down : escape ? XK_Escape : XK_space);
+    e.xkey.state=undo ? ControlMask : 0;
+    e.xkey.same_screen=True; e.xkey.keycode=XKeysymToKeycode(d,down ? XK_Down : escape ? XK_Escape : undo ? XK_z : XK_space);
     XSendEvent(d,w,False,KeyPressMask,&e); XSync(d,False); XCloseDisplay(d);
 #endif
 }
 }
 int main(int argc,char** argv) {
     if (argc!=3) return 2;
+    const bool group=std::string(argv[2])=="group";
     const bool reopen=std::string(argv[2])=="reopen";
     xn::dock::Workspace workspace(L"Object Inspector");
     xn::dock::WorkspaceEvents events;
@@ -51,6 +61,28 @@ int main(int argc,char** argv) {
             auto* h=workspace.form(1); auto* inspector=workspace.form(2);
             require(h && inspector,"both native forms are mounted");
             auto viewport=[&]{return h->treeViewport(1).value();};
+            if (group) {
+                switch (step++) {
+                case 0:
+                    require(inspector->text(2).empty() && inspector->selectedIndex(14)==-1 &&
+                            inspector->checkState(3)==xn::ui::CheckState::mixed,"three distinct objects");
+                    inspector->setText(2,L"Shared");
+                    inspector->focus(13); return;
+                case 1: press(Key::space); return;
+                case 2:
+                    require(inspector->text(2)==L"Shared","apply group name");
+                    inspector->focus(2); return;
+                case 3: press(Key::undo); return;
+                case 4:
+                    require(inspector->text(2).empty() && inspector->checkState(3)==xn::ui::CheckState::mixed,
+                            "one Ctrl+Z restores mixed names");
+                    inspector->focus(8); return;
+                case 5: press(Key::space); return;
+                case 6:
+                    require(inspector->text(2)==L"Shared","one redo restores group name");
+                    passed=true; workspace.requestClose(); return;
+                }
+            }
             if (reopen) {
                 require(h->selectedTreeId(1)==70 && inspector->text(2)==name,"selection and saved Unicode name after relaunch");
                 require(viewport().firstVisibleId==129 && viewport().expandedIds==std::vector<int>({10,100,110}),"restored tree position");
@@ -98,5 +130,7 @@ int main(int argc,char** argv) {
             }
         } catch (const std::exception& e) {std::cerr<<"Step "<<step<<": "<<e.what()<<'\n'; workspace.requestClose();}
     };
-    return runInspector(workspace,argv[1],events) || !passed;
+    std::vector<xn::ui::Id> ids;
+    if (group) ids={40,70,100};
+    return runInspector(workspace,argv[1],events,false,std::move(ids)) || !passed;
 }

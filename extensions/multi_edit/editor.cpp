@@ -52,11 +52,16 @@ Snapshot Editor::inspect(ui::Id field) const {
     return snapshot;
 }
 
+Error Editor::check(const Snapshot& expected) const {
+    if (busy_) return Error::busy;
+    if (expected.selection_!=selection_) return Error::stale;
+    if (expected.state_==State::empty) return Error::empty;
+    if (expected.state_==State::unavailable) return Error::unavailable;
+    return Error::none;
+}
+
 Result Editor::commit(const Snapshot& expected,Value next) {
-    if (busy_) return {Error::busy};
-    if (expected.selection_!=selection_) return {Error::stale};
-    if (expected.state_==State::empty) return {Error::empty};
-    if (expected.state_==State::unavailable) return {Error::unavailable};
+    if (auto error=check(expected); error!=Error::none) return {error};
     if (next.index()!=expected.values_.front().second.index()) return {Error::typeMismatch};
     if (auto* number=std::get_if<double>(&next); number && !std::isfinite(*number)) return {Error::invalid};
     busy_=true;

@@ -7,7 +7,7 @@ Build a two-window tool with an object tree and a property grid. Editing a name 
 Use Windows 10/11, CMake 3.20+ and Visual Studio 2022 with **Desktop development with C++**. Run these commands in PowerShell. If you already have this release checked out, start at the first CMake command in the repository root.
 
 ```powershell
-git clone --branch v0.54.0 --depth 1 https://github.com/hutler/XnWidgets.git
+git clone --branch v0.55.0 --depth 1 https://github.com/hutler/XnWidgets.git
 cd XnWidgets
 cmake -S examples/object-inspector -B build/inspector -G "Visual Studio 17 2022" -A x64
 cmake --build build/inspector --config Release --target XnObjectInspector
@@ -26,13 +26,13 @@ Copy the contents of the [example directory](../examples/object-inspector) to st
 
 ## 2. Give objects stable IDs
 
-In `main.cpp`, the application owns an `Objects` map and a `selected` object ID for the lifetime of `workspace.run()`. The map holds the name and visibility of each editable object. The Scene folder has a tree ID and no property record.
+In `main.cpp`, the application owns an `Objects` map and a `selected` object ID for the lifetime of `workspace.run()`. The map holds the name, layer and visibility of each editable object. The Scene folder has a tree ID and no property record.
 
 | Tree row on first launch | Parent row | Stable ID | Initial inspector values |
 | --- | --- | --- | --- |
-| 0 · Scene | −1 (root) | 10 | Both fields disabled |
-| 1 · Camera | 0 | 40 | Camera, checked |
-| 2 · Key light | 0 | 70 | Key light, unchecked |
+| 0 · Scene | −1 (root) | 10 | All fields disabled |
+| 1 · Camera | 0 | 40 | Camera, checked, Default |
+| 2 · Key light | 0 | 70 | Key light, unchecked, Lighting |
 
 The **Set dressing** branch contains **Foreground** and **Background**, each with 48 editable props. Object IDs are unique across both groups even when the displayed names match.
 
@@ -54,7 +54,7 @@ The [search field](search-field.md) routes **Clear** and **Esc** through a singl
 
 ## 4. Send property edits back to the model
 
-Build a `ui::PropertySet` from `textProperty`, `flagProperty` or `numberProperty`. Each field has a stable widget ID, caption, typed reader and writer, and an optional validator. Supply `properties.grid()` to the form. In `onChange`, call `properties.edit(view, id)`. A returned message describes a validation or write error and can be displayed beside the grid. An empty message means success. Unknown IDs return `std::nullopt`.
+Build a `ui::PropertySet` from `textProperty`, `flagProperty`, `choiceProperty` or `numberProperty`. Each field has a stable widget ID, caption, typed reader and writer, and an optional validator. Use [`properties.categories(...)`](multi-edit.md#define-categories-and-a-choice) for collapsible sections or `properties.grid()` for a flat grid. In `onChange`, call `properties.edit(view, id)`. A returned message describes a validation or write error and can be displayed beside the grid. An empty message means success. Unknown IDs return `std::nullopt`.
 
 A numeric scale binding in an application with a `double scale` can be declared as follows.
 
@@ -66,15 +66,15 @@ xn::ui::PropertySet properties({
 });
 ```
 
-The example binds the name and visibility to the selected object's ID. Its name writer updates the tree with `setTreeText(tree, id, label)` before committing the name. An empty name displays as **(unnamed)** and remains editable. When a search is active, the example rebuilds the filtered rows because a renamed object can enter or leave the results. Rejected input stays visible until corrected or another object is selected.
+The example binds the name, layer and visibility to the selected object's ID. Its name writer updates the tree with `setTreeText(tree, id, label)` before committing the name. An empty name displays as **(unnamed)** and remains editable. When a search is active, the example rebuilds the filtered rows because a renamed object can enter or leave the results. Rejected input stays visible until corrected or another object is selected.
 
 Both panels expose Undo and Redo for one document-owned `xn::History`. Each successful write records callbacks capturing the edited object's ID and its old and new values. Consecutive name changes are grouped until selection changes or a different command is recorded. History lasts for the current process.
 
-For more than one object, **Group...** opens a checklist keyed by object ID. Use [group editing](multi-edit.md) to load mixed values silently and commit all changes as one history entry. **Single** returns to the current tree row.
+For more than one object, **Group...** opens a checklist keyed by object ID. Use [group editing](multi-edit.md) to load mixed values silently and commit all changes as one history entry. Choose **Display → Layer → Overlay** and press **Ctrl+Z** to restore each previous layer. **Single** returns to the current tree row.
 
 ## 5. Restore and save across launches
 
-Load `objects.ini` before constructing either form. Each entry holds an object ID, name and visibility. Windows stores UTF-16 records under `%LOCALAPPDATA%\XnWidgets\ObjectInspector`. Linux writes UTF-8 records under `$XDG_CONFIG_HOME/XnWidgets/ObjectInspector`, defaulting to `~/.config/XnWidgets/ObjectInspector`. macOS uses `~/Library/Application Support/XnWidgets/ObjectInspector`.
+Load `objects.ini` before constructing either form. Each entry holds an object ID, name, layer and visibility. Older profiles retain their names and flags and use the initial layer for each object. Windows stores UTF-16 records under `%LOCALAPPDATA%\XnWidgets\ObjectInspector`. Linux writes UTF-8 records under `$XDG_CONFIG_HOME/XnWidgets/ObjectInspector`, defaulting to `~/.config/XnWidgets/ObjectInspector`. macOS uses `~/Library/Application Support/XnWidgets/ObjectInspector`.
 
 Read the selected ID and optional tree viewport from `view.ini`. Profiles from 0.12.3 retain their selection and start with the default branch expansion. A missing or obsolete selected ID falls back to the camera. The Scene folder and a cleared selection (ID 0) are valid states.
 
@@ -120,7 +120,7 @@ When the query becomes empty, rebuild from the current model so edits survive, r
 ## 7. Verify the result
 
 1. Select **Key light**, type **Rim light** into Name and check **Show object**. The selected tree row immediately reads **Rim light**.
-2. Select **Scene**. The inspector clears and disables both fields. Select **Rim light** again. The new name and checked state return.
+2. Select **Scene**. The inspector clears and disables all three fields. Select **Rim light** again. The new name and checked state return.
 3. Drag the **Inspector** tab over **Objects**. Release on the right arrow of the docking guide. Select **Camera** in the tree and rename it **Orbit camera**. Switch between the two objects to check that each retains its own values.
 4. Double-click the docked **Inspector** tab to float it again. Select **Rim light** and confirm the floating inspector follows the selection.
 5. Move and resize the floating **Inspector**. Leave **Rim light** selected, close **Objects**, then relaunch. Before clicking anything, check that **Rim light** is selected and its name and checked visibility are already displayed in the restored inspector.

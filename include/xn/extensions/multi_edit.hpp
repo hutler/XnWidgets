@@ -4,7 +4,7 @@
 
 namespace xn::multi_edit {
 
-using Value = std::variant<std::wstring,bool,double>;
+using Value = ui::PropertyValue;
 struct Change { ui::Id object; Value before, after; };
 using Changes = std::vector<Change>;
 
@@ -32,6 +32,8 @@ public:
     // Refresh a matching property editor silently. Mixed text and numbers are blank.
     // Use state() to show a separate hint. Never commit a blank field without a user edit.
     void load(ui::FormView& view) const;
+    // Use the field definition to distinguish choices from free text and clear unavailable fields.
+    bool load(ui::FormView& view, const ui::PropertySet& fields) const;
 private:
     friend class Editor;
     std::shared_ptr<const int> selection_;
@@ -51,7 +53,10 @@ public:
     const std::vector<ui::Id>& selection() const { return ids_; }
     Snapshot inspect(ui::Id field) const;
     Result commit(const Snapshot& expected,Value next);
+    // Read one user draft. On failure neither the draft nor the selection is reset.
+    Result commit(const Snapshot& expected, const ui::PropertySet& fields, const ui::FormView& view);
 private:
+    Error check(const Snapshot& expected) const;
     History& history_;
     std::shared_ptr<const Source> source_;
     std::shared_ptr<const int> selection_;

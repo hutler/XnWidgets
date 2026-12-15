@@ -1,4 +1,5 @@
 #include "xn/extensions/multi_edit.hpp"
+#include "xn/extensions/testing.hpp"
 #include <iostream>
 #include <limits>
 #include <map>
@@ -8,6 +9,87 @@ namespace {
 using namespace xn;
 using namespace xn::multi_edit;
 void require(bool ok,const char* why) { if (!ok) throw std::runtime_error(why); }
+
+void checkFields() {
+    enum { layer=1, amount, title, display, identity };
+    int reads=0, writes=0, events=0;
+    std::wstring current=L"Light";
+    ui::PropertyBinding<std::wstring> binding{
+        [&]{++reads; return current;},
+        [&](const std::wstring& value){++writes; current=value; return true;},
+        [](const std::wstring& value){return value==L"Locked" ? L"Locked layer" : L"";}
+    };
+    auto choices=ui::choiceProperty(layer,L"Layer",binding,{L"Main",L"Light",L"Locked"});
+    ui::PropertySet fields({choices,ui::textProperty(title,L"Name",binding),
+        ui::numberProperty(amount,L"Size",{[]{return 1.;},[](double){return true;}},{0.,10.,1.})});
+    auto invalid=[&](auto make) {
+        try {make();} catch (const std::invalid_argument&) {return true;}
+        return false;
+    };
+    require(invalid([&]{fields.categories({{identity,L"Name",{title}},{display,L"A",{layer,title,amount}}});}) &&
+            invalid([&]{fields.categories({{layer,L"A",{title,layer,amount}}});}) &&
+            invalid([&]{fields.categories({{identity,L"A",{layer}}});}) &&
+            invalid([&]{fields.categories({{display,L"A",{layer,title,99}}});}) &&
+            invalid([&]{ui::choiceProperty(layer,L"A",binding,{});}) &&
+            invalid([&]{ui::choiceProperty(layer,L"A",binding,{L"X",L"X"});}),"invalid categories and choices");
+    ui::Form form;
+    form.content=fields.categories({{identity,L"Identity",{title},false},{display,L"Display",{layer,amount}}});
+    form.onChange=[&](ui::FormView&,int){++events;};
+    testing::Session session(std::move(form));
+    auto& view=session.view();
+    fields.load(view);
+    require(!view.checked(identity) && view.checked(display) && view.selectedIndex(layer)==1 &&
+            !events && !writes && !fields.editText(layer,L"Main",&view),"silent load and no text bypass");
+    view.setSelectedIndex(layer,2);
+    require(fields.edit(view,layer)==L"Locked layer" && view.selectedIndex(layer)==2 && !writes,"rejected single choice");
+    view.setSelectedIndex(layer,0);
+    require(fields.edit(view,layer)==L"" && current==L"Main" && writes==1,"single choice");
+    current=L"Unknown";
+    fields.load(view);
+    require(view.selectedIndex(layer)==-1 && !fields.edit(view,layer)->empty() && writes==1,"unlisted option");
+    reads=writes=0;
+    History history;
+    std::map<int,std::wstring> data{{40,L"Main"},{70,L"Light"}};
+    bool reject=true;
+    Editor group(history,{
+        [&](int id,int field)->std::optional<Value>{
+            if (field==amount) return 1.;
+            return data.at(id);
+        },
+        [&](int field,const Changes& changes){
+            if (reject || field!=layer || changes.size()!=2) return false;
+            for (const auto& change:changes) data.at(change.object)=std::get<std::wstring>(change.after);
+            ++writes;
+            return true;
+        },
+        [](int id,int field,const Value& value){
+            return field==layer && id==70 && std::get<std::wstring>(value)==L"Locked" ? L"Light is locked" : L"";
+        }
+    });
+    require(group.select({40,70}),"select pair");
+    auto snapshot=group.inspect(layer);
+    require(snapshot.load(view,fields) && view.selectedIndex(layer)==-1 && !reads && !writes && !events,
+            "mixed choice skips single-object callbacks");
+    require(group.commit(snapshot,fields,view).error==Error::invalid && !history.canUndo(),"blank choice cannot commit");
+    view.setSelectedIndex(layer,2);
+    auto result=group.commit(snapshot,fields,view);
+    require(result.error==Error::invalid && result.object==70 && result.message==L"Light is locked" &&
+            view.selectedIndex(layer)==2 && !history.canUndo() && !writes,"rejected option and message retained");
+    view.setSelectedIndex(layer,0);
+    result=group.commit(snapshot,fields,view);
+    require(result.error==Error::rejected && !result.message.empty() && view.selectedIndex(layer)==0 &&
+            !history.canUndo() && !writes,"writer refusal leaves draft");
+    reject=false;
+    require(group.commit(snapshot,fields,view) && data.at(70)==L"Main" && writes==1 && !reads &&
+            group.commit(snapshot,fields,view).error==Error::stale,"corrected draft commits once");
+    require(group.select({70}) && history.undo() && !history.canUndo() && data.at(40)==L"Main" &&
+            data.at(70)==L"Light" && history.redo() && data.at(70)==L"Main","one history entry");
+    auto numeric=group.inspect(amount);
+    view.setTextSilently(amount,L"11");
+    require(group.commit(numeric,fields,view).error==Error::invalid && view.text(amount)==L"11","group numeric range");
+    require(group.select({}) && group.inspect(layer).load(view,fields) && view.selectedIndex(layer)==-1 &&
+            !events && !reads,"clear missing selection silently");
+}
 
 void test() {
     enum { visible=1, name, scale, special };
@@ -88,6 +170,6 @@ void test() {
 }
 }
 int main() {
-    try { test(); }
+    try { test(); checkFields(); }
     catch (const std::exception& e) {std::cerr<<e.what()<<'\n'; return 1;}
 }
