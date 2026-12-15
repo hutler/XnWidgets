@@ -112,3 +112,15 @@ xdotool key ctrl+p
 wait_for palette
 xdotool key n e w space a s s e t Down Up Down Return
 wait_for title 'Texture 306'
+
+# Read-only Reference blocks creation by both button and shortcut in the float.
+xdotool key ctrl+2
+wait_for title 'Reference'
+xdotool mousemove --window "$float" 148 84 click 1 key ctrl+t ctrl+l
+wait_for title 'Small tiles'
+xdotool key ctrl+0
+wait_for title 'No document'
+xdotool key ctrl+l ctrl+t ctrl+1
+wait_for title 'Workshop'
+xdotool key ctrl+t
+wait_for title 'Texture 307'

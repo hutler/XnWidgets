@@ -4,10 +4,10 @@
 
 namespace xn::commands {
 ui::Command Catalog::button(ui::Id id, ui::MenuState& state) const {
-    const auto* action = find(id);
+    auto action = find(id);
     if (!action) throw std::invalid_argument("Unknown toolbar command " + std::to_string(id));
     auto item = describe(*action);
-    state = action->state ? action->state() : ui::MenuState{};
+    state = availability(*action);
     if (state.checked) item.caption.insert(0, L"\u2713 ");
     item.shortcut = {};
     return item;

@@ -6,7 +6,7 @@ int main() {
     enum { openProject=75001, openAsset, browser, grid, launcher };
     int calls=0;
     bool enabled=true, russian=false;
-    const commands::Catalog catalog({
+    commands::Catalog catalog({
         {{openProject,L"Open"},[]{},{},L"Project"},
         {{openAsset,L"Open",{L'O'}},[&]{++calls;},[&]{return ui::MenuState{enabled,false};},L"Asset"},
         {{browser,L"Open Browser"},[]{}},
@@ -39,5 +39,8 @@ int main() {
     if (catalog.invoke(selected) || calls || !search(L"Assets").empty()) return 8;
     enabled=true;
     if (!catalog.invoke(selected) || calls!=1) return 9;
+    if (!catalog.unbind(openAsset) || !search(L"Assets").empty() || catalog.invoke(selected)) return 10;
+    if (!catalog.bind(openAsset,[&]{calls+=3;}) || search(L"Assets").size()!=1 ||
+        !catalog.invoke(selected) || calls!=4) return 11;
     return 0;
 }

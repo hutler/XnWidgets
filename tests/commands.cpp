@@ -64,5 +64,87 @@ int main() {
         !rejects([&] { catalog.menuItem(99); }, "Unknown menu")) return 10;
     auto detached = commands::Catalog({write}).menuActions();
     detached.invoke(save);
-    return saves == 4 ? 0 : 11;
+    if (saves != 4) return 11;
+
+    // Real adapters are built just once. A copied catalog controls all of them.
+    auto copy = catalog;
+    int updates = 0;
+    auto listener = copy.observe([&] {
+        ++updates;
+        bar = catalog.toolbar({save, toggle});
+    });
+    auto owner = std::make_shared<int>(0);
+    std::weak_ptr<int> weakInvoke = owner;
+    auto status = std::make_shared<ui::MenuState>(ui::MenuState{false, true});
+    std::weak_ptr<ui::MenuState> weakState = status;
+    if (!copy.bind(save, [owner] { ++*owner; }, [status] { return *status; })) return 12;
+    if (!catalog.isBound(save) || !menu.state(save).checked || bar.children[0].enabled ||
+        bar.children[0].text != L"\u2713 Save" || updates != 1) return 13;
+    keys[0].invoke();
+    menu.invoke(save);
+    if (*owner || updates != 1 || catalog.invoke(save)) return 14;
+    status->enabled = true;
+    catalog.refresh();
+    if (!bar.children[0].enabled || updates != 2) return 15;
+    keys[0].invoke();
+    menu.invoke(save);
+    if (!copy.invoke(bar.children[0].id) || *owner != 3 || updates != 5) return 16;
+    status.reset();
+    owner.reset();
+    if (!catalog.unbind(save) || catalog.isBound(save) || !weakInvoke.expired() || !weakState.expired()) return 17;
+    if (menu.state(save).enabled || menu.state(save).checked || bar.children[0].enabled ||
+        bar.children[0].text != L"Save" || updates != 6 || copy.unbind(save)) return 18;
+    keys[0].invoke();
+    menu.invoke(save);
+    if (copy.invoke(save) || copy.bind(0, [] {}) || copy.unbind(99) || updates != 6) return 19;
+    if (!catalog.bind(save, [&] { ++saves; }) || copy.bind(save, {}) ||
+        !menu.state(save).enabled || menu.state(save).checked || !bar.children[0].enabled) return 21;
+    keys[0].invoke();
+    if (saves != 5 || updates != 8 || catalog.context(save) != L"document") return 22;
+    listener.reset();
+    catalog.refresh();
+    if (updates != 8) return 23;
+
+    // Self-removal keeps the current callback alive until return. Nested
+    // replacements are observed together after the outer command completes.
+    bool ran = false;
+    auto captured = std::make_shared<int>(7);
+    weakInvoke = captured;
+    copy.bind(save, [&, captured] {
+        copy.unbind(save);
+        catalog.bind(toggle, [&] { ++saves; });
+        ran = !weakInvoke.expired() && *captured == 7 && !catalog.isBound(save);
+    });
+    captured.reset();
+    auto subscription = catalog.observe([&] { ++updates; });
+    keys[0].invoke();
+    if (!ran || !weakInvoke.expired() || updates != 9) return 24;
+    keys[1].invoke();
+    if (saves != 6 || updates != 10) return 25;
+
+    // A listener can leave or join while processing a notification.
+    int first = 0, second = 0;
+    std::shared_ptr<commands::Catalog::Subscription> other;
+    auto observed = catalog.observe([&] {
+        ++first;
+        other.reset();
+        other = catalog.observe([&] { ++second; });
+    });
+    other = catalog.observe([&] { ++second; });
+    catalog.refresh();
+    if (first != 1 || second != 0) return 26;
+    observed.reset();
+    catalog.refresh();
+    if (first != 1 || second != 1) return 27;
+
+    // Replacing a live binding releases both captures, even when adapters survive.
+    owner = std::make_shared<int>(0);
+    weakInvoke = owner;
+    status = std::make_shared<ui::MenuState>();
+    weakState = status;
+    catalog.bind(toggle, [owner] { ++*owner; }, [status] { return *status; });
+    owner.reset();
+    status.reset();
+    if (!copy.bind(toggle, [] {}) || !weakInvoke.expired() || !weakState.expired()) return 28;
+    return 0;
 }

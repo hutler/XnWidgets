@@ -99,6 +99,62 @@ void postKey(NSWindow* w,unichar key,unsigned short code,NSEventModifierFlags fl
         modifierFlags:flags timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:w.windowNumber
         context:nil characters:chars charactersIgnoringModifiers:chars isARepeat:NO keyCode:code] atStart:NO];
 }
+void checkDocuments(NSWindow* host,void (^finish)(bool)) {
+    NSMenu* file=[NSApp.mainMenu itemWithTitle:@"File"].submenu;
+    NSMenu* assets=[file itemAtIndex:0].submenu;
+    NSMenu* tools=[NSApp.mainMenu itemWithTitle:@"Tools"].submenu;
+    NSButton* texture=nil;
+    for (NSWindow* w in NSApp.windows) {
+        if (w!=host && w.visible) texture=(NSButton*)find(w.contentView,NSButton.class,@"Texture");
+        if (texture) break;
+    }
+    if (!texture) { finish(false); return; }
+    auto* browser=texture.window;
+    auto* size=(NSButton*)find(browser.contentView,NSButton.class,@"\u2713 Large Tiles");
+    if (!size) { finish(false); return; }
+    [size performClick:nil]; // Workshop uses small tiles. Reference starts large.
+    [file update];
+    [file performActionForItemAtIndex:3];
+    [assets update]; [tools update]; [file update];
+    if (texture.enabled || [assets itemAtIndex:1].enabled || [file itemAtIndex:3].state!=NSControlStateValueOn ||
+        [tools itemAtIndex:0].state!=NSControlStateValueOn || ![size.title isEqual:@"\u2713 Large Tiles"]) {
+        finish(false); return;
+    }
+    __block int stage=0;
+    [NSTimer scheduledTimerWithTimeInterval:.14 repeats:YES block:^(NSTimer* t) {
+        [assets update]; [tools update];
+        bool ok=false;
+        switch (++stage) {
+        case 1:
+            ok=[host.title containsString:@"Reference"];
+            postKey(browser,'l',37,NSEventModifierFlagCommand);
+            break;
+        case 2:
+            ok=[host.title containsString:@"Small tiles"] && [size.title isEqual:@"Large Tiles"] &&
+                [tools itemAtIndex:0].state==NSControlStateValueOff;
+            postKey(browser,'0',29,NSEventModifierFlagCommand);
+            break;
+        case 3:
+            ok=[host.title containsString:@"No document"] && !size.enabled && ![tools itemAtIndex:0].enabled;
+            postKey(browser,'l',37,NSEventModifierFlagCommand);
+            postKey(browser,'1',18,NSEventModifierFlagCommand);
+            break;
+        case 4:
+            ok=[host.title containsString:@"Workshop"] && texture.enabled && [assets itemAtIndex:1].enabled &&
+                size.enabled && [size.title isEqual:@"Large Tiles"];
+            postKey(browser,'t',17,NSEventModifierFlagCommand);
+            break;
+        case 5:
+            ok=[host.title containsString:@"Texture 306"];
+            break;
+        }
+        if (!ok || stage==5) {
+            if (!ok) NSLog(@"Document command stage %d failed with title %@",stage,host.title);
+            [t invalidate]; finish(ok);
+        }
+    }];
+    postKey(browser,'t',17,NSEventModifierFlagCommand);
+}
 void checkPalette(NSWindow* host,void (^finish)(bool)) {
     NSTextView* field=nil;
     for (NSWindow* w in NSApp.windows) {
@@ -166,7 +222,10 @@ int main() {
                 [NSTimer scheduledTimerWithTimeInterval:.25 repeats:NO block:^(NSTimer*) {
                     NSLog(@"After Command+T: %@",w.title);
                     if (![w.title containsString:@"t 303"]) { [w performClose:nil]; return; }
-                    checkPalette(w,^(bool ok) { passed=ok; [w performClose:nil]; });
+                    checkPalette(w,^(bool ok) {
+                        if (!ok) { [w performClose:nil]; return; }
+                        checkDocuments(w,^(bool docs) { passed=docs; [w performClose:nil]; });
+                    });
                 }];
                 break;
             }

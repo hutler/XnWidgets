@@ -15,7 +15,7 @@ The binary archives include this guide and both walkthroughs. The linked C++ fil
 | Colors and per-widget styles | `xn_ui` for forms, `xn_theme` for palette logic | [Theme types](include/xn/theme.hpp), [settings](examples/settings.cpp) |
 | Dockable text forms, multiple native windows and saved layouts on all three platforms | `xn_workspace` | [Standalone Notes project](examples/notes/CMakeLists.txt), [portable text inspector](examples/text_inspector.cpp), [docking guide](docs/docking.md), [workspace API](include/xn/dock.hpp) |
 | Workspace menus, nested context actions and button popups | `xn_workspace` | [Command menu contract](docs/studio-menus.md), [Studio Menus](examples/studio_menus.cpp) |
-| One catalog for menus, toolbars and global shortcuts | `xn_commands` and `xn_workspace` | [Register and test commands](docs/commands.md), [catalog API](include/xn/extensions/commands.hpp) |
+| One catalog for menus, toolbars and global shortcuts | `xn_commands` and `xn_workspace` | [Bind and release document commands](docs/commands.md#change-handlers-without-rebuilding-the-workspace), [catalog API](include/xn/extensions/commands.hpp) |
 | A searchable palette in a form or dock panel | `xn_command_palette` | [Bind Ctrl+P and test focus](docs/command-palette.md), [palette API](include/xn/extensions/command_palette.hpp) |
 | Local agent actions and state verification by ID | `xn_automation` | [Register only intended operations](docs/automation.md), [Object Inspector scenario](examples/object-inspector/automation_scenario.hpp) |
 | Bounded asynchronous tile previews | `xn_thumbnails` | [Connect an application queue](docs/thumbnails.md), [cache API](include/xn/extensions/thumbnails.hpp), [Content Browser](examples/content_browser.cpp) |

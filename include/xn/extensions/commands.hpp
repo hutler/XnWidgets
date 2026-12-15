@@ -11,7 +11,8 @@ struct Action {
     std::wstring context = {}; // Stable group for discovery. Shortcuts are workspace-wide.
 };
 
-// A copy shares the immutable definitions. Captured application data must outlive the adapters.
+// Copies and adapters share one UI-thread catalog. IDs, presentation and shortcuts
+// are fixed at construction. Handlers can follow the active document.
 class Catalog {
 public:
     using Translate = std::function<std::wstring(ui::Id)>; // Empty result uses the fallback caption.
@@ -24,6 +25,18 @@ public:
     ui::MenuState state(ui::Id id) const;
     bool invoke(ui::Id id) const; // Unknown or currently disabled commands return false.
 
+    // Replace both handlers for an existing ID. An unbound ID keeps its place
+    // and shortcut, but is disabled and unchecked until bound again.
+    bool bind(ui::Id id, std::function<void()> invoke, std::function<ui::MenuState()> state = {});
+    bool unbind(ui::Id id);
+    bool isBound(ui::Id id) const;
+
+    // Keep the returned token while the view is mounted. Observers should
+    // only read state and update views. Nested actions produce one update.
+    struct Subscription;
+    [[nodiscard]] std::shared_ptr<Subscription> observe(std::function<void()> update) const;
+    void refresh() const; // External changes. Successful invoke/bind/unbind refresh automatically.
+
     ui::MenuEntry menuItem(ui::Id id) const;
     ui::MenuActions menuActions() const;
     std::vector<dock::WorkspaceCommand> shortcuts() const;
@@ -34,8 +47,10 @@ public:
 
 private:
     struct Data;
-    std::shared_ptr<const Data> data_;
-    const Action* find(ui::Id id) const;
+    std::shared_ptr<Data> data_;
+    std::shared_ptr<const Action> find(ui::Id id) const;
+    bool replace(ui::Id id, std::function<void()> invoke, std::function<ui::MenuState()> state);
+    static ui::MenuState availability(const Action& action);
     ui::Command describe(const Action& action) const;
     ui::Command button(ui::Id id, ui::MenuState& state) const;
 };
