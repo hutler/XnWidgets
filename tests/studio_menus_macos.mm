@@ -200,12 +200,14 @@ void checkPalette(NSWindow* host,void (^finish)(bool)) {
             ++stage;
         } else if (!dialog) {
             // Modal teardown and the selected command finish after the dialog disappears.
-            if (NSApp.keyWindow!=field.window || [NSApp.mainMenu itemWithTitle:@"File"].submenu!=file ||
+            // A background app may have no key window. The floating window
+            // must still restore its text responder and the original menus.
+            if ((NSApp.keyWindow && NSApp.keyWindow!=field.window) || field.window.firstResponder!=field ||
+                [NSApp.mainMenu itemWithTitle:@"File"].submenu!=file ||
                 [NSApp.mainMenu itemWithTitle:@"Tools"].submenu!=tools ||
                 [NSApp.mainMenu itemWithTitle:@"View"].submenu!=view) return;
             if (stage==1) {
-                if (![host.title containsString:@"t 303"] || field.window.firstResponder!=field ||
-                    !NSEqualRanges(field.selectedRange,NSMakeRange(1,0))) return;
+                if (![host.title containsString:@"t 303"] || !NSEqualRanges(field.selectedRange,NSMakeRange(1,0))) return;
                 [field insertText:@"X" replacementRange:NSMakeRange(NSNotFound,0)];
                 if (![field.string isEqual:@"OXak"]) return;
                 [field insertText:@"" replacementRange:NSMakeRange(0,field.string.length)];
