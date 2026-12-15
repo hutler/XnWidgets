@@ -72,34 +72,65 @@ int wmain(int argc,wchar_t** argv) {
         auto edit=GetSubMenu(bar,1),tools=GetSubMenu(bar,2);
         SendMessageW(host,WM_INITMENUPOPUP,reinterpret_cast<WPARAM>(edit),0);
         require(GetMenuState(edit,0,MF_BYPOSITION)&MF_GRAYED,"Delete disabled without selection");
+        // Only the two threads on this test's private desktop share key state.
+        // A held right button makes USER32 wait for a mouse release instead of keys.
+        const auto uiThread=GetWindowThreadProcessId(host,nullptr);
+        require(AttachThreadInput(GetCurrentThreadId(),uiThread,TRUE),"share isolated input queue");
+        struct InputQueue {
+            DWORD thread;
+            ~InputQueue() { AttachThreadInput(GetCurrentThreadId(),thread,FALSE); }
+        } input{uiThread};
+        BYTE state[256]{};
+        require(SetKeyboardState(state),"release keys and mouse buttons on the test desktop");
         auto menuMode=[&] {
             GUITHREADINFO g{sizeof(g)};
-            return GetGUIThreadInfo(GetWindowThreadProcessId(host,nullptr),&g) && (g.flags&GUI_INMENUMODE);
+            return GetGUIThreadInfo(uiThread,&g) && (g.flags&GUI_INMENUMODE);
+        };
+        // USER32 can report menu mode before a popup is ready for keyboard input.
+        auto popupMenu=[&](int rows) -> HMENU {
+            HWND popup=nullptr;
+            while ((popup=FindWindowExW(nullptr,popup,L"#32768",nullptr))) {
+                DWORD owner=0;
+                GetWindowThreadProcessId(popup,&owner);
+                if (owner!=demo.pid || !IsWindowVisible(popup)) continue;
+                auto menu=reinterpret_cast<HMENU>(SendMessageW(popup,MN_GETHMENU,0,0));
+                if (menu && GetMenuItemCount(menu)==rows) return menu;
+            }
+            return nullptr;
+        };
+        auto highlighted=[&](int rows,UINT index) {
+            auto menu=popupMenu(rows);
+            const auto flags=menu ? GetMenuState(menu,index,MF_BYPOSITION) : UINT(-1);
+            return flags!=UINT(-1) && (flags&MF_HILITE);
         };
         auto key=[&](UINT k) {
-            GUITHREADINFO g{sizeof(g)}; GetGUIThreadInfo(GetWindowThreadProcessId(host,nullptr),&g);
+            GUITHREADINFO g{sizeof(g)}; GetGUIThreadInfo(uiThread,&g);
             HWND target=g.hwndFocus ? g.hwndFocus : host;
             const auto code=MapVirtualKeyW(k,MAPVK_VK_TO_VSC)<<16;
-            PostMessageW(target,WM_KEYDOWN,k,code|1); PostMessageW(target,WM_KEYUP,k,code|0xc0000001);
-            Sleep(30);
+            require(PostMessageW(target,WM_KEYDOWN,k,code|1) && PostMessageW(target,WM_KEYUP,k,code|0xc0000001),"post key");
         };
-        auto openTiles=[&] {
+        auto openNewAsset=[&] {
             PostMessageW(grid,WM_RBUTTONUP,0,MAKELPARAM(12,12));
-            waitFor(menuMode,"tile popup tracking");
+            waitFor([&]{return menuMode() && popupMenu(3);},"tile popup tracking");
+            if (!highlighted(3,0)) key(VK_DOWN);
+            waitFor([&]{return highlighted(3,0);},"New Asset highlighted");
+            key(VK_RIGHT);
+            waitFor([&]{return highlighted(2,0);},"Material highlighted in New Asset");
         };
         SendMessageW(form,WM_NEXTDLGCTL,reinterpret_cast<WPARAM>(grid),TRUE);
         PostMessageW(grid,WM_CONTEXTMENU,reinterpret_cast<WPARAM>(grid),-1);
-        waitFor(menuMode,"keyboard context without a selection");
-        // Tracking can begin before USER32 has created its first popup window.
-        waitFor([]{return FindWindowW(L"#32768",nullptr)!=nullptr;},"mapped keyboard popup");
-        PostMessageW(host,WM_CANCELMODE,0,0);
-        waitFor([&]{return !menuMode();},"keyboard context dismissed");
+        waitFor([&]{return menuMode() && popupMenu(3);},"mapped keyboard popup");
+        key(VK_ESCAPE);
+        waitFor([&]{return !menuMode() && !popupMenu(3);},"keyboard context dismissed");
         const auto initial=caption(host);
-        openTiles(); key(VK_DOWN); key(VK_RIGHT); key(VK_ESCAPE);
+        openNewAsset(); key(VK_ESCAPE);
+        waitFor([&]{return !popupMenu(2);},"Escape closes New Asset");
         if (menuMode()) key(VK_ESCAPE);
-        waitFor([&]{return !menuMode();},"Escape closes popup");
+        waitFor([&]{return !menuMode() && !popupMenu(3);},"Escape closes popup");
         require(caption(host)==initial,"Escape makes no asset");
-        openTiles(); key(VK_DOWN); key(VK_RIGHT); key(VK_DOWN); key(VK_RETURN);
+        openNewAsset(); key(VK_DOWN);
+        waitFor([&]{return highlighted(2,1);},"Texture highlighted in New Asset");
+        key(VK_RETURN);
         waitFor([&]{return caption(host).find(L"Texture 301")!=std::wstring::npos;},"nested keyboard command with ID > 65535");
         SendMessageW(host,WM_INITMENUPOPUP,reinterpret_cast<WPARAM>(edit),0);
         require(!(GetMenuState(edit,0,MF_BYPOSITION)&MF_GRAYED),"Delete enabled with selection");
@@ -118,7 +149,7 @@ int wmain(int argc,wchar_t** argv) {
         require(floated && floated!=host,"browser floated");
         host=floated;
         PostMessageW(button,BM_CLICK,0,0);
-        waitFor(menuMode,"button popup on floated browser");
+        waitFor([&]{return menuMode() && popupMenu(4);},"button popup on floated browser");
         HWND popup=FindWindowW(L"#32768",nullptr);
         require(popup!=nullptr,"native popup");
         auto anchor=bounds(button),p=bounds(popup);

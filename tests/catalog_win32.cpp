@@ -133,14 +133,15 @@ void checkCatalogue() {
             SendMessageW(root, WM_COMMAND, GetMenuItemID(GetSubMenu(GetMenu(root), 0), 0), 0);
             require(commands == 2 && view.progressValue(amount) == 20, "toolbar and menu share one action");
             view.focus(step);
-            std::array<BYTE, 256> original{}, pressed{};
-            require(GetKeyboardState(original.data()), "save test thread keyboard state");
-            // The synthetic shortcut has no Shift or Alt, regardless of earlier input.
+            std::array<BYTE, 256> pressed{};
+            // Only the synthetic Ctrl+K should have a modifier. A right button
+            // held on startup would keep the popup waiting for a mouse release.
             pressed[VK_CONTROL] = 0x80;
             require(SetKeyboardState(pressed.data()), "set test thread Ctrl modifier");
             PostMessageW(tool, WM_KEYDOWN, L'K', 1);
             drain(root);
-            require(SetKeyboardState(original.data()), "restore test thread keyboard state");
+            pressed.fill(0);
+            require(SetKeyboardState(pressed.data()), "release keys and mouse buttons on the test desktop");
             require(commands == 3, "Ctrl+K dispatches once");
             view.setProgressValue(amount, 150);
             require(view.progressValue(amount) == 100, "progress upper bound");
