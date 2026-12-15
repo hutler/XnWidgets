@@ -43,6 +43,18 @@ struct WorkspaceEvents {
     FileHandler onFiles;
 };
 
+struct TabActions {
+    // Defer selection until mouse-up so dragging a background tab preserves focus.
+    bool reorderable = false;
+    // Before hiding via X, View or setPanelVisible(false). A veto leaves the tab mounted.
+    // Window/application close requests still go to WorkspaceEvents::onCloseRequest.
+    std::function<bool()> onCloseRequest;
+};
+struct TabGroup {
+    std::vector<PanelId> tabs; // Visible IDs in display order.
+    PanelId active = 0;
+};
+
 struct WorkspaceCaptions {
     std::wstring title, viewMenu, resetLayout;
     std::vector<std::pair<PanelId,std::wstring>> panels;
@@ -88,6 +100,13 @@ public:
     // View menu panels have a close button. Closing hides the panel in place.
     // With a custom menu, use setPanelVisible(panel, true) to reopen it.
     bool setPanelClosable(PanelId panel, bool closable);
+    bool setTabActions(PanelId panel, TabActions actions);
+    // UI thread during run(). Query by any group member, including hidden ones.
+    TabGroup tabGroup(PanelId panel) const;
+    // Move to the visible slot occupied by target in the same group. Both tabs
+    // must opt in. Does not select a tab or move hidden slots.
+    bool moveTab(PanelId panel, PanelId target);
+    bool setPanelTitle(PanelId panel, std::wstring title);
     // UI thread during run(). Supply both View captions when a View menu is installed.
     // Listed panels are renamed in place. Invalid captions or IDs reject the entire update.
     bool setCaptions(const WorkspaceCaptions& captions);

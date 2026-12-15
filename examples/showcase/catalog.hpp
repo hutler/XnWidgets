@@ -7,7 +7,7 @@ using namespace xn;
 enum Page {
     lab=demo::labForm, image=demo::labPreview,
     library=10, controls, collections, tiles, graph, timeline, curve, colors, rangeBar, gizmo,
-    properties, menus, docking, text, localized, split, layout, tools, counter, cobalt, platform, inputLab, vectors
+    properties, menus, docking, text, localized, split, layout, tools, counter, cobalt, platform, inputLab, vectors, documents
 };
 enum Category { all, forms, data, editors, windows };
 namespace input {
@@ -47,6 +47,8 @@ inline constexpr Example examples[]={
         L"На вкладке «Коллекции» можно менять 100 000 строк."},
     {properties,data,L"Свойства","XnObjectInspector",L"object inspector propertyGrid properties дерево иерархия multi edit automation объект категории слои группа undo Ctrl+Z",
         L"В Group... выберите несколько объектов. Смените Layer и нажмите Ctrl+Z."},
+    {documents,windows,L"Вкладки документов","XnDocumentTabs",L"documents tabs reorder close dirty вкладки документы порядок закрытие правки",
+        L"Откройте демо, измените текст и перетащите вкладку. Нажмите крестик и Esc."},
     {menus,windows,L"Команды","XnStudioMenus",L"commands palette меню menu контекстное палитра ctrl+p document документ ctrl+2",
         L"Ctrl+2 открывает документ для чтения. Ctrl+1 возвращает редактирование. Ctrl+P открывает палитру."},
     {docking,windows,L"Докинг","XnWidgets",L"dock workspace сцена окна вкладки иерархия панель монитор",

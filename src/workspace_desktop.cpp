@@ -29,7 +29,8 @@ struct Session {
     ui::MenuActions menuActions;
     std::wstring menuTitle, resetCaption;
     std::vector<PanelId> menuPanels;
-    TabClosePolicy tabClose;
+    TabPolicy tabPolicy;
+    PanelId reorder = 0;
     PanelId drag = 0;
     PanelId closingTab = 0;
     int closeOwner = 0;
@@ -50,6 +51,7 @@ struct Session {
         Zone zone = Zone::tabs;
         DockOverlay overlay{};
         bool detach = false;
+        PanelId reorder = 0;
     };
     struct DividerDrag {
         int host, offset;
@@ -90,12 +92,14 @@ struct Session {
             const int height = std::min(a.bounds.h, platform->chromePixels(28));
             int index=0;
             const auto first = tabs.size();
-            for (auto panel : a.group->tabs) {
+            const auto previewTabs=reorder && a.group->findPanel(drag)
+                ? tabPolicy.reordered(*a.group,drag,reorder) : std::vector<PanelId>{};
+            for (auto panel : previewTabs.empty() ? a.group->tabs : previewTabs) {
                 if (a.group->hidden.count(panel)) continue;
                 const auto tab=tabBounds(a,index++,platform->chromePixels(140),height);
                 const auto& definition=panels.at(panel);
                 tabs.push_back({tab,panel,definition.title,panel==a.group->active,{},
-                                tabCloseBounds(tab,tabClose.enabled(panel,menuPanels)),definition.icon});
+                                tabCloseBounds(tab,tabPolicy.enabled(panel,menuPanels)),definition.icon});
             }
             tabs[first].strip = {a.bounds.x, a.bounds.y, a.bounds.w, height};
             auto panel = a.group->active;
@@ -174,12 +178,16 @@ struct Session {
             closeOwner=host; closingTab=hit.panel;
             closeFeedback(closingTab);
         } else {
-            hosts.at(host).findPanel(hit.panel)->active=drag=hit.panel;
-            down=local; refresh();
+            drag=hit.panel;
+            down=local;
+            if (!tabPolicy.reorderable(drag)) {
+                hosts.at(host).findPanel(drag)->active=drag;
+                refresh();
+            }
         }
     }
     bool onCloseButton(TabHit hit, Point p) const {
-        return hit.panel && tabCloseBounds(hit.bounds,tabClose.enabled(hit.panel,menuPanels)).contains(p);
+        return hit.panel && tabCloseBounds(hit.bounds,tabPolicy.enabled(hit.panel,menuPanels)).contains(p);
     }
     bool closeHit(int host,Point p) {
         if (host!=closeOwner) return false;
@@ -200,7 +208,13 @@ struct Session {
         overlayHost=host;
         drawn=parts;
     }
+    void previewOrder(PanelId target) {
+        if (reorder==target) return;
+        reorder=target;
+        if (int host=owner(drag)) arrange(host,true);
+    }
     void clearDrag() {
+        previewOrder(0);
         if (closingTab) { closeFeedback(0); closingTab=0; closeOwner=0; }
         showOverlay(0,{});
         drag=0;
@@ -226,6 +240,11 @@ struct Session {
             const int header=std::min(body.h,platform->chromePixels(28));
             body.y+=header;
             body.h-=header;
+            if (own && p.y<body.y && tabPolicy.reorderable(drag)) {
+                const auto tab=hitTab({area},p,platform->chromePixels(140),header);
+                if (tab.panel!=drag && tabPolicy.reorderable(tab.panel)) drop.reorder=tab.panel;
+                break;
+            }
             const auto guides=dockGuides(body,!own,sides,platform->chromePixels(100)/100.);
             if (sides && body.contains(p)) drop.zone=dropZone(body,p);
             for (const auto& guide:guides) if (guide.bounds.contains(p)) drop.zone=guide.zone;
@@ -259,6 +278,7 @@ struct Session {
         const int source=owner(drag);
         if (!source || !tracking(source,screen)) return;
         const auto drop=locate(source,screen);
+        previewOrder(drop.reorder);
         showOverlay(drop.host,drop.overlay);
     }
     void moveDivider(int host, Point local, bool cancel=false) {
@@ -289,10 +309,20 @@ struct Session {
         const auto panel = drag;
         if (!panel) return;
         const auto source = owner(panel);
-        if (!source || !tracking(source,screen)) { clearDrag(); return; }
+        if (!source || !tracking(source,screen)) {
+            clearDrag();
+            if (source && tabPolicy.reorderable(panel)) {
+                auto* node=hosts.at(source).findPanel(panel);
+                if (node->active!=panel) { node->active=panel; refresh(); }
+            }
+            return;
+        }
         const auto drop=locate(source,screen);
         clearDrag();
-        if (drop.target) transfer(panel,source,drop.host,*drop.target,drop.zone);
+        if (drop.reorder) {
+            tabPolicy.move(*hosts.at(source).findPanel(panel),panel,drop.reorder);
+            arrange(source,true);
+        } else if (drop.target) transfer(panel,source,drop.host,*drop.target,drop.zone);
         else if (drop.detach) {
             if (source!=1 && !hosts.at(source).first && hosts.at(source).tabs.size()==1)
                 platform->positionFloat(source,screen);
@@ -300,8 +330,11 @@ struct Session {
         }
     }
     bool setVisible(PanelId id,bool visible) {
+        if (!running || quit) return false;
+        if (const int h=owner(id); !visible && h && !hosts.at(h).findPanel(id)->hidden.count(id)
+            && !tabPolicy.allowClose(id)) return false;
         const int host=owner(id);
-        if (!running || !host) return false;
+        if (quit || !host) return false;
         auto* group=hosts.at(host).findPanel(id);
         if (visible == !group->hidden.count(id)) return true;
         clearDrag();
@@ -405,9 +438,31 @@ bool Workspace::isPanelFloating(PanelId id) const { return session_->owner(id) >
 bool Workspace::setPanelVisible(PanelId id,bool visible) {
     return session_->setVisible(id,visible);
 }
+bool Workspace::setTabActions(PanelId id,TabActions actions) {
+    if (session_->running || !session_->panels.count(id)) return false;
+    session_->tabPolicy.actions[id]=std::move(actions);
+    return true;
+}
+bool Workspace::setPanelTitle(PanelId id,std::wstring title) {
+    auto& s=*session_;
+    return setCaptions({s.title,s.menuTitle,s.resetCaption,{{id,std::move(title)}},{}});
+}
+TabGroup Workspace::tabGroup(PanelId id) const {
+    auto& s=*session_;
+    const int host=s.owner(id);
+    return detail::visibleGroup(s.running && host ? s.hosts.at(host).findPanel(id) : nullptr);
+}
+bool Workspace::moveTab(PanelId id,PanelId target) {
+    auto& s=*session_;
+    const int host=s.owner(id);
+    if (!s.running || !host || s.drag || s.closingTab || s.divider ||
+        !s.tabPolicy.move(*s.hosts.at(host).findPanel(id),id,target)) return false;
+    s.arrange(host,true);
+    return true;
+}
 bool Workspace::setPanelClosable(PanelId id,bool closable) {
     if (session_->running || !session_->panels.count(id)) return false;
-    session_->tabClose.overrides[id]=closable;
+    session_->tabPolicy.overrides[id]=closable;
     return true;
 }
 bool Workspace::resetLayout() {

@@ -26,6 +26,7 @@ XnWidgets is an AI-first C++17 library for building native desktop tools. A codi
 - **Themes and skins.** Set colors and per-widget styles, or supply artwork for buttons, fields and dock tabs. The bundled Cobalt skin runs on all three platforms. [Skin authoring guide](extensions/skins/README.md)
 - **Live localization.** Switch interface languages while typing and preserve the document text, selection and caret, including in floating panels. [Localized Notes demo](docs/localization.md)
 - **Workspace menus.** Add File, Edit and Tools beside View. Share toolbar icons, command IDs, checkmarks and enabled states across nested context menus and button popups. [Studio Menus](docs/studio-menus.md)
+- **Document tabs.** Drag a tab to reorder it while keeping the active editor. Mark unsaved changes, ask before closing and continue typing after Cancel. [Document tabs](docs/document-tabs.md)
 - **Document commands.** Share undo and redo across panels, route keyboard shortcuts from floating windows and let the application prompt before closing an unsaved document. [Commands and close requests](docs/workspace-commands.md)
 
 ![The XnWidgets mascot touching a floating panel at her workbench](docs/assets/xnwidgets-mascot.jpg?v=2)
@@ -70,6 +71,7 @@ The [platform readiness assessment](docs/platform-readiness.md) describes the te
 | Mixed values and batch edits with one Undo | `xn_multi_edit` | [Group editing](docs/multi-edit.md) |
 | Typed, validated inspector fields | `xn_properties` | [Dockable inspector](examples/object-inspector/main.cpp) |
 | Native render targets and a UI-thread frame pump | `xn_workspace` | [Windows, X11 and AppKit viewport guide](docs/native-viewport.md) |
+| Reorderable document tabs and per-document close decisions | `xn_document_tabs` | [Document lifecycle](docs/document-tabs.md) |
 | Workspace keyboard commands and unsaved-document prompts | `xn_workspace` | [Commands and close requests](docs/workspace-commands.md) |
 | One action for a toolbar, popup, menu bar and shortcut | `xn_commands` and `xn_workspace` | [Command catalog](docs/commands.md) and [Studio Menus](examples/studio_menus.cpp) |
 | Search available actions by caption, alias or section | `xn_command_palette` | [Command palette](docs/command-palette.md) |
@@ -108,6 +110,7 @@ Use **Ctrl+F** to search in Russian or English, or **Ctrl+P** for the command pa
 | `XnControlLab` | Open **Amber** for asset tiles, search **Glass 1** in Russian or English, edit linked XYZ fields and drag **Opacity**. Try **Run preview** and cancel or retry from the notification. |
 | `XnObjectInspector` | Choose **Group...**, check **Camera**, **Key light** and **Set dressing**, then choose **Edit group**. Choose **Display → Layer → Overlay**. Press **Ctrl+Z** once to restore each original layer. Choose **Single** to return to the tree. Type **prop 27** in **Search by name** to see both matching props with their parent branches. Press **Esc** or choose **Clear** to restore your previous selection, open branches and scroll position. |
 | `XnGallery` | On **Коллекции**, select a document in the 100,000-row virtual table. **Добавить…** inserts after the selection, **Изменить…** edits the name and status, and **Удалить** removes the selected document. Edits live for this session. On **Свойства**, edit a name, numeric scale, visibility and color. |
+| [`XnDocumentTabs`](examples/document_tabs.cpp) | Edit the first document, drag a background tab ahead of it, then close the modified tab and press Esc. Reopen saved pages through **Вид**. This demo keeps saved copies in memory until exit. |
 | [`XnStudioMenus`](examples/studio_menus.cpp) | Switch between Workshop (Ctrl+1) and read-only Reference (Ctrl+2). Try Ctrl+T to create a texture, Ctrl+L to toggle Large Tiles and Ctrl+0 to close. Right-click a tile for **New Asset** or search with Ctrl+P. [Try the workflow](docs/commands.md#switch-documents). |
 | `XnSettings` | Edit the window title and scale in **Общие**, then change the theme and accent in **Оформление**. Shrink the window and scroll either page. Switch back to see the draft and click **Применить** to save. Drag the scale slider or enter a fractional percentage in the numeric field. Apply and reopen to restore it. Select a theme from the drop-down list to preview its colors. Apply and reopen to restore the selection and palette. In **Своя**, use the color picker to preview the accent. On Linux and macOS, drag an RGB channel or enter an exact hex value. **Применить** saves the accent for the next launch. |
 | `XnSplitter` | Drag a divider independently of the docking system. |

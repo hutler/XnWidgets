@@ -155,6 +155,13 @@ Form formFor(Page page,dock::Workspace& app,const std::filesystem::path& directo
     case text:case localized:return note(page==localized);
     case tiles:return browsers();
     case tools:case counter:return countForm(page==tools);
+    case documents:
+        f.content=column({label(L"Черновики"),tabs(1,{
+            {L"Сцена",multilineField(2,L"Утро в порту"),{}},
+            {L"Свет",multilineField(3,L"Солнце над горизонтом"),{}},
+            {L"Звук",multilineField(4,L"Шум прибоя"),{}}}),
+            label(L"Перетаскивание и закрытие доступны в полном демо.")});
+        return f;
     case docking:
         f.content=column({label(L"Перетяните вкладку в другое окно."),
             button(1,L"Отстыковать панель"),button(2,L"Вернуть справа от каталога"),

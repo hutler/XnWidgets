@@ -41,7 +41,7 @@ jobs:
         run: cmake --build build --config Release --parallel 4
       - name: Exercise public API without a window server
         if: runner.os == 'Linux'
-        run: env -u DISPLAY -u WAYLAND_DISPLAY ctest --test-dir build -C Release -R '^(file_drop|public_api|command_catalog|command_palette|multi_edit_model|vector_graphics|svg|path_editor|file_dialogs)$' --output-on-failure --no-tests=error
+        run: env -u DISPLAY -u WAYLAND_DISPLAY ctest --test-dir build -C Release -R '^(file_drop|public_api|command_catalog|command_palette|multi_edit_model|document_tabs|vector_graphics|svg|path_editor|file_dialogs)$' --output-on-failure --no-tests=error
       - name: Check extension isolation and report size deltas
         shell: bash
         run: |
@@ -151,7 +151,7 @@ jobs:
         run: |
           $version = ((Select-String '^CMAKE_PROJECT_VERSION:STATIC=(.+)$' build/CMakeCache.txt).Matches[0]).Groups[1].Value
           New-Item -ItemType Directory -Path dist | Out-Null
-          $files = 'XnShowcase','XnVectorStudio','XnInputLab','XnBasic','XnStudioMenus','XnNestedForm','XnToolbar','XnGallery','XnContentBrowser','XnControlLab','XnSettings','XnSplitter','XnWidgets','XnNotes','XnTools','XnObjectInspector','XnCurveStudio','XnGizmo','XnSkinPreview','XnTextInspector' | ForEach-Object { "build/Release/$_.exe" }
+          $files = 'XnShowcase','XnVectorStudio','XnInputLab','XnBasic','XnStudioMenus','XnDocumentTabs','XnNestedForm','XnToolbar','XnGallery','XnContentBrowser','XnControlLab','XnSettings','XnSplitter','XnWidgets','XnNotes','XnTools','XnObjectInspector','XnCurveStudio','XnGizmo','XnSkinPreview','XnTextInspector' | ForEach-Object { "build/Release/$_.exe" }
           cmake --build build --config Release --target xn_skin_check
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $skins = New-Item -ItemType Directory -Path build/package/extensions/skins -Force
@@ -183,7 +183,7 @@ jobs:
             done
           fi
           archive="dist/XnWidgets-$version-$platform-$(uname -m).tar.gz"
-          tar -czf "$archive" LICENSE README.md AGENTS.md docs extensions/skins/README.md extensions/skins/packs -C build XnShowcase XnVectorStudio XnInputLab XnBasic XnStudioMenus XnNestedForm XnSettings XnSplitter XnGallery XnWidgets XnObjectInspector XnToolbar XnContentBrowser XnControlLab XnPlatformDemo XnCurveStudio XnGizmo XnTools XnSkinPreview XnTextInspector XnNotes -C extensions/skins xn_skin_check
+          tar -czf "$archive" LICENSE README.md AGENTS.md docs extensions/skins/README.md extensions/skins/packs -C build XnShowcase XnVectorStudio XnInputLab XnBasic XnStudioMenus XnDocumentTabs XnNestedForm XnSettings XnSplitter XnGallery XnWidgets XnObjectInspector XnToolbar XnContentBrowser XnControlLab XnPlatformDemo XnCurveStudio XnGizmo XnTools XnSkinPreview XnTextInspector XnNotes -C extensions/skins xn_skin_check
           mkdir build/unpacked
           tar -xzf "$archive" -C build/unpacked
           for demo in XnControlLab XnShowcase; do

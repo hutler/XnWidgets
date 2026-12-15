@@ -91,6 +91,9 @@ static std::shared_ptr<const ui::Icon> draw(Page page) {
         pill(27,32,8,7,amber);break;
     case properties:
         dot(24,15,blue,11);pill(18,30,12,10,mint);break;
+    case documents:
+        pill(6,11,15,7,blue);pill(23,11,10,7,mint);dot(17,14,pink,4);
+        pill(6,19,36,19,key);pill(11,24,24,3,white);pill(11,30,15,3,white);break;
     case menus:
         dot(11,14,mint);pill(19,14,18,3,white);pill(12,24,25,5,blue);
         pill(12,34,15,3,white);break;

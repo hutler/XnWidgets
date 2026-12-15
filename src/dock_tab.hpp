@@ -1,11 +1,50 @@
 #pragma once
 
 #include "dock.hpp"
+#include "xn/dock.hpp"
 #include <algorithm>
 #include <map>
 
 namespace xn::dock::detail {
-struct TabClosePolicy {
+inline TabGroup visibleGroup(const Node* node) {
+    TabGroup result;
+    if (node) {
+        result.active=node->active;
+        for (auto id:node->tabs) if (!node->hidden.count(id)) result.tabs.push_back(id);
+    }
+    return result;
+}
+
+struct TabPolicy {
+    std::map<PanelId,TabActions> actions;
+    bool reorderable(PanelId id) const {
+        auto it=actions.find(id);
+        return it!=actions.end() && it->second.reorderable;
+    }
+    bool allowClose(PanelId id) const {
+        auto it=actions.find(id);
+        return it==actions.end() || !it->second.onCloseRequest || it->second.onCloseRequest();
+    }
+    // Compute a preview without touching the actual layout or the active ID.
+    // Commit exactly this permutation on release. Hidden slots keep their positions.
+    std::vector<PanelId> reordered(const Node& node, PanelId from, PanelId to) const {
+        if (from==to || !reorderable(from) || !reorderable(to)) return {};
+        auto ids=visibleGroup(&node).tabs;
+        auto a=std::find(ids.begin(),ids.end(),from), b=std::find(ids.begin(),ids.end(),to);
+        if (a==ids.end() || b==ids.end()) return {};
+        if (a<b) std::rotate(a,a+1,b+1);
+        else std::rotate(b,a,a+1);
+        auto result=node.tabs;
+        auto next=ids.begin();
+        for (auto& id:result) if (!node.hidden.count(id)) id=*next++;
+        return result;
+    }
+    bool move(Node& node,PanelId from,PanelId to) const {
+        auto order=reordered(node,from,to);
+        if (order.empty()) return false;
+        node.tabs=std::move(order);
+        return true;
+    }
     std::map<PanelId,bool> overrides;
     bool enabled(PanelId panel,const std::vector<PanelId>& menuPanels) const {
         const auto it=overrides.find(panel);

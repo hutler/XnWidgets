@@ -74,6 +74,7 @@ struct Drag {
     UINT guideDpi = 0;
     bool caption = false;
     bool closing = false, closeInside = false;
+    PanelId reorder = 0;
 };
 
 struct RegisteredPanel {
@@ -112,7 +113,7 @@ struct Session {
     ui::MenuItems appMenus;
     ui::MenuActions menuActions;
     std::vector<PanelId> menuPanels;
-    TabClosePolicy tabClose;
+    TabPolicy tabPolicy;
 
     void paint(Host& h, HDC dc);
     void mountPanels(Host& h, Node& node);
@@ -348,7 +349,9 @@ void Session::paint(Host& h, HDC dc) {
         if (!ui::win32::drawAtlas(dc,strip,art ? &art->headers : nullptr,0,1.0))
             fill(dc,{r.x,r.y,r.w,tabHeight},palette.raised);
         int index = 0;
-        for (auto panel : a.group->tabs) {
+        const auto previewTabs=drag.reorder && a.group==drag.source
+            ? tabPolicy.reordered(*a.group,drag.panel,drag.reorder) : std::vector<PanelId>{};
+        for (auto panel : previewTabs.empty() ? a.group->tabs : previewTabs) {
             if (a.group->hidden.count(panel)) continue;
             Rect tab = tabBounds(a,index++,112,tabHeight);
             const bool active=panel==a.group->active;
@@ -361,7 +364,7 @@ void Session::paint(Host& h, HDC dc) {
             }
             const auto& definition=panels.at(panel).definition;
             const auto ink=painted ? art->tabs.text[row] : active ? palette.onSelection : palette.text;
-            const auto close=tabCloseBounds(tab,tabClose.enabled(panel,menuPanels));
+            const auto close=tabCloseBounds(tab,tabPolicy.enabled(panel,menuPanels));
             if (close.w) tab.w=close.x-tab.x;
             PanelCanvas canvas(dc,{});
             if (definition.icon && tab.w>=32 && canvas.overlay(tab.x+5,tab.y+(tab.h-16)/2,16,16,*definition.icon)) {
@@ -529,7 +532,7 @@ void Session::cancelDrag() {
         redrawFooter(*drag.over);
     }
     if (drag.canDetach) redrawFooter(*drag.from);
-    if (drag.closing) redraw(drag.from);
+    if (drag.closing || drag.reorder) redraw(drag.from);
     const LONG_PTR dragStyles = drag.dragStyles;
     const bool capturedTab = !drag.caption;
     drag = {};
@@ -570,6 +573,7 @@ void Session::trackDrag(POINT screen) {
     Zone zone = Zone::tabs;
     Rect targetBounds{};
     DockGuides guides{};
+    PanelId reorder=0;
     HWND hit = WindowFromPoint(screen);
     HWND root = GetAncestor(hit, GA_ROOT);
     bool canDetach = MonitorFromPoint(screen, MONITOR_DEFAULTTONULL) != nullptr;
@@ -588,6 +592,12 @@ void Session::trackDrag(POINT screen) {
             Rect body = a.bounds;
             body.y += tabHeight;
             body.h = std::max(0, body.h - tabHeight);
+            if (own && p.y<body.y && !drag.caption && tabPolicy.reorderable(drag.panel)) {
+                const auto tab=hitTab({a},p,112,tabHeight);
+                if (tab.panel!=drag.panel && tabPolicy.reorderable(tab.panel)) reorder=tab.panel;
+                canDetach=false;
+                break;
+            }
             guides = dockGuides(body, !own, sides);
             if (sides && body.contains(p)) zone = dropZone(body, p);
             bool onGuide = false;
@@ -610,6 +620,7 @@ void Session::trackDrag(POINT screen) {
         }
         break;
     }
+    if (drag.reorder!=reorder) { drag.reorder=reorder; redraw(drag.from); }
     const Rect old = drag.guideBounds;
     if (over != drag.over || target != drag.target || zone != drag.zone || (over && over->dpi != drag.guideDpi) ||
         old.x != targetBounds.x || old.y != targetBounds.y || old.w != targetBounds.w || old.h != targetBounds.h) {
@@ -639,7 +650,7 @@ void Session::trackDrag(POINT screen) {
         drag.canDetach = canDetach;
         redrawFooter(*drag.from);
     }
-    if (!drag.caption) SetCursor(LoadCursorW(nullptr, target || drag.canDetach ? IDC_SIZEALL : IDC_NO));
+    if (!drag.caption) SetCursor(LoadCursorW(nullptr, target || drag.canDetach || drag.reorder ? IDC_SIZEALL : IDC_NO));
 }
 
 
@@ -661,6 +672,20 @@ void Session::finishDrag(POINT screen) {
     cancelDrag();
     if (done.closing) {
         if (done.closeInside) setVisible(done.panel,false);
+        return;
+    }
+    if (done.reorder) {
+        tabPolicy.move(*done.source,done.panel,done.reorder);
+        redraw(done.from);
+        return;
+    }
+    if (!done.moving && !done.caption && tabPolicy.reorderable(done.panel)) {
+        if (done.source->active!=done.panel) {
+            done.from->keyboard.focus(nullptr);
+            done.from->focusPanel=0;
+            done.source->active=done.panel;
+            updateTitle(*done.from);
+        }
         return;
     }
     if (done.target && movePanel(done.from->root, *done.source, done.panel, *done.target, done.zone)) {
@@ -739,13 +764,19 @@ Session::Location Session::locate(PanelId id) {
 void Session::press(Host& h, POINT screen, bool doubleClick) {
     const Point p = local(h, screen);
     const auto hit=hitTab(areas(h),p,112,tabHeight);
-    if (hit.panel && tabCloseBounds(hit.bounds,tabClose.enabled(hit.panel,menuPanels)).contains(p)) {
+    if (hit.panel && tabCloseBounds(hit.bounds,tabPolicy.enabled(hit.panel,menuPanels)).contains(p)) {
         if (!doubleClick) {
             drag={&h,nullptr,hit.panel,screen};
             drag.closing=drag.closeInside=true;
             SetCapture(h.hwnd);
             redraw(&h);
         }
+        return;
+    }
+    // Keep the native editor focused until we know this was a click, not a reorder.
+    if (hit.panel && !doubleClick && tabPolicy.reorderable(hit.panel)) {
+        drag={&h,h.root.findPanel(hit.panel),hit.panel,screen};
+        SetCapture(h.hwnd);
         return;
     }
     // Closing a background tab preserves the current editor's keyboard focus.
@@ -1320,6 +1351,9 @@ bool Session::isVisible(PanelId id) {
 
 bool Session::setVisible(PanelId id, bool visible) {
     if (!layoutReady || quitRequested) return false;
+    if (!visible && isVisible(id) && !tabPolicy.allowClose(id)) return false;
+    // A modal decision can pump messages. Resolve the location again afterwards.
+    if (quitRequested) return false;
     auto [host, group] = locate(id);
     if (!group) return false;
     if (visible == !group->hidden.count(id)) return true;
@@ -1499,7 +1533,8 @@ int Session::run(std::vector<std::vector<PanelId>> windows, const WorkspaceEvent
         if (hosts.empty()) break;
         const BOOL received = GetMessageW(&msg, nullptr, 0, 0);
         if (received <= 0) { result = received < 0 ? 1 : static_cast<int>(msg.wParam); break; }
-        if (drag.closing && msg.message==WM_KEYDOWN && msg.wParam==VK_ESCAPE) {
+        if (msg.message==WM_KEYDOWN && msg.wParam==VK_ESCAPE && drag.from && !drag.caption &&
+            (drag.closing || tabPolicy.reorderable(drag.panel))) {
             cancelDrag();
             continue;
         }
@@ -1610,9 +1645,27 @@ bool Workspace::isPanelFloating(PanelId panel) const {
     const auto host = session_->locate(panel).host;
     return host && !host->keepWhenEmpty;
 }
+bool Workspace::setTabActions(PanelId id,TabActions actions) {
+    if (session_->running || !session_->panels.count(id)) return false;
+    session_->tabPolicy.actions[id]=std::move(actions);
+    return true;
+}
+bool Workspace::setPanelTitle(PanelId id,std::wstring title) {
+    auto& s=*session_;
+    return setCaptions({s.title,s.menuTitle,s.resetCaption,{{id,std::move(title)}},{}});
+}
+TabGroup Workspace::tabGroup(PanelId id) const {
+    return detail::visibleGroup(session_->locate(id).group);
+}
+bool Workspace::moveTab(PanelId id,PanelId target) {
+    auto [host,node]=session_->locate(id);
+    if (!node || session_->drag.from || !session_->tabPolicy.move(*node,id,target)) return false;
+    detail::redraw(host);
+    return true;
+}
 bool Workspace::setPanelClosable(PanelId panel,bool closable) {
     if (session_->running || !session_->panels.count(panel)) return false;
-    session_->tabClose.overrides[panel]=closable;
+    session_->tabPolicy.overrides[panel]=closable;
     return true;
 }
 bool Workspace::setPanelVisible(PanelId panel, bool visible) { return session_->setVisible(panel, visible); }
