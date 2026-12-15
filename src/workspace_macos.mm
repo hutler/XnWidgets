@@ -150,7 +150,12 @@ void populateMenu(NSMenu* menu,DesktopMenu items) {
     [windows addObject:window];
 }
 - (void)keyWindowChanged:(NSNotification*)notification {
-    if ([windows containsObject:notification.object]) [self install]; else [self remove];
+    NSWindow* window=notification.object;
+    // A modal form saves the owner's menu bar, displays its own and restores
+    // the saved bar on return. Keep the workspace items on that saved bar.
+    for (NSWindow* parent=window.parentWindow; parent; parent=parent.parentWindow)
+        if ([windows containsObject:parent]) return;
+    if ([windows containsObject:window]) [self install]; else [self remove];
 }
 - (void)install {
     if (!host || !host->hasMenus() || headings) return;

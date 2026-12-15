@@ -108,16 +108,19 @@ void checkDocuments(NSWindow* host,void (^finish)(bool)) {
         if (w!=host && w.visible) texture=(NSButton*)find(w.contentView,NSButton.class,@"Texture");
         if (texture) break;
     }
-    if (!texture) { finish(false); return; }
+    if (!texture) { NSLog(@"Missing floating Texture button"); finish(false); return; }
     auto* browser=texture.window;
     auto* size=(NSButton*)find(browser.contentView,NSButton.class,@"\u2713 Large Tiles");
-    if (!size) { finish(false); return; }
+    if (!size) { NSLog(@"Missing checked Large Tiles button"); finish(false); return; }
     [size performClick:nil]; // Workshop uses small tiles. Reference starts large.
     [file update];
     [file performActionForItemAtIndex:3];
     [assets update]; [tools update]; [file update];
     if (texture.enabled || [assets itemAtIndex:1].enabled || [file itemAtIndex:3].state!=NSControlStateValueOn ||
         [tools itemAtIndex:0].state!=NSControlStateValueOn || ![size.title isEqual:@"\u2713 Large Tiles"]) {
+        NSLog(@"Reference state mismatch title=%@ toolbar=%d menu=%d selected=%ld large=%ld caption=%@",
+              host.title,texture.enabled,[assets itemAtIndex:1].enabled,(long)[file itemAtIndex:3].state,
+              (long)[tools itemAtIndex:0].state,size.title);
         finish(false); return;
     }
     __block int stage=0;
@@ -162,6 +165,10 @@ void checkPalette(NSWindow* host,void (^finish)(bool)) {
         if (field) break;
     }
     if (!field || field.window==host || field.window.firstResponder!=field) { finish(false); return; }
+    NSMenu* file=[NSApp.mainMenu itemWithTitle:@"File"].submenu;
+    NSMenu* tools=[NSApp.mainMenu itemWithTitle:@"Tools"].submenu;
+    NSMenu* view=[NSApp.mainMenu itemWithTitle:@"View"].submenu;
+    if (!file || !tools || !view) { NSLog(@"Missing workspace menus before palette"); finish(false); return; }
     [field insertText:@"Oak" replacementRange:NSMakeRange(0,field.string.length)];
     field.selectedRange=NSMakeRange(1,0);
     __block int stage=0, ticks=0;
@@ -171,6 +178,7 @@ void checkPalette(NSWindow* host,void (^finish)(bool)) {
             NSLog(@"Palette timeout stage=%d title=%@ modal=%@ visible=%d first=%@ owner=%@ caret=%@",
                   stage,host.title,dialog.title,dialog.visible,dialog.firstResponder,field.window.firstResponder,
                   NSStringFromRange(field.selectedRange));
+            NSLog(@"Key window=%@ menus=%@",NSApp.keyWindow.title,[NSApp.mainMenu.itemArray valueForKey:@"title"]);
             [t invalidate];
             if (dialog) { [NSApp abortModal]; [dialog close]; }
             [NSTimer scheduledTimerWithTimeInterval:.1 repeats:NO block:^(NSTimer*) { finish(false); }];
@@ -191,6 +199,10 @@ void checkPalette(NSWindow* host,void (^finish)(bool)) {
             else postKey(dialog,13,36);
             ++stage;
         } else if (!dialog) {
+            // Modal teardown and the selected command finish after the dialog disappears.
+            if (NSApp.keyWindow!=field.window || [NSApp.mainMenu itemWithTitle:@"File"].submenu!=file ||
+                [NSApp.mainMenu itemWithTitle:@"Tools"].submenu!=tools ||
+                [NSApp.mainMenu itemWithTitle:@"View"].submenu!=view) return;
             if (stage==1) {
                 if (![host.title containsString:@"t 303"] || field.window.firstResponder!=field ||
                     !NSEqualRanges(field.selectedRange,NSMakeRange(1,0))) return;
@@ -199,7 +211,8 @@ void checkPalette(NSWindow* host,void (^finish)(bool)) {
                 [field insertText:@"" replacementRange:NSMakeRange(0,field.string.length)];
             } else if (stage==3 && ![host.title containsString:@"Texture 304"]) return;
             if (stage==5) {
-                [t invalidate]; finish([host.title containsString:@"Texture 305"]); return;
+                if (![host.title containsString:@"Texture 305"]) return;
+                [t invalidate]; finish(true); return;
             }
             ++stage;
             postKey(field.window,'p',35,NSEventModifierFlagCommand);
