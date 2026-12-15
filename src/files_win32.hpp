@@ -68,3 +68,8 @@ struct DropRegistration {
     ~DropRegistration(){detach();}
 };
 }
+
+namespace xn::dock::detail {
+// Resolve a screen-space OLE position against the host's current layout.
+xn::detail::FileHit workspaceFileHit(HWND window,POINT screen);
+}

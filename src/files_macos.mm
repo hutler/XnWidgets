@@ -17,7 +17,14 @@
         return NSDragOperationNone;
     }
     NSPoint p=[self convertPoint:sender.draggingLocation fromView:nil];
-    return gesture.move({&handler,int(p.x),int(p.y)},{NSPasteboardTypeFileURL.UTF8String}) ?
+    xn::detail::FileHit hit{&handler,int(p.x),int(p.y)};
+    // Resolve the current root after float/redock. Standalone forms are roots.
+    NSView* root=self.window.contentView;
+    if (root!=self && [root isKindOfClass:XNFileReceiver.class]) {
+        NSPoint client=[root convertPoint:sender.draggingLocation fromView:nil];
+        hit=hit.withHost(((XNFileReceiver*)root)->handler,int(client.x),int(client.y));
+    }
+    return gesture.move(hit,{NSPasteboardTypeFileURL.UTF8String}) ?
         NSDragOperationCopy : NSDragOperationNone;
 }
 - (void)draggingExited:(id<NSDraggingInfo>)sender { gesture.leave(); }

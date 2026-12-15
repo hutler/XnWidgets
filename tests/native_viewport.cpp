@@ -7,6 +7,7 @@
 #include <thread>
 #ifdef _WIN32
 #include "win32_demo.hpp"
+#include "../src/files_win32.hpp"
 #elif defined(__APPLE__)
 #import <AppKit/AppKit.h>
 #else
@@ -88,9 +89,66 @@ bool dragInSurface(const NativeViewport& view,int localX,int startY,int endY) {
     XFlush(d); return true;
 #endif
 }
+#ifdef _WIN32
+bool checkWorkspaceDrops() {
+    // Use real host windows on the isolated desktop and the same hit test as OLE.
+    Workspace app(L"Drop test");
+    WorkspaceEvents events;
+    xn::ui::Form form;
+    form.content=xn::ui::textField(1,L"");
+    Surface canvas;
+    canvas.paint=[](Canvas&,int,int,const auto&){};
+    int target=0,x=0,y=0,drops=0;
+    bool accept=false,ok=false;
+    auto receive=[&](int id) {
+        return [&,id](const xn::FileEvent& e) {
+            if (e.phase==xn::FilePhase::drop) {target=id;x=e.x;y=e.y;++drops;}
+            return id!=2 || accept;
+        };
+    };
+    canvas.onFiles=receive(1);
+    form.onFiles=receive(2);
+    events.onFiles=receive(3);
+    if (!app.addPanel({1,L"Canvas",canvas}) || !app.addPanel({2,L"Paths",form})) return false;
+    auto send=[&](HWND window,int u,int v,int expected) {
+        if (!window) return false;
+        int dpi=GetDpiForWindow(window);
+        POINT screen{MulDiv(u,dpi,96),MulDiv(v,dpi,96)};
+        ClientToScreen(window,&screen);
+        xn::detail::FileDrag drag;
+        int before=drops;
+        return drag.move(xn::dock::detail::workspaceFileHit(window,screen),{"CF_HDROP"}) &&
+            drag.drop([]{return std::vector<std::wstring>{L"file name"};}) &&
+            target==expected && drops==before+1 && (expected==3 ? (x==u && y==v) : (x<=u && y<v));
+    };
+    events.onOpened=[&] {
+        auto host=FindWindowW(L"XnWidgets.Workspace",nullptr);
+        if (!host || !app.dockPanel(2,1,Placement::right)) return;
+        RECT bounds{};
+        GetClientRect(host,&bounds);
+        int right=MulDiv(bounds.right,96,GetDpiForWindow(host))-60;
+        int bottom=MulDiv(bounds.bottom,96,GetDpiForWindow(host))-5;
+        ok=send(host,50,12,3) && send(host,50,bottom,3) && send(host,50,90,1) && send(host,right,90,3);
+        accept=true;
+        ok=ok && send(host,right,90,2) && app.floatPanel(2);
+        auto floating=FindWindowW(L"XnWidgets.Workspace",L"Paths \u2014 Drop test");
+        accept=false;
+        ok=ok && floating!=host && send(floating,40,12,3) && send(floating,40,80,3);
+        accept=true;
+        ok=ok && send(floating,40,80,2) && app.dockPanel(2,1,Placement::right) && send(host,right,90,2);
+    };
+    events.onTick=[&]{app.requestClose();};
+    int result=app.run({{1,2}},events);
+    if (!ok) std::fprintf(stderr,"workspace drops=%d last=%d at %d,%d\n",drops,target,x,y);
+    return !result && ok && drops==9;
+}
+#endif
 bool checkSurface() {
     using K=KeyboardKind;
     std::vector<K> actual;
+    std::vector<Key> positions;
+    int legacyKeys=0;
+    bool releaseOutside=false;
     Workspace w(L"Surface input");
     NativeViewport state;
     NativePanel probe;
@@ -102,7 +160,16 @@ bool checkSurface() {
     icon->width=icon->height=2;
     icon->pixels={0xff000000,0x80ff0000,0x00000000,0xffffffff};
     canvas.paint=[&](Canvas& c,int,int,auto&){painted=c.overlay(2,2,16,16,*icon);};
+    canvas.onInput=[&](const SurfaceInput& e) {
+        if (e.kind==InputKind::key) ++legacyKeys;
+        if (e.kind==InputKind::up && e.y<0) releaseOutside=e.button==MouseButton::primary;
+        return true;
+    };
     canvas.onKeyboard=[&](const KeyboardEvent& k) {
+        if (k.position!=Key::none) {
+            if (k.kind==K::press) positions.push_back(k.position);
+            return true;
+        }
         if (k.kind!=K::text && k.kind!=K::focusIn && k.kind!=K::focusOut) actual.push_back(k.kind);
         return true;
     };
@@ -112,16 +179,30 @@ bool checkSurface() {
     events.onOpened=[&]{ok=w.dockPanel(2,1,Placement::right);};
     events.onTick=[&]{
         ++tick;
-        if (tick==2) ok=ok && dragInSurface(state,20,20,21);
+        if (tick==2) ok=ok && dragInSurface(state,20,20,-90);
         if (tick==4 && ok) {
 #ifdef _WIN32
             auto child=static_cast<HWND>(state.handle.view),host=GetParent(child);
+            for (auto [key,scan]:{std::pair{VK_OEM_4,0x1a},{VK_OEM_6,0x1b},{VK_OEM_MINUS,0x0c},
+                                 {VK_OEM_PLUS,0x0d},{VK_ADD,0x4e},{VK_SUBTRACT,0x4a}}) {
+                SendMessageW(host,WM_KEYDOWN,key,scan<<16);
+                SendMessageW(host,WM_KEYUP,key,scan<<16);
+            }
             for (auto msg:{WM_KEYDOWN,WM_KEYDOWN,WM_KEYUP,WM_KEYDOWN}) SendMessageW(host,msg,'A',30<<16);
             SetFocus(child);
 #elif defined(__APPLE__)
             auto* child=(__bridge NSView*)state.handle.view;
             auto* win=child.window;
             NSResponder* view=win.firstResponder;
+            // The first two keycodes carry Russian text, independent of the binding.
+            const unsigned short codes[]={33,30,27,24,69,78};
+            NSArray<NSString*>* labels=@[@"\u0445",@"\u044a",@"-",@"=",@"+",@"-"];
+            for (int i=0;i<6;++i) for (bool up:{false,true}) {
+                auto* e=[NSEvent keyEventWithType:up?NSEventTypeKeyUp:NSEventTypeKeyDown location:NSZeroPoint
+                    modifierFlags:0 timestamp:0 windowNumber:win.windowNumber context:nil
+                    characters:labels[i] charactersIgnoringModifiers:labels[i] isARepeat:NO keyCode:codes[i]];
+                if (up) [view keyUp:e];else [view keyDown:e];
+            }
             for (int i=0;i<4;++i) {
                 auto* e=[NSEvent keyEventWithType:i==2?NSEventTypeKeyUp:NSEventTypeKeyDown location:NSZeroPoint
                     modifierFlags:0 timestamp:0 windowNumber:win.windowNumber context:nil
@@ -135,20 +216,33 @@ bool checkSurface() {
             XGetInputFocus(d,&current,&revert);
             if (current==None || current==PointerRoot) {ok=false;return;}
             Time stamp=50;
-            for (int t:{KeyPress,KeyPress,KeyRelease,KeyPress}) {
+            auto send=[&](KeySym sym,int t) {
                 XEvent e{};
                 e.xkey.type=t;e.xkey.window=current;e.xkey.display=d;e.xkey.root=DefaultRootWindow(d);
-                e.xkey.time=stamp++;e.xkey.keycode=XKeysymToKeycode(d,XK_a);e.xkey.same_screen=True;
+                e.xkey.time=stamp++;e.xkey.keycode=XKeysymToKeycode(d,sym);e.xkey.same_screen=True;
                 XSendEvent(d,current,False,t==KeyPress?KeyPressMask:KeyReleaseMask,&e);
+            };
+            for (auto key:{XK_bracketleft,XK_bracketright,XK_minus,XK_equal,XK_KP_Add,XK_KP_Subtract}) {
+                send(key,KeyPress);
+                send(key,KeyRelease);
             }
+            for (int t:{KeyPress,KeyPress,KeyRelease,KeyPress}) send(XK_a,t);
             XSetInputFocus(d,state.handle.xid,RevertToParent,CurrentTime);XFlush(d);
 #endif
         }
         if (tick>=9) w.requestClose();
     };
     int result=w.run({{1,2}},events);
-    bool passed=ok && painted && actual==std::vector<K>{K::press,K::repeat,K::release,K::press,K::cancel};
-    if (!passed) std::fprintf(stderr,"surface input ok=%d painted=%d key count=%zu\n",ok,painted,actual.size());
+    bool mapped=positions==std::vector<Key>{Key::leftBracket,Key::rightBracket,Key::minus,
+                                         Key::equal,Key::keypadAdd,Key::keypadSubtract};
+    if (!mapped) {
+        std::fprintf(stderr,"surface positions:");
+        for (auto key:positions) std::fprintf(stderr," %d",int(key));
+        std::fprintf(stderr,"\n");
+    }
+    bool passed=ok && painted && releaseOutside && mapped && !legacyKeys && actual==std::vector<K>{K::press,K::repeat,K::release,K::press,K::cancel};
+    if (!passed) std::fprintf(stderr,"surface input ok=%d painted=%d outside=%d legacy=%d key count=%zu\n",
+                             ok,painted,releaseOutside,legacyKeys,actual.size());
     return !result && passed;
 }
 
@@ -382,6 +476,7 @@ int main() {
 #ifdef _WIN32
     return win32test::onDesktop([](std::wstring&){
         win32test::require(check(),"native viewport contract"); win32test::require(checkTree(),"keyed tree native drag");
+        win32test::require(checkWorkspaceDrops(),"workspace file hit routing");
         win32test::require(checkSurface(),"native keyboard events and raster overlay");
         win32test::require(checkCurve(),"native curve handle drag");
         win32test::require(checkCommands(),"workspace command and close contract");

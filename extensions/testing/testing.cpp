@@ -170,8 +170,10 @@ bool SurfaceSession::send(dock::KeyboardEvent event) {
     return false;
 }
 bool SurfaceSession::send(const dock::SurfaceInput& e) {
+    const bool down=e.kind==dock::InputKind::down || e.kind==dock::InputKind::doubleClick;
+    if (down) state_->keys.pointerDown(e.spaceDown);
     bool handled=state_->surface.onInput && state_->surface.onInput(e);
-    if (e.kind==dock::InputKind::down && handled) state_->captured=true;
+    if (down && handled) state_->captured=true;
     if (e.kind==dock::InputKind::up || e.kind==dock::InputKind::cancel) state_->captured=false;
     return handled;
 }

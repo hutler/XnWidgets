@@ -7,7 +7,7 @@ XnWidgets is an AI-first C++17 library for building native desktop tools. A codi
 - **File dialogs.** Choose a local file or folder, revisit recent folders, filter by extension and confirm replacements in a themed form. [File chooser guide](docs/file-dialogs.md)
 - **Vector artwork.** Draw and pick Bézier paths, edit anchors, and load or export static SVG. The renderer, SVG support and path editor are separate optional targets. [Vector Studio](docs/vector-studio.md)
 - **Editable virtual cells.** Edit text, numbers, check boxes and choices by row ID. Keep invalid drafts open with a reason and move between fields with Tab. [Table example](docs/input-and-testing.md#edit-a-virtual-table)
-- **Canvas and input.** Draw transparent icons, ellipses, polygons and dashed paths. Handle key repeats, committed text, focus changes and files dropped onto a form or canvas. [Input Lab](docs/input-and-testing.md)
+- **Canvas and input.** Draw transparent icons, ellipses, polygons and dashed paths. Bind physical keys across layouts, pan with Space and route file drops to a panel or its workspace, including floating windows. [Input Lab](docs/input-and-testing.md) · [Standalone example](examples/workspace-input)
 - **Headless UI tests.** Mount a form in memory, send input by ID and compare focus, bounds, clipping and raster output at fixed DPI. [Testing guide](docs/input-and-testing.md#test-without-a-window-server)
 - **Asset and inspector controls.** Choose assets with previews, search a list, browse folder paths and edit tags, keyboard shortcuts and linked vector components. [Control Lab](docs/control-lab.md)
 - **Interactive previews.** Inspect RGBA images, drag numeric values, prioritize status items and attach actions to timed notifications. [Surface controls](docs/control-lab.md#surface-controls)
@@ -96,7 +96,7 @@ Use **Ctrl+F** to search in Russian or English, or **Ctrl+P** for the command pa
 | --- | --- |
 | [`XnShowcase`](examples/showcase) | Explore the whole collection from one window. Build the target to include companion apps. Run `XnShowcase --check` to exercise the catalog, search, live controls and layout reset. |
 | [`XnVectorStudio`](examples/vector_studio.cpp) | Drag the river's anchors, try the pen, then save an SVG and open it again. |
-| [`XnInputLab`](examples/input_lab.cpp) | Hold a key, switch focus or drop local files on either panel. |
+| [`XnInputLab`](examples/input_lab.cpp) | Resize with brackets, zoom with +/−, pan with Space and drag, or drop files on panels and tabs. |
 | `XnBasic` | Try the same two-button counter as on Linux and macOS. |
 | `XnTextInspector` | Select part of **Name**, drag the **Inspector** tab outside the window, then type. The selection is replaced and **Object** shows the updated name. Dock the panel again to continue editing. |
 | `XnToolbar` | Click the plus to increment the counter or the curved arrow to reset it. Hover to see the command descriptions. [Toolbar API](docs/collections.md#icon-toolbars) |

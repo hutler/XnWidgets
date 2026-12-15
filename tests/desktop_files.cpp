@@ -16,16 +16,27 @@
 int main() {
     int drops=0,leaves=0;
     std::vector<std::wstring> paths;
+    int offers=0,x=0,y=0;
+    xn::FileHandler reject=[&](const xn::FileEvent& e){
+        if (e.phase==xn::FilePhase::enter) ++offers;
+        return false;
+    };
     xn::FileHandler accept=[&](const xn::FileEvent& event) {
-        if (event.phase==xn::FilePhase::drop) {++drops;paths=event.paths;}
+        if (event.phase==xn::FilePhase::drop) {++drops;paths=event.paths;x=event.x;y=event.y;}
         if (event.phase==xn::FilePhase::leave) ++leaves;
         return !event.formats.empty();
     };
 #ifdef __APPLE__
     @autoreleasepool {
         [NSApplication sharedApplication];
-        XNFileReceiver* dest=[[XNFileReceiver alloc] initWithFrame:NSMakeRect(0,0,100,100)];
-        [dest acceptFiles:accept];
+        auto* window=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,100,100)
+            styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
+        auto* root=[[XNFileReceiver alloc] initWithFrame:window.contentView.bounds];
+        window.contentView=root;
+        [root acceptFiles:accept];
+        auto* dest=[[XNFileReceiver alloc] initWithFrame:NSMakeRect(4,5,80,80)];
+        [root addSubview:dest];
+        [dest acceptFiles:reject];
         FileSource* source=[FileSource new];
         NSPasteboard* board=[NSPasteboard pasteboardWithUniqueName];
         source.draggingPasteboard=board;
@@ -36,6 +47,7 @@ int main() {
         [dest draggingExited:drag];
         if ([dest draggingEntered:drag]!=NSDragOperationCopy || ![dest performDragOperation:drag]) return 4;
         [board releaseGlobally];
+        [window orderOut:nil];
     }
 #else
     auto* d=XOpenDisplay(nullptr);
@@ -45,7 +57,7 @@ int main() {
     auto atom=[&](const char* s){return XInternAtom(d,s,False);};
     auto type=atom("text/uri-list");
     XSetSelectionOwner(d,atom("XdndSelection"),source,CurrentTime);
-    xn::desktop::Xdnd receiver(d,dest,[&](int x,int y){return xn::detail::FileHit{&accept,x,y};});
+    xn::desktop::Xdnd receiver(d,dest,[&](int x,int y){return xn::detail::FileHit{&reject,x-4,y-5}.withHost(accept,x,y);});
     auto send=[&](const char* message,long a=0,long b=0) {
         XEvent e{};
         e.xclient.type=ClientMessage;e.xclient.format=32;e.xclient.window=dest;
@@ -70,7 +82,7 @@ int main() {
     if (!receiver.event(response)) return 7;
     XDestroyWindow(d,source);XDestroyWindow(d,dest);XCloseDisplay(d);
 #endif
-    if (leaves!=1 || drops!=1 || paths!=std::vector<std::wstring>{L"/tmp/one two.txt",L"/tmp/\u044f.png"}) {
+    if (offers!=2 || x!=10 || y!=15 || leaves!=1 || drops!=1 || paths!=std::vector<std::wstring>{L"/tmp/one two.txt",L"/tmp/\u044f.png"}) {
         std::cerr<<"leaves "<<leaves<<" drops "<<drops<<" paths "<<paths.size()<<'\n';return 8;
     }
 }

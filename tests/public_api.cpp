@@ -1,3 +1,7 @@
+#include "xn/version.hpp"
+#include "../examples/workspace-input/gestures.hpp"
+static_assert(xn::version::major==EXPECT_MAJOR && xn::version::minor==EXPECT_MINOR &&
+              xn::version::patch==EXPECT_PATCH && xn::version::abiRevision==1);
 #include "xn/extensions/testing.hpp"
 #include "xn/extensions/drawing.hpp"
 #include <cstdio>
@@ -62,7 +66,53 @@ int main() {
     surface.send(SurfaceInput{InputKind::down});
     surface.focus(false);
     CHECK(canceled==1 && events==std::vector<K>({K::focusIn,K::press,K::repeat,K::text,K::release,K::press,K::cancel,K::focusOut}));
-ui::Form table;
+    demo::CanvasTools tools;
+    int legacyKeys=0;
+    Surface panel;
+    panel.onKeyboard=[&](const auto& e){return tools.keyboard(e);};
+    panel.onInput=[&](const auto& e){
+        if (e.kind==InputKind::key) ++legacyKeys;
+        return tools.pointer(e);
+    };
+    testing::SurfaceSession input(panel);
+    KeyboardEvent bracket{K::press,Key::leftBracket,1};
+    bracket.position=Key::leftBracket;
+    CHECK(!input.send(bracket) && tools.radius==24); // field owns focus
+    input.focus(true);
+    CHECK(input.send(bracket) && tools.radius==22 && legacyKeys==0);
+    input.send(KeyboardEvent{K::release,Key::leftBracket,1});
+    bracket.key=Key::none;
+    CHECK(input.send(bracket) && tools.radius==20 && legacyKeys==0);
+    input.send(KeyboardEvent{K::text,Key::none,0,false,false,false,false,L"\u0445"});
+    CHECK(tools.radius==20);
+    bracket.position=Key::rightBracket; // repeat retains original position
+    CHECK(input.send(bracket) && tools.radius==18);
+    input.send(KeyboardEvent{K::release,Key::none,1});
+    for (Key key:{Key::rightBracket,Key::minus,Key::equal,Key::keypadAdd,Key::keypadSubtract}) {
+        KeyboardEvent e{K::press,key,2};
+        e.position=key;
+        CHECK(input.send(e));
+        input.send(KeyboardEvent{K::release,key,2});
+    }
+    CHECK(legacyKeys==0 && tools.radius==20 && tools.zoom==100);
+    input.send(KeyboardEvent{K::press,Key::a,3});
+    CHECK(legacyKeys==1);
+    SurfaceInput start{InputKind::down,4,5,50,50,MouseButton::primary};
+    start.spaceDown=true;
+    CHECK(input.send(start) && tools.panning);
+    CHECK(input.send(SurfaceInput{InputKind::move,54,-7}) && tools.x==50 && tools.y==-12);
+    CHECK(input.send(SurfaceInput{InputKind::up,61,-8,50,50,MouseButton::primary}) && !tools.panning);
+    CHECK(input.send(start) && input.send(KeyboardEvent{K::release,Key::space,4}) && !tools.panning);
+    CHECK(!input.send(KeyboardEvent{K::release,Key::space,4}));
+    CHECK(input.send(start) && input.send(SurfaceInput{InputKind::cancel}) && !tools.panning);
+    start.kind=InputKind::doubleClick;
+    CHECK(input.send(start));
+    input.focus(false);
+    CHECK(!tools.panning);
+    input.focus(true);
+    start.spaceDown=false;
+    CHECK(!input.send(start) && !tools.panning);
+    ui::Form table;
     std::vector<int> ids(100000);
     for (int i=0;i<100000;++i) ids[i]=i+1;
     int reads=0,committed=0;

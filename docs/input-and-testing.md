@@ -1,6 +1,21 @@
-# Editing, input and rendering in 0.50
+# Editing, input and rendering
 
 Start **XnShowcase** and search for **Input Lab**. Click the canvas, hold A, then click the other panel in the standalone demo. The canvas reports repeats and forgets held keys when focus moves. Drag local files over either panel. The sample displays paths without opening them. See [the surface](../examples/input_lab.hpp) and [the receiving form](../examples/input_lab.cpp).
+
+## Upgrade from 0.52 to 0.53
+
+Rebuild the application and any C++ plugins that share XnWidgets structures. Fields were appended to `WorkspaceEvents`, `SurfaceInput` and `KeyboardEvent`. Existing short aggregate initializers and key values remain valid after recompilation. If you have local patches for file routing or key translation, remove them before building against the public API.
+
+Include [xn/version.hpp](../include/xn/version.hpp) to read `XN_VERSION_MAJOR`, `XN_VERSION_MINOR`, `XN_VERSION_PATCH` and `XN_ABI_REVISION`. The C++ constants are `xn::version::major`, `minor`, `patch` and `abiRevision`. Revision **1** is the first tracked ABI. Earlier headers have no marker. Check the revision separately from the release number and also verify compiler, architecture, standard library, CRT and build settings at the application boundary.
+
+The [standalone consumer](../examples/workspace-input) links only `xn_workspace`. Build from the repository root or copy the example directory elsewhere and pass `-DXNWIDGETS_SOURCE=/path/to/XnWidgets` when configuring.
+
+```sh
+cmake -S examples/workspace-input -B input-build -DCMAKE_BUILD_TYPE=Release
+cmake --build input-build --config Release --target WorkspaceInput
+```
+
+Run `input-build/Release/WorkspaceInput.exe --check` on Windows or `./input-build/WorkspaceInput --check` with a single-config generator on Linux or macOS. This opens a window, floats the Paths panel, docks it again and exits. On a headless Linux machine use `xvfb-run -a`. Omit `--check` for interactive use.
 
 ## Edit a virtual table
 
@@ -62,6 +77,23 @@ surface.onKeyboard = [&](const xn::dock::KeyboardEvent& e) {
 
 Returning true requests a repaint and consumes the legacy key notification. Returning false passes a mapped press or repeat to `onInput`. Committed text is delivered independently. Modifier flags include Ctrl, Shift, Alt and Meta. On macOS workspace shortcuts also accept Command.
 
+### Bind a physical key and pan with Space
+
+Use `e.position` for the physical positions of the US [ and ] keys, minus, equals, keypad add/subtract and Space. Unsupported positions return `Key::none`. For instance, the key to the right of P can send the Russian character х while `position` stays `Key::leftBracket`. X11 uses XKB key names when available. `e.key` is the backend's logical binding, which may be normalized for shortcuts. Use `e.text` for committed characters. Keep raw `e.physical` codes local to a device.
+
+```cpp
+using namespace xn::dock;
+surface.onKeyboard = [&](const KeyboardEvent& e) {
+    if (e.kind != KeyboardKind::press || e.position != Key::leftBracket) return false;
+    shrinkBrush();
+    return true;
+};
+```
+
+[CanvasTools](../examples/workspace-input/gestures.hpp) handles repeats, zoom and panning. A primary press or double-click samples `spaceDown` even if another field received the original Space press. Return true to capture the pointer. The button stays `MouseButton::primary`. Finish panning on primary up, pointer cancel, Space release/cancel or focus loss. A surface inheriting Space this way may see its release without a preceding keyboard press.
+
+In **XnInputLab**, click the canvas and try [ and ] in English and Russian. Try - and + on the main keyboard and the numeric keypad. Type in Paths and check that the size remains unchanged. Hold Space there, drag on the canvas, then release outside. Repeat while switching windows. A subsequent plain click should leave the drawing in place.
+
 ## Accept external files
 
 Assign the same signature to `Form::onFiles` or `Surface::onFiles`. A handler receives `enter`, optional `move` events, then `leave` or `drop`. Coordinates are local to the receiving form or canvas. A false return on enter rejects the drag until it exits the receiver. A false return on move rejects the current position. Only drop carries paths. Return true from drop after accepting the copy.
@@ -73,6 +105,21 @@ form.onFiles = [&](const xn::FileEvent& event) {
     return true;
 };
 ```
+
+For a [workspace-wide receiver](../examples/workspace-input/main.cpp), set the callback on the events passed to `run`.
+
+```cpp
+xn::dock::WorkspaceEvents events;
+events.onFiles = [&](const xn::FileEvent& e) {
+    if (e.phase == xn::FilePhase::drop) queueImport(e.paths);
+    return true;
+};
+return workspace.run({}, events);
+```
+
+The workspace handles tabs, background and panels without a receiver. If a form or canvas declines `enter`, its local gesture ends and the workspace gets an offer. Once accepted, only that receiver can get the drop. A veto on `move` or `drop` never forwards the payload. On a target change, the previous handler gets `leave`. Workspace coordinates are logical client units of the receiving window, including floating hosts. A declined or cancelled drag reads no paths. The original form and canvas hooks still work without a workspace callback.
+
+To check the OS path manually, drag two files with spaces and Cyrillic names from the system file manager onto Canvas, a tab, then the floating Paths panel. Check for one update per drop. Cancel another drag and check that the text stays unchanged. The automated tests use synthetic events and native data objects, separate from this manual test.
 
 Supported formats are Win32 OLE `CF_HDROP` on an STA UI thread, AppKit file URLs and X11 Xdnd `text/uri-list`. X11 accepts a single selection up to 4 MiB and skips nonlocal and malformed URIs. The library never reads file contents. Validate paths and apply application import rules before opening anything.
 

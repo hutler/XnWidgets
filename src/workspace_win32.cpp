@@ -431,6 +431,8 @@ void Session::mountPanels(Host& h, Node& node) {
         auto* form = std::get_if<ui::Form>(&panel.definition.content);
         if (form && !panel.view) {
             auto content = *form;
+            // A single OLE target can arbitrate local and workspace offers.
+            if (callbacks.events->onFiles) content.onFiles={};
             if (content.title.empty()) content.title = panel.definition.title;
             if (theme) content.theme = h.theme;
             panel.view = ui::win32::embed(h.hwnd, std::move(content));
@@ -811,7 +813,13 @@ bool Session::surfaceInput(Host& h, SurfaceInput event, POINT screen) {
         event.height = body.h;
         event.ctrl = GetKeyState(VK_CONTROL) < 0;
         event.shift = GetKeyState(VK_SHIFT) < 0;
-        if (down) { SetFocus(h.hwnd); h.focusPanel = id; if (h.keyboard.focus(surface)) redraw(&h); }
+        if (down) {
+            event.spaceDown=GetKeyState(VK_SPACE)<0;
+            SetFocus(h.hwnd);
+            h.focusPanel=id;
+            if (h.keyboard.focus(surface)) redraw(&h);
+            h.keyboard.pointerDown(event.spaceDown);
+        }
         if (!surface->onInput) return false;
         if (event.kind == InputKind::up && h.capturedPanel && event.button != h.capturedButton) return true;
         const bool consumed = surface->onInput(event);
@@ -829,6 +837,19 @@ bool Session::surfaceInput(Host& h, SurfaceInput event, POINT screen) {
         return consumed;
     }
     return false;
+}
+
+Key surfacePosition(unsigned scan) {
+    switch (scan) {
+    case 0x1a: return Key::leftBracket;
+    case 0x1b: return Key::rightBracket;
+    case 0x0c: return Key::minus;
+    case 0x0d: return Key::equal;
+    case 0x4e: return Key::keypadAdd;
+    case 0x4a: return Key::keypadSubtract;
+    case 0x39: return Key::space;
+    default: return Key::none;
+    }
 }
 
 Key surfaceKey(WPARAM key) {
@@ -850,6 +871,12 @@ Key surfaceKey(WPARAM key) {
     case VK_HOME: return Key::home;
     case VK_RETURN: return Key::enter;
     case VK_END: return Key::end;
+    case VK_OEM_4: return Key::leftBracket;
+    case VK_OEM_6: return Key::rightBracket;
+    case VK_OEM_MINUS: return Key::minus;
+    case VK_OEM_PLUS: return Key::equal;
+    case VK_ADD: return Key::keypadAdd;
+    case VK_SUBTRACT: return Key::keypadSubtract;
     case VK_SPACE: return Key::space;
     case VK_TAB: return Key::tab;
     case VK_BACK: return Key::backspace;
@@ -1132,7 +1159,7 @@ LRESULT Session::message(Host* h, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (!scan) scan=512+unsigned(wp);
         if (h->keyboard.send({up?KeyboardKind::release:KeyboardKind::press,surfaceKey(wp),scan,
             GetKeyState(VK_CONTROL)<0,GetKeyState(VK_SHIFT)<0,GetKeyState(VK_MENU)<0,
-            GetKeyState(VK_LWIN)<0 || GetKeyState(VK_RWIN)<0})) {redraw(h);return 0;}
+            GetKeyState(VK_LWIN)<0 || GetKeyState(VK_RWIN)<0,{},surfacePosition(scan)})) {redraw(h);return 0;}
         if (up || msg==WM_SYSKEYDOWN) break;
         if (wp == VK_ESCAPE && h->capturedPanel) { cancelInput(*h); return 0; }
         SurfaceInput e{InputKind::key};
@@ -1186,6 +1213,25 @@ LRESULT Session::message(Host* h, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
+xn::detail::FileHit workspaceFileHit(HWND window,POINT screen) {
+    auto* host=reinterpret_cast<Host*>(GetPropW(window,L"XnWidgets.WorkspaceHost"));
+    if (!host || host->files.window!=window) return {};
+    const auto& fallback=host->owner->callbacks.events->onFiles;
+    const auto p=local(*host,screen);
+    xn::detail::FileHit hit;
+    for (auto& a:areas(*host)) {
+        auto r=a.bounds;
+        if (!r.contains(p) || p.y<r.y+tabHeight || !a.group->active) continue;
+        auto& content=host->owner->panels.at(a.group->active).definition.content;
+        if (auto* s=std::get_if<Surface>(&content)) hit.handler=&s->onFiles;
+        else if (auto* f=std::get_if<ui::Form>(&content);f && fallback) hit.handler=&f->onFiles;
+        hit.x=p.x-r.x;
+        hit.y=p.y-r.y-tabHeight;
+        break;
+    }
+    return hit.withHost(fallback,p.x,p.y);
+}
+
 Host* Session::createHost(RECT bounds) {
     Host& h = hosts.emplace_back();
     h.owner = this;
@@ -1201,19 +1247,10 @@ Host* Session::createHost(RECT bounds) {
         hosts.pop_back();
         return nullptr;
     }
-    if (std::any_of(panels.begin(),panels.end(),[](auto& entry) {
+    if (callbacks.events->onFiles || std::any_of(panels.begin(),panels.end(),[](auto& entry) {
         auto* s=std::get_if<Surface>(&entry.second.definition.content);
         return s && s->onFiles;
-    })) h.files.attach(hwnd,[this,&h](int x,int y)->xn::detail::FileHit {
-        auto p=local(h,{x,y});
-        for (auto& a:areas(h)) {
-            auto r=a.bounds;
-            if (!r.contains(p) || p.y<r.y+tabHeight || !a.group->active) continue;
-            auto* s=std::get_if<Surface>(&panels.at(a.group->active).definition.content);
-            if (s && s->onFiles) return {&s->onFiles,p.x-r.x,p.y-r.y-tabHeight};
-        }
-        return {};
-    });
+    })) h.files.attach(hwnd,[hwnd](int x,int y) { return workspaceFileHit(hwnd,{x,y}); });
     return &h;
 }
 

@@ -18,10 +18,12 @@ inline wchar_t shortcutLetter(wchar_t key) {
 class SurfaceKeys {
     Surface* target_=nullptr;
     std::map<unsigned,KeyboardEvent> held_;
+    bool inheritedSpace_=false;
 public:
     bool focus(Surface* next) {
         if (target_==next) return false;
         auto* old=std::exchange(target_,next);
+        inheritedSpace_=false;
         auto held=std::exchange(held_,{});
         bool dirty=false;
         if (old && old->onKeyboard) {
@@ -36,20 +38,29 @@ public:
     }
     bool active() const { return target_ && target_->onKeyboard; }
     bool held(unsigned code) const { return held_.count(code)!=0; }
+    // A field may have received the press. Deliver the matching release to
+    // the surface that started a gesture without synthesizing a press.
+    void pointerDown(bool spaceDown) { inheritedSpace_=spaceDown; }
     bool send(KeyboardEvent event) {
         if (!active()) return false;
         if (event.kind==KeyboardKind::text) {
             if (event.text.empty() || event.text.front()<32 || event.text.front()==127) return false;
         } else if (event.kind==KeyboardKind::release) {
             auto it=held_.find(event.physical);
-            if (it==held_.end()) return false;
-            event.key=it->second.key;
-            held_.erase(it);
+            if (it==held_.end()) {
+                if (event.key!=Key::space || !inheritedSpace_) return false;
+            } else {
+                event.key=it->second.key;
+                event.position=it->second.position;
+                held_.erase(it);
+            }
+            if (event.key==Key::space) inheritedSpace_=false;
         } else if (event.kind==KeyboardKind::press) {
             auto result=held_.emplace(event.physical,event);
             if (!result.second) {
                 event.kind=KeyboardKind::repeat;
                 event.key=result.first->second.key;
+                event.position=result.first->second.position;
             }
         }
         return target_->onKeyboard(event);

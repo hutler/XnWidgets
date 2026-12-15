@@ -1,5 +1,6 @@
 #include "files_macos.hpp"
 #import <AppKit/AppKit.h>
+#import <CoreGraphics/CoreGraphics.h>
 #include "workspace_desktop_host.hpp"
 #include "skin_macos.hpp"
 #include "icon_macos.hpp"
@@ -12,6 +13,18 @@ namespace {
 using namespace xn;
 using namespace xn::dock::detail;
 using namespace xn::dock;
+Key surfacePosition(unsigned code) {
+    switch (code) {
+        case 33: return Key::leftBracket;
+        case 30: return Key::rightBracket;
+        case 27: return Key::minus;
+        case 24: return Key::equal;
+        case 69: return Key::keypadAdd;
+        case 78: return Key::keypadSubtract;
+        case 49: return Key::space;
+        default: return Key::none;
+    }
+}
 NSString* nsText(const std::wstring& text) {
     return [[NSString alloc] initWithBytes:text.data() length:text.size()*sizeof(wchar_t)
                                   encoding:NSUTF32LittleEndianStringEncoding] ?: @"";
@@ -234,6 +247,10 @@ void populateMenu(NSMenu* menu,DesktopMenu items) {
         if ((ch>='A' && ch<='Z') || (ch>='0' && ch<='9')) input.key=static_cast<Key>(ch);
         else if (ch>=NSF1FunctionKey && ch<=NSF12FunctionKey) input.key=static_cast<Key>(int(Key::f1)+ch-NSF1FunctionKey);
         else switch(ch) {
+            case '[': case '{': input.key=Key::leftBracket; break;
+            case ']': case '}': input.key=Key::rightBracket; break;
+            case '-': case '_': input.key=e.keyCode==78 ? Key::keypadSubtract : Key::minus; break;
+            case '=': case '+': input.key=e.keyCode==69 ? Key::keypadAdd : Key::equal; break;
             case 27: input.key=Key::escape; break; case NSDeleteFunctionKey: input.key=Key::erase; break;
             case NSLeftArrowFunctionKey: input.key=Key::left; break; case NSRightArrowFunctionKey: input.key=Key::right; break;
             case NSUpArrowFunctionKey: input.key=Key::up; break; case NSDownArrowFunctionKey: input.key=Key::down; break;
@@ -248,7 +265,11 @@ void populateMenu(NSMenu* menu,DesktopMenu items) {
         if (used || e.type==NSEventTypeKeyUp) return;
     }
     if (kind==InputKind::down && e.clickCount==2) input.kind=InputKind::doubleClick;
-    if (kind==InputKind::down) [self.window makeFirstResponder:self];
+    if (kind==InputKind::down) {
+        input.spaceDown=CGEventSourceKeyState(kCGEventSourceStateCombinedSessionState,49);
+        [self.window makeFirstResponder:self];
+        keys.pointerDown(input.spaceDown);
+    }
     bool handled=surface->onInput && surface->onInput(input);
     if (!handled && kind==InputKind::down && button==MouseButton::primary && surface->onPress) {
         surface->onPress(input.x,input.y,input.width,input.height); handled=true;
@@ -258,7 +279,8 @@ void populateMenu(NSMenu* menu,DesktopMenu items) {
 - (BOOL)key:(NSEvent*)e mapped:(Key)k released:(BOOL)up {
     bool used=keys.send({up?KeyboardKind::release:KeyboardKind::press,k,e.keyCode,
         bool(e.modifierFlags&NSEventModifierFlagControl),bool(e.modifierFlags&NSEventModifierFlagShift),
-        bool(e.modifierFlags&NSEventModifierFlagOption),bool(e.modifierFlags&NSEventModifierFlagCommand)});
+        bool(e.modifierFlags&NSEventModifierFlagOption),bool(e.modifierFlags&NSEventModifierFlagCommand),
+        {},surfacePosition(e.keyCode)});
     if (used) self.needsDisplay=YES;
     return used;
 }
@@ -390,7 +412,7 @@ void populateMenu(NSMenu* menu,DesktopMenu items) {
 - (NSView*)hitTest:(NSPoint)point { return nil; }
 - (void)drawRect:(NSRect)dirty { CocoaCanvas canvas; paintOverlayPart(canvas,part,palette); }
 @end
-@interface XNWorkspaceView : NSView <NSWindowDelegate> {
+@interface XNWorkspaceView : XNFileReceiver <NSWindowDelegate> {
 @public
     DesktopEvents* events;
     int host;
@@ -508,6 +530,7 @@ public:
         window.releasedWhenClosed=NO; window.title=nsText(title); window->workspaceEvents=&events;
         auto* view=[[XNWorkspaceView alloc] initWithFrame:window.contentView.bounds];
         view->host=id; view->events=&events; window.contentView=view; window.delegate=view;
+        if (onFiles) [view acceptFiles:onFiles];
         if (hasMenus()) [menus_ track:window];
         hosts_[id]=window; return true;
     }

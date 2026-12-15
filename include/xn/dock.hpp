@@ -38,6 +38,9 @@ struct WorkspaceEvents {
     // UI thread before workspace commands. Ctrl/Alt plus A-Z or 0-9, or Escape (27).
     // Return true to consume, e.g. while recording a replacement shortcut.
     std::function<bool(ui::Shortcut)> onShortcut;
+    // Local form/surface gets first refusal on enter. Fallback coordinates are
+    // logical client units of the receiving window, including floating hosts.
+    FileHandler onFiles;
 };
 
 struct WorkspaceCaptions {

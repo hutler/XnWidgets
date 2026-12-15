@@ -45,7 +45,8 @@ enum class Key {
     pageUp, pageDown, shift, control, alt, meta,
     digit0='0', digit1,digit2,digit3,digit4,digit5,digit6,digit7,digit8,digit9,
     a = 'A', b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t, u, v, w, x, y, z,
-    f1=112,f2,f3,f4,f5,f6,f7,f8,f9,f10,f11,f12
+    f1=112,f2,f3,f4,f5,f6,f7,f8,f9,f10,f11,f12,
+    leftBracket,rightBracket,minus,equal,keypadAdd,keypadSubtract
 };
 
 enum class KeyboardKind { press, repeat, release, cancel, text, focusIn, focusOut };
@@ -55,6 +56,9 @@ struct KeyboardEvent {
     unsigned physical = 0; // Platform scan code / hardware keycode, scoped to this device.
     bool ctrl=false, shift=false, alt=false, meta=false;
     std::wstring text; // Committed text only, independent of physical keys.
+    // US physical position for [ ] - = keypad +/- and Space. None if unknown.
+    // key is the backend's logical binding, physical is a device-specific code.
+    Key position=Key::none;
 };
 
 struct SurfaceInput {
@@ -64,6 +68,7 @@ struct SurfaceInput {
     Key key = Key::none;
     double wheel = 0; // Wheel notches, positive for zoom in.
     bool ctrl = false, shift = false;
+    bool spaceDown = false; // Snapshot at down/doubleClick, even before focus moves here.
 };
 
 struct SurfaceAction {

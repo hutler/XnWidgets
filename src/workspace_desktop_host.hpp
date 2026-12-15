@@ -37,6 +37,7 @@ struct DesktopEvents {
 class DesktopHost {
 public:
     DesktopEvents events;
+    FileHandler onFiles;
     PanelId pressedClose=0;
     virtual void redrawTabs(int host)=0;
     std::map<PanelId,std::unique_ptr<desktop::Window>> formWindows;

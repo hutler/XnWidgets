@@ -1,4 +1,4 @@
-#include "xn/ui.hpp"
+#include "xn/dock.hpp"
 #include "xn/surface.hpp"
 #include "file_drag.hpp"
 #include "uri_list.hpp"
@@ -45,6 +45,53 @@ int main() {
     CHECK(!d.drop(read) && reads==1 && phases.back()==FilePhase::leave);
     CHECK(d.move({&canvas.onFiles,1,1},{"local"}));
     CHECK(!d.move({&canvas.onFiles,0,1},{"local"}) && !d.drop(read) && reads==1);
+    dock::WorkspaceEvents workspace;
+    std::vector<FilePhase> hostPhases;
+    bool allowHost=true;
+    int x=-1,y=-1,localEnters=0,localLeaves=0;
+    workspace.onFiles=[&](const FileEvent& e) {
+        hostPhases.push_back(e.phase);
+        if (e.phase==FilePhase::drop) names=e.paths;
+        else if (!e.paths.empty()) throw std::logic_error("premature workspace payload");
+        x=e.x;y=e.y;
+        return allowHost;
+    };
+    form.onFiles=[&](const FileEvent& e) {
+        if (e.phase==FilePhase::enter) ++localEnters;
+        if (e.phase==FilePhase::leave) ++localLeaves;
+        if (e.phase==FilePhase::drop) throw std::logic_error("rejected form got drop");
+        return false;
+    };
+    auto hostHit=[&](detail::FileHit local,int u,int v) {
+        return local.withHost(workspace.onFiles,u,v);
+    };
+    phases.clear();
+    reads=0;
+    names.clear();
+    CHECK(d.move(hostHit({},15,8),{"local"})); // tab or background
+    CHECK(d.move(hostHit({&canvas.onFiles,3,7},23,41),{"local"}));
+    CHECK(hostPhases==std::vector<FilePhase>({FilePhase::enter,FilePhase::leave}));
+    CHECK(d.drop(read) && names==paths && reads==1 && phases.back()==FilePhase::drop);
+    CHECK(hostPhases.size()==2);
+    names.clear();
+    hostPhases.clear();
+    CHECK(d.move(hostHit({&form.onFiles,4,5},404,39),{"local"}));
+    CHECK(x==404 && y==39);
+    CHECK(d.move(hostHit({&form.onFiles,6,9},406,43),{"local"}));
+    CHECK(d.drop(read) && !d.drop(read) && reads==2 && names==paths && x==406 && y==43);
+    CHECK(localEnters==1 && localLeaves==1);
+    CHECK(hostPhases==std::vector<FilePhase>({FilePhase::enter,FilePhase::move,FilePhase::drop}));
+    hostPhases.clear();
+    CHECK(d.move(hostHit({&canvas.onFiles,3,7},23,41),{"local"}));
+    CHECK(!d.move(hostHit({&canvas.onFiles,0,8},20,42),{"local"}));
+    CHECK(!d.drop(read) && reads==2 && hostPhases.empty()); // move veto is final
+    CHECK(d.move(hostHit({&form.onFiles,4,5},404,39),{"local"}));
+    d.leave();
+    CHECK(!d.drop(read) && reads==2 && hostPhases.back()==FilePhase::leave);
+    allowHost=false;
+    CHECK(!d.move(hostHit({&form.onFiles,1,1},401,35),{"local"}));
+    CHECK(!d.drop(read) && reads==2);
+    allowHost=true;
 #ifdef _WIN32
     CHECK(SUCCEEDED(OleInitialize(nullptr)));
     IDataObject* data=nullptr;
@@ -64,6 +111,12 @@ int main() {
     CHECK(target->DragEnter(data,0,{1,2},&effect)==S_OK && effect==DROPEFFECT_COPY);
     CHECK(target->Drop(data,0,{1,2},&effect)==S_OK && effect==DROPEFFECT_COPY);
     CHECK(names.size()==2 && names[0]==payload && names[1]==L"D:\\test two.bin");
+    target->Release();
+    names.clear();
+    target=new detail::OleFiles([&](int u,int v) {return hostHit({&form.onFiles,u-20,v-34},u,v);});
+    CHECK(target->DragEnter(data,0,{23,37},&effect)==S_OK && effect==DROPEFFECT_COPY);
+    CHECK(target->Drop(data,0,{32,43},&effect)==S_OK && effect==DROPEFFECT_COPY);
+    CHECK(x==32 && y==43 && names.size()==2 && names[0]==payload && names[1]==L"D:\\test two.bin");
     target->Release();data->Release();OleUninitialize();
 #endif
 }

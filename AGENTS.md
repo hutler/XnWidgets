@@ -6,6 +6,7 @@ The binary archives include this guide and both walkthroughs. The linked C++ fil
 
 | What the tool needs | CMake target | Working example and contract |
 | --- | --- | --- |
+| Route file drops across windows, bind physical keys or check C++ plugin compatibility | `xn_workspace` | [Standalone consumer](examples/workspace-input), [0.53 migration](docs/input-and-testing.md#upgrade-from-052-to-053), [version and ABI](include/xn/version.hpp) |
 | Edit virtual cells, add tab icons, handle external files or keyboard events | `xn_ui` or `xn_workspace` | [Stable keys, editing, validation and input](docs/input-and-testing.md), [Input Lab](examples/input_lab.cpp) |
 | Draw vector shapes or check layouts and pixels without opening windows | `xn_drawing`, `xn_testing` | [Painter and test session](docs/input-and-testing.md#test-without-a-window-server), [public API tests](tests/public_api.cpp) |
 | A searchable gallery of all live examples | `XnShowcase` | [Catalog and search aliases](examples/showcase/catalog.hpp), [live previews](examples/showcase/showcase.cpp). Build the target and run `XnShowcase --check` with its neighboring demo binaries. |

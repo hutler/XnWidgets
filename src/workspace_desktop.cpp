@@ -459,6 +459,7 @@ int Workspace::run(std::vector<std::vector<PanelId>> windows,const WorkspaceEven
     s.divider.reset(); s.drag=0;
     s.callbacks.events=&events;
     if (s.theme) s.platform->menuMode=s.theme().mode;
+    s.platform->onFiles=events.onFiles;
     s.platform->appMenus=s.appMenus;
     s.platform->menuActions=s.menuActions;
     if (!s.menuTitle.empty()) {

@@ -110,6 +110,17 @@ jobs:
         run: |
           cmake -S examples/notes -B notes-build -DCMAKE_BUILD_TYPE=Release -DXN_BUILD_SKINS=OFF
           cmake --build notes-build --config Release --target XnNotes --parallel 4
+      - name: Build and exercise the standalone workspace input consumer
+        shell: bash
+        run: |
+          cmake -S examples/workspace-input -B input-build -DCMAKE_BUILD_TYPE=Release
+          cmake --build input-build --config Release --target WorkspaceInput --parallel 4
+          case "$RUNNER_OS" in
+            Windows) ./input-build/Release/WorkspaceInput.exe --check ;;
+            Linux) xvfb-run -a ./input-build/WorkspaceInput --check ;;
+            macOS) ./input-build/WorkspaceInput --check ;;
+          esac
+          git diff --exit-code -- include src
       - name: Build plain UI without pack dependencies
         run: |
           cmake -S . -B plain-build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DXN_BUILD_EXAMPLES=OFF -DXN_BUILD_SKINS=OFF -DXN_BUILD_NODE_JSON=OFF -DXN_BUILD_I18N_JSON=OFF -DCMAKE_DISABLE_FIND_PACKAGE_PNG=ON -DCMAKE_DISABLE_FIND_PACKAGE_nlohmann_json=ON

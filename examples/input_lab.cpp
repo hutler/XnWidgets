@@ -7,8 +7,9 @@ int main() {
     using namespace xn;
     dock::Workspace app(L"XnInputLab");
     ui::Form form;
-    form.content=ui::column({ui::label(L"Drop files on this panel"),ui::multilineField(1,L"")});
-    form.onFiles=[&](const FileEvent& e) {
+    form.content=ui::column({ui::label(L"Drop files here or on a tab"),ui::multilineField(1,L"")});
+    dock::WorkspaceEvents events;
+    events.onFiles=[&](const FileEvent& e) {
         if (e.phase==FilePhase::drop) {
             std::wstring names;
             for (auto& path:e.paths) names+=path+L"\n";
@@ -18,7 +19,6 @@ int main() {
     };
     if (!app.addPanel({1,L"Canvas",demo::inputSurface(app),demo::toolIcon(demo::ToolIcon::material)}) ||
         !app.addPanel({2,L"Paths",std::move(form),demo::toolIcon(demo::ToolIcon::edit)})) return 1;
-    dock::WorkspaceEvents events;
     events.onOpened=[&]{app.dockPanel(2,1,dock::Placement::right);};
     return app.run({{1,2}},events);
 }

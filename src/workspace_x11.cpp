@@ -11,6 +11,7 @@
 #include <X11/Xatom.h>
 #include <X11/Xft/Xft.h>
 #include <X11/keysym.h>
+#include <X11/XKBlib.h>
 #include <poll.h>
 #include <algorithm>
 #include <codecvt>
@@ -52,6 +53,27 @@ class X11Host final : public DesktopHost {
     std::map<int,Host> hosts_;
     std::map<PanelId,Child> children_;
     double scale_=1;
+    std::array<Key,256> positions_{};
+
+    void readKeyNames() {
+        // XKB names describe keyboard geometry even with a Russian-only map.
+        auto* map=XkbGetMap(display_,XkbKeySymsMask,XkbUseCoreKbd);
+        if (!map) return;
+        if (XkbGetNames(display_,XkbKeyNamesMask,map)==Success && map->names && map->names->keys) {
+            positions_.fill(Key::none);
+            for (int i=map->min_key_code;i<=map->max_key_code;++i) {
+                std::string_view name(map->names->keys[i].name,XkbKeyNameLength);
+                if (name=="AD11") positions_[i]=Key::leftBracket;
+                else if (name=="AD12") positions_[i]=Key::rightBracket;
+                else if (name=="AE11") positions_[i]=Key::minus;
+                else if (name=="AE12") positions_[i]=Key::equal;
+                else if (name=="KPAD") positions_[i]=Key::keypadAdd;
+                else if (name=="KPSU") positions_[i]=Key::keypadSubtract;
+                else if (name=="SPCE") positions_[i]=Key::space;
+            }
+        }
+        XkbFreeKeyboard(map,XkbAllComponentsMask,True);
+    }
     desktop::X11Contrast contrast_;
     ::Window contextPress_ = 0;
     int menuHeight() const { return hasMenus() ? std::max(22,int(std::lround(24*scale_))) : 0; }
@@ -128,7 +150,13 @@ class X11Host final : public DesktopHost {
                 input.button=b.button==Button1 ? MouseButton::primary : b.button==Button2 ? MouseButton::middle : MouseButton::secondary;
                 input.kind=e.type==ButtonPress ? InputKind::down : InputKind::up;
                 if (e.type==ButtonPress) {
+                    char held[32]{};
+                    XQueryKeymap(display_,held);
+                    const auto space=XKeysymToKeycode(display_,XK_space);
+                    input.spaceDown=space && (held[space/8]&(1<<(space%8)));
                     XSetInputFocus(display_,child.window,RevertToParent,b.time);
+                    if (child.text && child.keys.focus(child.surface)) paintChild(child);
+                    child.keys.pointerDown(input.spaceDown);
                     if (child.down && b.time-child.down<350 && child.lastButton==input.button &&
                         std::abs(input.x-child.downX)+std::abs(input.y-child.downY)<5) {
                         input.kind=InputKind::doubleClick; child.down=0;
@@ -151,6 +179,12 @@ class X11Host final : public DesktopHost {
             else if (sym>=XK_0 && sym<=XK_9) input.key=static_cast<Key>(sym);
             else if (sym>=XK_a && sym<=XK_z) input.key=static_cast<Key>('A'+sym-XK_a);
             else switch(sym) {
+                case XK_bracketleft: input.key=Key::leftBracket; break;
+                case XK_bracketright: input.key=Key::rightBracket; break;
+                case XK_minus: input.key=Key::minus; break;
+                case XK_equal: input.key=Key::equal; break;
+                case XK_KP_Add: input.key=Key::keypadAdd; break;
+                case XK_KP_Subtract: input.key=Key::keypadSubtract; break;
                 case XK_Escape: input.key=Key::escape; break; case XK_Delete: input.key=Key::erase; break;
                 case XK_Left: input.key=Key::left; break; case XK_Right: input.key=Key::right; break;
                 case XK_Up: input.key=Key::up; break; case XK_Down: input.key=Key::down; break;
@@ -165,7 +199,8 @@ class X11Host final : public DesktopHost {
                 case XK_Super_L: case XK_Super_R: input.key=Key::meta;break;
             }
             bool used=child.keys.send({e.type==KeyPress?KeyboardKind::press:KeyboardKind::release,
-                input.key,e.xkey.keycode,bool(flags&ControlMask),bool(flags&ShiftMask),bool(flags&Mod1Mask),bool(flags&Mod4Mask)});
+                input.key,e.xkey.keycode,bool(flags&ControlMask),bool(flags&ShiftMask),bool(flags&Mod1Mask),bool(flags&Mod4Mask),
+                {},positions_[e.xkey.keycode]});
             bool dirty=used;
             if (child.text && e.type==KeyPress && !(flags&ControlMask)) {
                 KeyboardEvent text{KeyboardKind::text};
@@ -253,6 +288,11 @@ class X11Host final : public DesktopHost {
         return false;
     }
     void dispatch(XEvent& e) {
+        if (e.type==MappingNotify) {
+            XRefreshKeyboardMapping(&e.xmapping);
+            if (e.xmapping.request==MappingKeyboard) readKeyNames();
+            return;
+        }
         if (XFilterEvent(&e,None)) return;
         for (auto& pair:hosts_) if (pair.second.files && pair.second.files->event(e)) return;
         if (contrast_.changed(e)) {
@@ -330,6 +370,7 @@ public:
         close_(XInternAtom(display,"WM_DELETE_WINDOW",False)),protocol_(XInternAtom(display,"WM_PROTOCOLS",False)),
         gc_(XCreateGC(display,DefaultRootWindow(display),0,nullptr)),font_(XftFontOpenName(display,screen_,"sans:pixelsize=14")),
         popup_(display,gc_,font_), contrast_(display) {
+        readKeyNames();
         if (const char* value=XGetDefault(display_,"Xft","dpi")) {
             double dpi=std::strtod(value,nullptr);
             if (dpi>0 && std::isfinite(dpi)) scale_=std::clamp(dpi/96.,0.5,10.);
@@ -360,17 +401,18 @@ public:
         XSetWMProtocols(display_,w,&close_,1);
         XSelectInput(display_,w,StructureNotifyMask|ExposureMask|ButtonPressMask|ButtonReleaseMask|Button1MotionMask|KeyPressMask|FocusChangeMask);
         auto& host=hosts_.emplace(id,Host{w,{}}).first->second;
-        host.files=std::make_unique<desktop::Xdnd>(display_,w,[this,w,id](int x,int y)->xn::detail::FileHit {
+        host.files=std::make_unique<desktop::Xdnd>(display_,w,[this,id](int x,int y)->xn::detail::FileHit {
+            xn::detail::FileHit hit;
             for (auto& [panel,child]:children_) if (child.host==id) {
                 XWindowAttributes attr{};
                 if (!XGetWindowAttributes(display_,child.window,&attr) || attr.map_state!=IsViewable) continue;
                 int u=x-attr.x,v=y-attr.y;
                 if (u<0 || v<0 || u>=attr.width || v>=attr.height) continue;
-                if (child.surface) return {&child.surface->onFiles,int(u/scale_),int(v/scale_)};
-                auto it=formWindows.find(panel);
-                if (it!=formWindows.end()) return {&it->second->onFiles,u,v};
+                if (child.surface) hit={&child.surface->onFiles,int(u/scale_),int(v/scale_)};
+                else if (auto it=formWindows.find(panel);it!=formWindows.end()) hit={&it->second->onFiles,u,v};
+                break;
             }
-            return {};
+            return hit.withHost(onFiles,int(x/scale_),int(y/scale_));
         });
         setHostTitle(id,title);
         placement_.rememberNormal(w,host.frame);
