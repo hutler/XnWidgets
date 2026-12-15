@@ -1,6 +1,6 @@
 # Document tabs
 
-Link `xn_document_tabs` and include [xn/extensions/document_tabs.hpp](../include/xn/extensions/document_tabs.hpp). The optional target brings in `xn_workspace`. The app owns the documents and decides how to save them. [XnDocumentTabs](../examples/document_tabs.cpp) uses native text editors on Windows, Linux/X11 and macOS.
+Include [xn/extensions/document_tabs.hpp](../include/xn/extensions/document_tabs.hpp). Link the controller and the dockable host with `target_link_libraries(my_editor PRIVATE xn_document_tabs xn_workspace)`. For headless decisions, link `xn_document_tabs` alone. The app owns the documents and decides how to save them. [XnDocumentTabs](../examples/document_tabs.cpp) uses native text editors on Windows, Linux/X11 and macOS.
 
 ## Try it
 

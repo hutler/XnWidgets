@@ -14,7 +14,7 @@ The binary archives include this guide and both walkthroughs. The linked C++ fil
 | Forms, editable properties, trees, virtual tables and dialogs | `xn_ui` | [Build a table tool from scratch](docs/build-a-tool.md), [widget gallery](examples/gallery.cpp) |
 | Colors and per-widget styles | `xn_ui` for forms, `xn_theme` for palette logic | [Theme types](include/xn/theme.hpp), [settings](examples/settings.cpp) |
 | Dockable text forms, multiple native windows and saved layouts on all three platforms | `xn_workspace` | [Standalone Notes project](examples/notes/CMakeLists.txt), [portable text inspector](examples/text_inspector.cpp), [docking guide](docs/docking.md), [workspace API](include/xn/dock.hpp) |
-| Reorderable document tabs with save, discard and cancel | `xn_document_tabs` | [Stable IDs and close decisions](docs/document-tabs.md), [native editor](examples/document_tabs.cpp) |
+| Reorderable document tabs with save, discard and cancel | `xn_document_tabs` and `xn_workspace` | [Stable IDs and close decisions](docs/document-tabs.md), [native editor](examples/document_tabs.cpp) |
 | Workspace menus, nested context actions and button popups | `xn_workspace` | [Command menu contract](docs/studio-menus.md), [Studio Menus](examples/studio_menus.cpp) |
 | One catalog for menus, toolbars and global shortcuts | `xn_commands` and `xn_workspace` | [Bind and release document commands](docs/commands.md#change-handlers-without-rebuilding-the-workspace), [catalog API](include/xn/extensions/commands.hpp) |
 | A searchable palette in a form or dock panel | `xn_command_palette` | [Bind Ctrl+P and test focus](docs/command-palette.md), [palette API](include/xn/extensions/command_palette.hpp) |

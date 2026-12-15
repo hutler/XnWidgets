@@ -71,7 +71,7 @@ The [platform readiness assessment](docs/platform-readiness.md) describes the te
 | Mixed values and batch edits with one Undo | `xn_multi_edit` | [Group editing](docs/multi-edit.md) |
 | Typed, validated inspector fields | `xn_properties` | [Dockable inspector](examples/object-inspector/main.cpp) |
 | Native render targets and a UI-thread frame pump | `xn_workspace` | [Windows, X11 and AppKit viewport guide](docs/native-viewport.md) |
-| Reorderable document tabs and per-document close decisions | `xn_document_tabs` | [Document lifecycle](docs/document-tabs.md) |
+| Reorderable document tabs and per-document close decisions | `xn_document_tabs` and `xn_workspace` | [Document lifecycle](docs/document-tabs.md) |
 | Workspace keyboard commands and unsaved-document prompts | `xn_workspace` | [Commands and close requests](docs/workspace-commands.md) |
 | One action for a toolbar, popup, menu bar and shortcut | `xn_commands` and `xn_workspace` | [Command catalog](docs/commands.md) and [Studio Menus](examples/studio_menus.cpp) |
 | Search available actions by caption, alias or section | `xn_command_palette` | [Command palette](docs/command-palette.md) |
