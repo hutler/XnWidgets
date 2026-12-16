@@ -97,6 +97,9 @@ static std::shared_ptr<const ui::Icon> draw(Page page) {
     case menus:
         dot(11,14,mint);pill(19,14,18,3,white);pill(12,24,25,5,blue);
         pill(12,34,15,3,white);break;
+    case repaintDemo:
+        pill(5,9,18,30,key);pill(25,9,18,30,key);
+        pill(8,15,12,7,mint);pill(28,25,12,7,blue);break;
     case inputLab:case tools:
         for(int i:{12,24,36}) {dot(i,16,i==12?mint:i==24?blue:pink,8);pill(i-3,26,6,2,white);}
         pill(9,33,21,2,key);break;

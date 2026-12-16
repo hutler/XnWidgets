@@ -1,4 +1,5 @@
 #include "../input_lab.hpp"
+#include "../repaint.hpp"
 #include "../vector_art.hpp"
 #include "catalog.hpp"
 #include "editors.hpp"
@@ -161,6 +162,7 @@ int gallery(Workspace& app,WorkspaceEvents& labEvents,const std::filesystem::pat
         case lab: case image:return true; // Already mounted by withLab.
         case menus:return panel(menuPage());
         case vectors:return panel(vectorArt.surface());
+        case repaintDemo:return panel(demo::repaintSurface(app,item.page,0x65e1c6));
         case inputLab:return panel(demo::inputSurface(app));
         case graph:return panel(demo::withHistory(editors.nodes.surface(),editors.graphs,repaint));
         case timeline:return panel(demo::withHistory(editors.timelineEditor.surface(),editors.clips,repaint));

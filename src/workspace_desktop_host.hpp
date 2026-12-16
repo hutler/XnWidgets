@@ -68,6 +68,7 @@ public:
     virtual void tabs(int id, const std::vector<DesktopTab>& tabs) = 0;
     virtual bool createChild(PanelId panel, int host, Surface* surface, ui::Palette palette) = 0;
     virtual void place(PanelId panel, int host, Rect bounds, bool show) = 0;
+    virtual bool repaintSurface(PanelId panel,std::optional<SurfaceRect> region)=0;
     virtual NativeViewport state(PanelId panel) const = 0;
     virtual void destroyChild(PanelId panel) = 0;
     virtual void dispatchUntil(std::chrono::steady_clock::time_point deadline) = 0;

@@ -2,6 +2,10 @@
 
 Start **XnShowcase** and search for **Input Lab**. Click the canvas, hold A, then click the other panel in the standalone demo. The canvas reports repeats and forgets held keys when focus moves. Drag local files over either panel. The sample displays paths without opening them. See [the surface](../examples/input_lab.hpp) and [the receiving form](../examples/input_lab.cpp).
 
+## Upgrade from 0.58 to 0.59
+
+Rebuild applications and C++ plugins together. `XN_ABI_REVISION` is **4**. Existing canvas implementations inherit a default `dirtyRect()` that returns no bounds. A handled pointer event automatically refreshes the receiving surface. If the event also changes another surface, [request its repaint by panel ID](surface-repaint.md). The no-argument `Workspace::repaint()` still refreshes the workspace.
+
 ## Upgrade from 0.57 to 0.58
 
 Rebuild applications and C++ plugins together. `XN_ABI_REVISION` is **3**. `TableModel` gained an optional transfer binding. Existing tables keep standard row selection. Link `xn_table_tools` and [enable ranges](table-tools.md) for clipboard support.

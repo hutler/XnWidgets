@@ -15,6 +15,8 @@ inline std::string utf8(const std::wstring& text) { return std::wstring_convert<
 class XCanvas final : public Canvas {
     Display* d_; Drawable target_; GC gc_; XftDraw* draw_; XftFont* font_; double scale_;
     std::map<ui::Color,XftColor> colors_;
+    int originX_=0,originY_=0;
+    std::optional<SurfaceRect> dirty_;
     int px(int value) const { return int(std::lround(value*scale_)); }
     XftColor& color(ui::Color value) {
         auto [it,added]=colors_.try_emplace(value);
@@ -34,6 +36,11 @@ public:
         if (draw_) XftDrawDestroy(draw_);
         for (auto& entry:colors_) XftColorFree(d_,DefaultVisual(d_,DefaultScreen(d_)),DefaultColormap(d_,DefaultScreen(d_)),&entry.second);
     }
+    // A surface pixmap can be just a slice of the full canvas. Shift after scaling.
+    void setRegion(Rect pixels,SurfaceRect dirty) {
+        originX_=pixels.x; originY_=pixels.y; dirty_=dirty;
+    }
+    std::optional<SurfaceRect> dirtyRect() const override { return dirty_; }
     double pixelScale() const override { return scale_; }
     bool overlay(int x,int y,int w,int h,const ui::IconRaster& raster) override {
         if (!raster.valid() || w<=0 || h<=0) return false;
@@ -57,7 +64,7 @@ public:
         auto gc=XCreateGC(d_,map,0,nullptr);
         XPutImage(d_,map,gc,img,0,0,0,0,dw,dh);
         auto src=XRenderCreatePicture(d_,map,format,0,nullptr);
-        XRenderComposite(d_,PictOpOver,src,None,dst,0,0,0,0,left,top,dw,dh);
+        XRenderComposite(d_,PictOpOver,src,None,dst,0,0,0,0,left-originX_,top-originY_,dw,dh);
         XRenderFreePicture(d_,src);
         XFreeGC(d_,gc);
         XFreePixmap(d_,map);
@@ -66,25 +73,26 @@ public:
     }
     bool blit(int x,int y,int w,int h,const ui::IconRaster& raster) override {
         if (!raster.valid() || w<=0 || h<=0) return false;
-        desktop::drawRaster(d_,target_,gc_,raster,px(x),px(y),px(x+w)-px(x),px(y+h)-px(y),
+        desktop::drawRaster(d_,target_,gc_,raster,px(x)-originX_,px(y)-originY_,px(x+w)-px(x),px(y+h)-px(y),
                             [](int,int){return 0u;},[&](ui::Color c){return color(c).pixel;});
         return true;
     }
     void fill(int x,int y,int w,int h,ui::Color c) override {
         if (w<=0 || h<=0) return;
         XSetForeground(d_,gc_,color(c).pixel);
-        XFillRectangle(d_,target_,gc_,px(x),px(y),px(x+w)-px(x),px(y+h)-px(y));
+        XFillRectangle(d_,target_,gc_,px(x)-originX_,px(y)-originY_,px(x+w)-px(x),px(y+h)-px(y));
     }
     void text(int x,int y,int w,int h,std::wstring_view value,ui::Color c) override {
         if (!draw_ || !font_ || w<=0 || h<=0) return;
         auto label=utf8(std::wstring(value));
-        XRectangle clip{short(px(x)),short(px(y)),static_cast<unsigned short>(px(w)),static_cast<unsigned short>(px(h))};
+        XRectangle clip{short(px(x)-originX_),short(px(y)-originY_),static_cast<unsigned short>(px(w)),static_cast<unsigned short>(px(h))};
         XftDrawSetClipRectangles(draw_,0,0,&clip,1);
-        XftDrawStringUtf8(draw_,&color(c),font_,px(x),px(y)+(px(h)-font_->height)/2+font_->ascent,
+        XftDrawStringUtf8(draw_,&color(c),font_,px(x)-originX_,px(y)-originY_+(px(h)-font_->height)/2+font_->ascent,
                           reinterpret_cast<const FcChar8*>(label.data()),label.size());
+        XftDrawSetClip(draw_,nullptr);
     }
     void line(int x,int y,int endX,int endY,ui::Color c) override {
-        XSetForeground(d_,gc_,color(c).pixel); XDrawLine(d_,target_,gc_,px(x),px(y),px(endX),px(endY));
+        XSetForeground(d_,gc_,color(c).pixel); XDrawLine(d_,target_,gc_,px(x)-originX_,px(y)-originY_,px(endX)-originX_,px(endY)-originY_);
     }
     void icon(int x,int y,int side,const ui::Icon& image,ui::Color bg,bool enabled) {
         if (const auto* raster=image.rasterFor(side))

@@ -1,5 +1,6 @@
 #include "workspace_desktop_host.hpp"
 #include "surface_keys.hpp"
+#include "surface_damage.hpp"
 #include "files_x11.hpp"
 #include "text_x11.hpp"
 #include "popup_x11.hpp"
@@ -38,6 +39,8 @@ class X11Host final : public DesktopHost {
         MouseButton lastButton=MouseButton::none;
         SurfaceKeys keys;
         std::unique_ptr<desktop::TextServices> text;
+        std::optional<Rect> damage;
+        size_t repaintSerial=0;
     };
     Display* display_;
     X11Placement placement_;
@@ -104,24 +107,58 @@ class X11Host final : public DesktopHost {
         DesktopMenu menu;
         for (auto& action : child.surface->contextMenu(int(x/scale_),int(y/scale_))) {
             if (action.invoke) action.invoke = [this, &child, fn=std::move(action.invoke)] {
-                fn(); paintChild(child);
+                const auto before=child.repaintSerial;
+                fn();
+                if (before==child.repaintSerial) requestPaint(child);
             };
             menu.push_back({std::move(action)});
         }
         auto at=screenPoint(child.window,x,y);
         popup_.open(child.window,at,placement_.workAt(at),std::max(22,int(std::lround(24*scale_))),child.palette,std::move(menu));
     }
-    void paintChild(Child& child) {
+    void queue(Child& child,Rect r) {
+        if (child.damage) {
+            const auto a=*child.damage;
+            const int x=std::min(a.x,r.x),y=std::min(a.y,r.y);
+            r={x,y,std::max(a.x+a.w,r.x+r.w)-x,std::max(a.y+a.h,r.y+r.h)-y};
+        }
+        child.damage=r;
+    }
+    bool requestPaint(Child& child,std::optional<SurfaceRect> request={}) {
         XWindowAttributes a{};
-        if (!child.surface || !XGetWindowAttributes(display_,child.window,&a) || a.map_state!=IsViewable) return;
-        auto buffer=XCreatePixmap(display_,child.window,a.width,a.height,a.depth);
-        XCanvas canvas(display_,buffer,gc_,font_,scale_);
-        canvas.fill(0,0,int(std::ceil(a.width/scale_)),int(std::ceil(a.height/scale_)),child.palette.surface);
-        child.surface->paint(canvas,int(a.width/scale_),int(a.height/scale_),child.palette);
-        XCopyArea(display_,buffer,child.window,gc_,0,0,a.width,a.height,0,0); XFreePixmap(display_,buffer);
+        if (!child.surface || !XGetWindowAttributes(display_,child.window,&a) || a.map_state!=IsViewable) return false;
+        const Rect body{0,0,int(a.width/scale_),int(a.height/scale_)};
+        const auto pixels=damagePixels(request,body,{0,0,a.width,a.height},scale_);
+        if (!pixels) return false;
+        queue(child,*pixels);
+        ++child.repaintSerial;
+        return true;
+    }
+    void paintPending() {
+        for (auto& [id,child]:children_) {
+            if (!child.damage) continue;
+            auto r=*std::exchange(child.damage,std::nullopt);
+            XWindowAttributes a{};
+            if (!XGetWindowAttributes(display_,child.window,&a) || a.map_state!=IsViewable) continue;
+            r.w=std::min(r.w,a.width-r.x); r.h=std::min(r.h,a.height-r.y);
+            const Rect body{0,0,int(a.width/scale_),int(a.height/scale_)};
+            if (r.w<=0 || r.h<=0 || body.w<=0 || body.h<=0) continue;
+            auto buffer=XCreatePixmap(display_,child.window,r.w,r.h,a.depth);
+            XCanvas canvas(display_,buffer,gc_,font_,scale_);
+            canvas.setRegion(r,paintBounds(r,body,scale_));
+            canvas.fill(0,0,int(std::ceil(a.width/scale_)),int(std::ceil(a.height/scale_)),child.palette.surface);
+            child.surface->paint(canvas,body.w,body.h,child.palette);
+            XCopyArea(display_,buffer,child.window,gc_,0,0,r.w,r.h,r.x,r.y);
+            XFreePixmap(display_,buffer);
+        }
+        XFlush(display_);
     }
     void childEvent(Child& child,XEvent& e) {
-        if (e.type==Expose) {if (!e.xexpose.count) paintChild(child); return;}
+        if (e.type==Expose) {
+            const auto& r=e.xexpose;
+            queue(child,{r.x,r.y,r.width,r.height});
+            return;
+        }
         SurfaceInput input{InputKind::cancel};
         XWindowAttributes a{}; XGetWindowAttributes(display_,child.window,&a);
         input.width=int(a.width/scale_); input.height=int(a.height/scale_);
@@ -129,7 +166,7 @@ class X11Host final : public DesktopHost {
         if (child.text && (e.type==FocusIn || e.type==FocusOut || e.type==UnmapNotify)) {
             if (e.type!=UnmapNotify && e.xfocus.mode!=NotifyNormal) return;
             child.text->focus(e.type==FocusIn);
-            if (child.keys.focus(e.type==FocusIn?child.surface:nullptr)) paintChild(child);
+            if (child.keys.focus(e.type==FocusIn?child.surface:nullptr)) requestPaint(child);
             if (e.type==FocusIn) return;
             if (e.type==FocusOut) XUngrabPointer(display_,CurrentTime);
         }
@@ -155,7 +192,7 @@ class X11Host final : public DesktopHost {
                     const auto space=XKeysymToKeycode(display_,XK_space);
                     input.spaceDown=space && (held[space/8]&(1<<(space%8)));
                     XSetInputFocus(display_,child.window,RevertToParent,b.time);
-                    if (child.text && child.keys.focus(child.surface)) paintChild(child);
+                    if (child.text && child.keys.focus(child.surface)) requestPaint(child);
                     child.keys.pointerDown(input.spaceDown);
                     if (child.down && b.time-child.down<350 && child.lastButton==input.button &&
                         std::abs(input.x-child.downX)+std::abs(input.y-child.downY)<5) {
@@ -198,6 +235,7 @@ class X11Host final : public DesktopHost {
                 case XK_Alt_L: case XK_Alt_R: input.key=Key::alt;break;
                 case XK_Super_L: case XK_Super_R: input.key=Key::meta;break;
             }
+            const auto before=child.repaintSerial;
             bool used=child.keys.send({e.type==KeyPress?KeyboardKind::press:KeyboardKind::release,
                 input.key,e.xkey.keycode,bool(flags&ControlMask),bool(flags&ShiftMask),bool(flags&Mod1Mask),bool(flags&Mod4Mask),
                 {},positions_[e.xkey.keycode]});
@@ -209,16 +247,17 @@ class X11Host final : public DesktopHost {
                 catch (const std::range_error&) {}
                 dirty|=child.keys.send(std::move(text));
             }
-            if (dirty) paintChild(child);
+            if (dirty && before==child.repaintSerial) requestPaint(child);
             if (used || e.type==KeyRelease) return;
         } else if (e.type!=FocusOut && e.type!=UnmapNotify) return;
         input.ctrl=flags&ControlMask; input.shift=flags&ShiftMask;
         auto* surface=child.surface;
+        const auto before=child.repaintSerial;
         bool handled=surface->onInput && surface->onInput(input);
         if (!handled && input.kind==InputKind::down && input.button==MouseButton::primary && surface->onPress) {
             surface->onPress(input.x,input.y,input.width,input.height); handled=true;
         }
-        if (handled) paintChild(child);
+        if (handled && before==child.repaintSerial) requestPaint(child);
         if (e.type==ButtonRelease && e.xbutton.button==Button3 && std::exchange(contextPress_,0)==child.window &&
             e.xbutton.x>=0 && e.xbutton.x<a.width && e.xbutton.y>=0 && e.xbutton.y<a.height)
             openContext(child,e.xbutton.x,e.xbutton.y);
@@ -568,11 +607,15 @@ public:
             XReparentWindow(display_,child.window,hosts_.at(host).window,r.x,r.y);
             child.host=host;
         }
+        child.damage.reset();
         if (!show || r.w<=0 || r.h<=0) XUnmapWindow(display_,child.window);
         else {
             XMoveResizeWindow(display_,child.window,r.x,r.y,r.w,r.h); XMapWindow(display_,child.window);
-            if (child.surface) paintChild(child);
+            if (child.surface) queue(child,{0,0,r.w,r.h});
         }
+    }
+    bool repaintSurface(PanelId panel,std::optional<SurfaceRect> region) override {
+        return requestPaint(children_.at(panel),region);
     }
     NativeViewport state(PanelId panel) const override {
         const auto w=children_.at(panel).window;
@@ -590,12 +633,15 @@ public:
         for (unsigned handled=0;canDispatch(handled,deadline);++handled) {
             if (XPending(display_)) { XEvent e; XNextEvent(display_,&e); dispatch(e); }
             else {
+                paintPending();
+                if (XPending(display_)) continue;
                 const auto ms=ceil<milliseconds>(deadline-steady_clock::now()).count();
                 if (ms<=0) break;
                 pollfd fd{ConnectionNumber(display_),POLLIN,0};
                 if (poll(&fd,1,static_cast<int>(std::clamp<long long>(ms,0,INT_MAX)))<=0) break;
             }
         }
+        paintPending();
     }
 };
 }

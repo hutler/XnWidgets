@@ -6,6 +6,7 @@
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -13,10 +14,14 @@
 namespace xn::dock {
 
 // Coordinates and sizes are in logical pixels relative to the panel body.
+struct SurfaceRect { int x, y, width, height; };
+
 class Canvas {
 public:
     virtual ~Canvas() = default;
     virtual double pixelScale() const { return 1; }
+    // Conservative logical bounds of this paint pass. No value means draw the full canvas.
+    virtual std::optional<SurfaceRect> dirtyRect() const { return {}; }
     // Opaque ARGB pixels, scaled into logical bounds. False requests the portable fallback.
     virtual bool blit(int,int,int,int,const ui::IconRaster&) { return false; }
     // Source-over, straight alpha. Old canvas implementations may decline it.
@@ -80,7 +85,8 @@ struct SurfaceAction {
 struct Surface {
     std::function<void(Canvas&, int width, int height, const ui::Palette&)> paint;
     std::function<void(int x, int y, int width, int height)> onPress;
-    // Returning true consumes the event and requests a repaint. A handled button
+    // Returning true consumes the event and repaints this surface. A targeted repaint
+    // during the callback restricts the update to the requested region. A handled button
     // press captures the pointer until release or cancel, including outside the panel.
     std::function<bool(const SurfaceInput&)> onInput;
     std::function<std::vector<SurfaceAction>(int x, int y)> contextMenu;

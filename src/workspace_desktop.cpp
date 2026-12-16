@@ -111,6 +111,11 @@ struct Session {
             if (!shown.count(id) && it->second.findPanel(id)) platform->place(id,host,{},false);
         platform->tabs(host,tabs);
     }
+    bool repaintSurface(PanelId id,std::optional<SurfaceRect> region) {
+        if (!running || quit || !platform || !children.count(id) ||
+            !std::holds_alternative<Surface>(panels.at(id).content)) return false;
+        return platform->repaintSurface(id,region);
+    }
     void refresh() {
         const auto style = theme ? theme() : ui::Theme{};
         platform->artwork = style.artwork;
@@ -498,6 +503,8 @@ bool Workspace::setCommands(std::vector<WorkspaceCommand> commands) {
     return !session_->running && session_->commands.set(std::move(commands));
 }
 void Workspace::repaint() { if (session_->running) session_->refresh(); }
+bool Workspace::repaint(PanelId id) { return session_->repaintSurface(id,{}); }
+bool Workspace::repaint(PanelId id,SurfaceRect rect) { return session_->repaintSurface(id,rect); }
 int Workspace::run(std::vector<std::vector<PanelId>> windows) { return run(std::move(windows),{}); }
 int Workspace::run(std::vector<std::vector<PanelId>> windows,const WorkspaceEvents& events) {
     using namespace std::chrono;

@@ -1,5 +1,6 @@
 #include "dock.hpp"
 #include "surface_keys.hpp"
+#include "surface_damage.hpp"
 #include "files_win32.hpp"
 #include "icon_win32.hpp"
 #include "dock_tab.hpp"
@@ -81,6 +82,7 @@ struct RegisteredPanel {
     Panel definition;
     std::unique_ptr<ui::win32::EmbeddedForm> view;
     NativeRuntime native;
+    size_t repaintSerial=0;
     HWND child() const {
         return view ? view->window() : static_cast<HWND>(native.state.handle.view);
     }
@@ -116,6 +118,15 @@ struct Session {
     TabPolicy tabPolicy;
 
     void paint(Host& h, HDC dc);
+    bool redrawSurface(PanelId id,std::optional<SurfaceRect> region={});
+    template<class Handler> bool dispatchSurface(PanelId id,Handler&& handler) {
+        if (!id) return false;
+        auto& panel=panels.at(id);
+        const auto before=panel.repaintSerial;
+        if (!handler()) return false;
+        if (before==panel.repaintSerial) redrawSurface(id);
+        return true;
+    }
     void mountPanels(Host& h, Node& node);
     void arrangePanels(Host& h);
     void updateTitle(Host& h);
@@ -277,6 +288,18 @@ class PanelCanvas final : public Canvas {
 public:
     using Canvas::overlay;
     PanelCanvas(HDC dc, Rect body) : dc_(dc), body_(body) {}
+    std::optional<SurfaceRect> dirtyRect() const override {
+        if (!body_.w) return {};
+        const auto scale=pixelScale();
+        const int saved=SaveDC(dc_);
+        if (!saved) return {};
+        SetMapMode(dc_,MM_TEXT);
+        RECT pixels{};
+        const int kind=GetClipBox(dc_,&pixels);
+        RestoreDC(dc_,saved);
+        if (kind==ERROR) return {};
+        return paintBounds({pixels.left,pixels.top,pixels.right-pixels.left,pixels.bottom-pixels.top},body_,scale);
+    }
     double pixelScale() const override {
         SIZE size{};
         return GetViewportExtEx(dc_,&size) ? size.cx/96. : 1.;
@@ -341,63 +364,72 @@ void Session::paint(Host& h, HDC dc) {
     fill(dc, {0, 0, window.w + 1, window.h + 1}, palette.background);
     for (const Area& a : areas(h)) {
         const Rect r = a.bounds;
+        const RECT clip=native(r);
+        if (!RectVisible(dc,&clip)) continue;
         const int saved = SaveDC(dc);
         IntersectClipRect(dc, r.x, r.y, r.x + r.w, r.y + r.h);
         fill(dc, r, palette.surface);
-        const auto* art=h.appearance.highContrast ? nullptr : h.theme.artwork.get();
         RECT strip{r.x,r.y,r.x+r.w,r.y+tabHeight};
-        if (!ui::win32::drawAtlas(dc,strip,art ? &art->headers : nullptr,0,1.0))
-            fill(dc,{r.x,r.y,r.w,tabHeight},palette.raised);
-        int index = 0;
-        const auto previewTabs=drag.reorder && a.group==drag.source
-            ? tabPolicy.reordered(*a.group,drag.panel,drag.reorder) : std::vector<PanelId>{};
-        for (auto panel : previewTabs.empty() ? a.group->tabs : previewTabs) {
-            if (a.group->hidden.count(panel)) continue;
-            Rect tab = tabBounds(a,index++,112,tabHeight);
-            const bool active=panel==a.group->active;
-            RECT bounds{tab.x,tab.y,tab.x+tab.w,tab.y+tab.h};
-            const int row=active ? 2 : 0;
-            const bool painted=ui::win32::drawAtlas(dc,bounds,art ? &art->tabs : nullptr,row,1.0);
-            if (!painted && active) {
-                fill(dc, tab, palette.selection);
-                fill(dc, {tab.x, tab.y + tab.h - 2, tab.w, 2}, palette.accent);
+        if (RectVisible(dc,&strip)) {
+            const auto* art=h.appearance.highContrast ? nullptr : h.theme.artwork.get();
+            if (!ui::win32::drawAtlas(dc,strip,art ? &art->headers : nullptr,0,1.0))
+                fill(dc,{r.x,r.y,r.w,tabHeight},palette.raised);
+            int index = 0;
+            const auto previewTabs=drag.reorder && a.group==drag.source
+                ? tabPolicy.reordered(*a.group,drag.panel,drag.reorder) : std::vector<PanelId>{};
+            for (auto panel : previewTabs.empty() ? a.group->tabs : previewTabs) {
+                if (a.group->hidden.count(panel)) continue;
+                Rect tab = tabBounds(a,index++,112,tabHeight);
+                const bool active=panel==a.group->active;
+                RECT bounds{tab.x,tab.y,tab.x+tab.w,tab.y+tab.h};
+                const int row=active ? 2 : 0;
+                const bool painted=ui::win32::drawAtlas(dc,bounds,art ? &art->tabs : nullptr,row,1.0);
+                if (!painted && active) {
+                    fill(dc, tab, palette.selection);
+                    fill(dc, {tab.x, tab.y + tab.h - 2, tab.w, 2}, palette.accent);
+                }
+                const auto& definition=panels.at(panel).definition;
+                const auto ink=painted ? art->tabs.text[row] : active ? palette.onSelection : palette.text;
+                const auto close=tabCloseBounds(tab,tabPolicy.enabled(panel,menuPanels));
+                if (close.w) tab.w=close.x-tab.x;
+                PanelCanvas canvas(dc,{});
+                if (definition.icon && tab.w>=32 && canvas.overlay(tab.x+5,tab.y+(tab.h-16)/2,16,16,*definition.icon)) {
+                    tab.x+=24;tab.w-=26;
+                }
+                label(dc,tab,definition.title.c_str(),ink,DT_CENTER);
+                drawCloseMark(close,drag.closing && drag.panel==panel && drag.closeInside,
+                    [&](int x,int y,int xx,int yy){ canvas.line(x,y,xx,yy,ink); });
             }
-            const auto& definition=panels.at(panel).definition;
-            const auto ink=painted ? art->tabs.text[row] : active ? palette.onSelection : palette.text;
-            const auto close=tabCloseBounds(tab,tabPolicy.enabled(panel,menuPanels));
-            if (close.w) tab.w=close.x-tab.x;
-            PanelCanvas canvas(dc,{});
-            if (definition.icon && tab.w>=32 && canvas.overlay(tab.x+5,tab.y+(tab.h-16)/2,16,16,*definition.icon)) {
-                tab.x+=24;tab.w-=26;
-            }
-            label(dc,tab,definition.title.c_str(),ink,DT_CENTER);
-            drawCloseMark(close,drag.closing && drag.panel==panel && drag.closeInside,
-                [&](int x,int y,int xx,int yy){ canvas.line(x,y,xx,yy,ink); });
         }
         Rect body{r.x, r.y + tabHeight, r.w, r.h - tabHeight};
-        const int contentClip = SaveDC(dc);
-        IntersectClipRect(dc, body.x, body.y, body.x + body.w, body.y + body.h);
+        const int visible=IntersectClipRect(dc,body.x,body.y,body.x+body.w,body.y+body.h);
+        if (visible==NULLREGION || body.w<=0 || body.h<=0) {
+            RestoreDC(dc,saved);
+            continue;
+        }
         if (PanelId id = a.group->active) {
             if (auto* surface = std::get_if<Surface>(&panels.at(id).definition.content)) {
                 PanelCanvas canvas(dc, body);
-                if (body.w > 0 && body.h > 0) surface->paint(canvas, body.w, body.h, palette);
+                surface->paint(canvas, body.w, body.h, palette);
             }
         } else {
             label(dc, body, L"Перетащите вкладку сюда", palette.muted, DT_CENTER);
         }
-        RestoreDC(dc, contentClip);
         RestoreDC(dc, saved);
     }
     Rect footer{0, window.h - footerHeight, window.w, footerHeight};
-    fill(dc, footer, palette.raised);
-    footer.x += 10;
-    footer.w -= 20;
-    SIZE extent{};
-    GetTextExtentPoint32W(dc,dockHint.text.c_str(),int(dockHint.text.size()),&extent);
-    const wchar_t* hint = (extent.cx>footer.w ? dockHint.compact : dockHint.text).c_str();
-    if (drag.over == &h && drag.target) hint = dockAction(drag.zone);
-    else if (drag.from == &h && drag.canDetach) hint = L"Отпустите, чтобы открыть вкладку в отдельном окне";
-    label(dc, footer, hint, palette.muted);
+    const auto footerBounds=native(footer);
+    if (RectVisible(dc,&footerBounds)) {
+        fill(dc, footer, palette.raised);
+        footer.x += 10;
+        footer.w -= 20;
+        SIZE extent{};
+        GetTextExtentPoint32W(dc,dockHint.text.c_str(),int(dockHint.text.size()),&extent);
+        const wchar_t* hint = (extent.cx>footer.w ? dockHint.compact : dockHint.text).c_str();
+        if (drag.over == &h && drag.target) hint = dockAction(drag.zone);
+        else if (drag.from == &h && drag.canDetach) hint = L"Отпустите, чтобы открыть вкладку в отдельном окне";
+        label(dc, footer, hint, palette.muted);
+    }
     SelectObject(dc, oldFont);
     DeleteObject(font);
 }
@@ -761,6 +793,28 @@ Session::Location Session::locate(PanelId id) {
     return {};
 }
 
+bool Session::redrawSurface(PanelId id,std::optional<SurfaceRect> region) {
+    if (!layoutReady || quitRequested) return false;
+    auto [host,group]=locate(id);
+    if (!host || group->active!=id || !IsWindowVisible(host->hwnd) || IsIconic(host->hwnd)) return false;
+    auto& panel=panels.at(id);
+    if (!std::holds_alternative<Surface>(panel.definition.content)) return false;
+    for (const auto& area:areas(*host)) {
+        if (area.group!=group) continue;
+        const auto r=area.bounds;
+        const Rect body{r.x,r.y+tabHeight,r.w,r.h-tabHeight};
+        const int left=physical(body.x,host->dpi),top=physical(body.y,host->dpi);
+        const Rect pixels{left,top,physical(r.x+r.w,host->dpi)-left,physical(r.y+r.h,host->dpi)-top};
+        const auto damage=damagePixels(region,body,pixels,host->dpi/96.);
+        if (!damage) return false;
+        const auto dirty=native(*damage);
+        if (!InvalidateRect(host->hwnd,&dirty,FALSE)) return false;
+        ++panel.repaintSerial;
+        return true;
+    }
+    return false;
+}
+
 void Session::press(Host& h, POINT screen, bool doubleClick) {
     const Point p = local(h, screen);
     const auto hit=hitTab(areas(h),p,112,tabHeight);
@@ -801,8 +855,10 @@ void Session::press(Host& h, POINT screen, bool doubleClick) {
         }
         if (a.group->active && p.y >= a.bounds.y + tabHeight) {
             auto* surface = std::get_if<Surface>(&panels.at(a.group->active).definition.content);
-            if (surface && surface->onPress) surface->onPress(p.x - a.bounds.x, p.y - a.bounds.y - tabHeight,
-                                                              a.bounds.w, a.bounds.h - tabHeight);
+            if (surface && surface->onPress) dispatchSurface(a.group->active,[&] {
+                surface->onPress(p.x-a.bounds.x,p.y-a.bounds.y-tabHeight,a.bounds.w,a.bounds.h-tabHeight);
+                return true;
+            });
         }
         return;
     }
@@ -821,8 +877,7 @@ void Session::cancelInput(Host& h) {
     h.capturedButton = MouseButton::none;
     if (GetCapture() == h.hwnd) ReleaseCapture();
     auto& surface = std::get<Surface>(panels.at(id).definition.content);
-    surface.onInput({InputKind::cancel});
-    redraw(&h);
+    dispatchSurface(id,[&]{ surface.onInput({InputKind::cancel}); return true; });
 }
 
 bool Session::surfaceInput(Host& h, SurfaceInput event, POINT screen) {
@@ -847,13 +902,17 @@ bool Session::surfaceInput(Host& h, SurfaceInput event, POINT screen) {
         if (down) {
             event.spaceDown=GetKeyState(VK_SPACE)<0;
             SetFocus(h.hwnd);
+            const auto previous=h.focusPanel;
             h.focusPanel=id;
-            if (h.keyboard.focus(surface)) redraw(&h);
+            if (h.keyboard.focus(surface)) {
+                if (previous!=id) redrawSurface(previous);
+                redrawSurface(id);
+            }
             h.keyboard.pointerDown(event.spaceDown);
         }
         if (!surface->onInput) return false;
         if (event.kind == InputKind::up && h.capturedPanel && event.button != h.capturedButton) return true;
-        const bool consumed = surface->onInput(event);
+        const bool consumed = dispatchSurface(id,[&]{return surface->onInput(event);});
         if (down && consumed && h.hwnd && h.focusPanel == id) {
             h.capturedPanel = id;
             h.capturedButton = event.button;
@@ -864,7 +923,6 @@ bool Session::surfaceInput(Host& h, SurfaceInput event, POINT screen) {
             h.capturedButton = MouseButton::none;
             if (GetCapture() == h.hwnd) ReleaseCapture();
         }
-        if (consumed) redraw(&h);
         return consumed;
     }
     return false;
@@ -1040,7 +1098,7 @@ LRESULT Session::message(Host* h, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 items.push_back(ui::MenuEntry::command(int(items.size()+1),action.title,action.icon));
             h->focusPanel = id;
             popup(*h,{int(at.x),int(at.y)},items,{
-                [&](int choice) { actions[choice-1].invoke(); redraw(h); },
+                [&,id](int choice) { dispatchSurface(id,[&]{actions[choice-1].invoke();return true;}); },
                 [&](int choice) {
                     const bool enabled=choice>0 && size_t(choice)<=actions.size() && actions[choice-1].invoke;
                     return ui::MenuState{enabled,false};
@@ -1066,10 +1124,17 @@ LRESULT Session::message(Host* h, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_PAINT: {
+        // The bounding rectangle alone can span a third, untouched pane.
+        auto region=CreateRectRgn(0,0,0,0);
+        const bool complex=region && GetUpdateRgn(hwnd,region,FALSE)==COMPLEXREGION;
         PAINTSTRUCT ps;
         HDC screen = BeginPaint(hwnd, &ps);
-        h->buffer.present(hwnd, screen, ps.rcPaint, [this, h](HDC dc) { paint(*h, dc); });
+        h->buffer.present(hwnd,screen,ps.rcPaint,[&](HDC dc) {
+            if (complex) ExtSelectClipRgn(dc,region,RGN_AND);
+            paint(*h,dc);
+        });
         EndPaint(hwnd, &ps);
+        if (region) DeleteObject(region);
         return 0;
     }
     case WM_SIZE:
@@ -1180,7 +1245,7 @@ LRESULT Session::message(Host* h, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             KeyboardEvent text{KeyboardKind::text};
             if (h->lead && ch>=0xdc00 && ch<=0xdfff) text.text+=h->lead;
             h->lead=0; text.text+=ch;
-            if (h->keyboard.send(text)) {redraw(h);return 0;}
+            if (dispatchSurface(h->focusPanel,[&]{return h->keyboard.send(text);})) return 0;
         }
         break;
     case WM_KEYUP: case WM_SYSKEYUP:
@@ -1188,9 +1253,9 @@ LRESULT Session::message(Host* h, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         const bool up=msg==WM_KEYUP || msg==WM_SYSKEYUP;
         unsigned scan=(unsigned(lp)>>16)&511;
         if (!scan) scan=512+unsigned(wp);
-        if (h->keyboard.send({up?KeyboardKind::release:KeyboardKind::press,surfaceKey(wp),scan,
+        if (dispatchSurface(h->focusPanel,[&]{return h->keyboard.send({up?KeyboardKind::release:KeyboardKind::press,surfaceKey(wp),scan,
             GetKeyState(VK_CONTROL)<0,GetKeyState(VK_SHIFT)<0,GetKeyState(VK_MENU)<0,
-            GetKeyState(VK_LWIN)<0 || GetKeyState(VK_RWIN)<0,{},surfacePosition(scan)})) {redraw(h);return 0;}
+            GetKeyState(VK_LWIN)<0 || GetKeyState(VK_RWIN)<0,{},surfacePosition(scan)});})) return 0;
         if (up || msg==WM_SYSKEYDOWN) break;
         if (wp == VK_ESCAPE && h->capturedPanel) { cancelInput(*h); return 0; }
         SurfaceInput e{InputKind::key};
@@ -1200,11 +1265,11 @@ LRESULT Session::message(Host* h, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         break;
     }
     case WM_SETFOCUS:
-        if (h->focusPanel && h->keyboard.focus(std::get_if<Surface>(&panels.at(h->focusPanel).definition.content))) redraw(h);
+        if (h->focusPanel && h->keyboard.focus(std::get_if<Surface>(&panels.at(h->focusPanel).definition.content))) redrawSurface(h->focusPanel);
         break;
     case WM_KILLFOCUS:
         h->lead=0;
-        if (h->keyboard.focus(nullptr)) redraw(h);
+        if (h->keyboard.focus(nullptr)) redrawSurface(h->focusPanel);
         cancelInput(*h);
         break;
     case WM_ACTIVATEAPP:
@@ -1721,6 +1786,9 @@ ui::FormView* Workspace::form(PanelId id) const {
     if (it == session_->panels.end() || !it->second.view || !it->second.view->window()) return nullptr;
     return it->second.view.get();
 }
+
+bool Workspace::repaint(PanelId id) { return session_->redrawSurface(id); }
+bool Workspace::repaint(PanelId id,SurfaceRect rect) { return session_->redrawSurface(id,rect); }
 
 void Workspace::repaint() {
     for (auto& h : session_->hosts) detail::redraw(&h);

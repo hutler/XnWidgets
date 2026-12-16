@@ -140,6 +140,13 @@ public:
     // Returns nullptr outside run(), for unknown IDs and for painted surfaces.
     ui::FormView* form(PanelId id) const;
     void repaint();
+    // UI thread during run(). Schedule an active, visible Surface only. Rectangles
+    // are panel-local logical pixels, excluding the tab strip. Empty requests fail.
+    bool repaint(PanelId panel);
+    bool repaint(PanelId panel, SurfaceRect rect);
+    bool repaint(PanelId panel, int x, int y, int width, int height) {
+        return repaint(panel,{x,y,width,height});
+    }
 
 private:
     std::unique_ptr<detail::Session> session_;

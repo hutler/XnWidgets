@@ -12,7 +12,7 @@ if(MSVC)
 endif()
 
 # The full examples run in independent processes with their own event loops.
-add_dependencies(XnShowcase XnVectorStudio XnInputLab XnBasic XnGallery XnSettings XnSplitter XnNestedForm XnToolbar XnWidgets
+add_dependencies(XnShowcase XnVectorStudio XnInputLab XnRepaint XnBasic XnGallery XnSettings XnSplitter XnNestedForm XnToolbar XnWidgets
     XnContentBrowser XnControlLab XnCurveStudio XnGizmo XnTools XnStudioMenus XnDocumentTabs XnNotes
     XnObjectInspector XnTextInspector)
 if(TARGET XnPlatformDemo)

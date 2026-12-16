@@ -5,6 +5,7 @@
 #include "skin_macos.hpp"
 #include "icon_macos.hpp"
 #include "surface_keys.hpp"
+#include "surface_damage.hpp"
 #include <algorithm>
 #include <map>
 #include <cmath>
@@ -35,7 +36,8 @@ NSColor* surfaceColor(ui::Color c) {
 class CocoaCanvas final : public Canvas {
 public:
     using Canvas::overlay;
-    explicit CocoaCanvas(double scale=1):scale_(scale) {}
+    explicit CocoaCanvas(double scale=1,std::optional<SurfaceRect> dirty={}):scale_(scale),dirty_(dirty) {}
+    std::optional<SurfaceRect> dirtyRect() const override { return dirty_; }
     double pixelScale() const override { return scale_; }
     bool overlay(int x,int y,int w,int h,const ui::IconRaster& raster) override {
         if (!raster.valid() || w<=0 || h<=0) return false;
@@ -62,6 +64,7 @@ public:
     }
 private:
     double scale_;
+    std::optional<SurfaceRect> dirty_;
 };
 }
 @interface XNWorkspaceMenuItem : NSMenuItem {
@@ -228,6 +231,8 @@ void populateMenu(NSMenu* menu,DesktopMenu items) {
 
 @interface XNWorkspaceSurface : XNFileReceiver <NSTextInputClient> {
 @public Surface* surface; ui::Palette palette;
+    size_t repaintSerial;
+    NSTrackingArea* mouseArea;
     SurfaceKeys keys;
     NSString* marked;
 }
@@ -236,9 +241,22 @@ void populateMenu(NSMenu* menu,DesktopMenu items) {
 @implementation XNWorkspaceSurface
 - (BOOL)isFlipped { return YES; }
 - (BOOL)acceptsFirstResponder { return YES; }
+- (BOOL)isOpaque { return YES; }
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    if (mouseArea) [self removeTrackingArea:mouseArea];
+    mouseArea=[[NSTrackingArea alloc] initWithRect:NSZeroRect
+        options:NSTrackingMouseMoved|NSTrackingActiveInActiveApp|NSTrackingInVisibleRect owner:self userInfo:nil];
+    [self addTrackingArea:mouseArea];
+}
 - (void)drawRect:(NSRect)dirty {
+    dirty=NSIntersectionRect(self.bounds,dirty);
+    if (NSIsEmptyRect(dirty)) return;
+    NSRectClip(dirty);
     [surfaceColor(palette.surface) setFill]; NSRectFill(dirty);
-    CocoaCanvas canvas(self.window.backingScaleFactor);
+    auto r=NSIntegralRect(dirty);
+    CocoaCanvas canvas(self.window.backingScaleFactor,
+        SurfaceRect{int(r.origin.x),int(r.origin.y),int(r.size.width),int(r.size.height)});
     surface->paint(canvas,int(self.bounds.size.width),int(self.bounds.size.height),palette);
 }
 - (void)sendInput:(InputKind)kind event:(NSEvent*)e button:(MouseButton)button {
@@ -275,24 +293,28 @@ void populateMenu(NSMenu* menu,DesktopMenu items) {
         [self.window makeFirstResponder:self];
         keys.pointerDown(input.spaceDown);
     }
+    const auto before=repaintSerial;
     bool handled=surface->onInput && surface->onInput(input);
     if (!handled && kind==InputKind::down && button==MouseButton::primary && surface->onPress) {
         surface->onPress(input.x,input.y,input.width,input.height); handled=true;
     }
-    if (handled) self.needsDisplay=YES;
+    if (handled && before==repaintSerial) self.needsDisplay=YES;
 }
 - (BOOL)key:(NSEvent*)e mapped:(Key)k released:(BOOL)up {
+    const auto before=repaintSerial;
     bool used=keys.send({up?KeyboardKind::release:KeyboardKind::press,k,e.keyCode,
         bool(e.modifierFlags&NSEventModifierFlagControl),bool(e.modifierFlags&NSEventModifierFlagShift),
         bool(e.modifierFlags&NSEventModifierFlagOption),bool(e.modifierFlags&NSEventModifierFlagCommand),
         {},surfacePosition(e.keyCode)});
-    if (used) self.needsDisplay=YES;
+    if (used && before==repaintSerial) self.needsDisplay=YES;
     return used;
 }
 - (void)lostKeys:(NSNotification*)note {
     if (keys.focus(nullptr)) self.needsDisplay=YES;
     marked=nil;
-    if (surface && surface->onInput && surface->onInput({InputKind::cancel})) self.needsDisplay=YES;
+    const auto before=repaintSerial;
+    if (surface && surface->onInput && surface->onInput({InputKind::cancel}) && before==repaintSerial)
+        self.needsDisplay=YES;
 }
 - (void)gotKeys:(NSNotification*)note {
     if (self.window.firstResponder==self && keys.focus(surface)) self.needsDisplay=YES;
@@ -326,8 +348,10 @@ void populateMenu(NSMenu* menu,DesktopMenu items) {
     __weak XNWorkspaceSurface* view = self;
     for (auto& action : actions) {
         if (action.invoke) action.invoke = [view, fn = std::move(action.invoke)] {
+            auto* target=view;
+            const auto before=target ? target->repaintSerial : 0;
             fn();
-            [view setNeedsDisplay:YES];
+            if (target && before==target->repaintSerial) [target setNeedsDisplay:YES];
         };
         appendMenuItem(menu, std::move(action));
     }
@@ -345,6 +369,7 @@ void populateMenu(NSMenu* menu,DesktopMenu items) {
     [self sendInput:InputKind::down event:e button:MouseButton::primary];
 }
 - (void)mouseUp:(NSEvent*)e { [self sendInput:InputKind::up event:e button:MouseButton::primary]; }
+- (void)mouseMoved:(NSEvent*)e { [self sendInput:InputKind::move event:e button:MouseButton::none]; }
 - (void)mouseDragged:(NSEvent*)e { [self sendInput:InputKind::move event:e button:MouseButton::primary]; }
 - (void)rightMouseDown:(NSEvent*)e {
     if (![self openContextMenu:e]) [self sendInput:InputKind::down event:e button:MouseButton::secondary];
@@ -376,7 +401,8 @@ void populateMenu(NSMenu* menu,DesktopMenu items) {
     NSData* bytes=[s dataUsingEncoding:NSUTF32LittleEndianStringEncoding];
     KeyboardEvent text{KeyboardKind::text};
     if (bytes.length) text.text.assign((const wchar_t*)bytes.bytes,bytes.length/4);
-    if (keys.send(std::move(text))) self.needsDisplay=YES;
+    const auto before=repaintSerial;
+    if (keys.send(std::move(text)) && before==repaintSerial) self.needsDisplay=YES;
 }
 - (void)setMarkedText:(id)value selectedRange:(NSRange)sel replacementRange:(NSRange)range {
     marked=[value isKindOfClass:NSAttributedString.class] ? [value string] : [value copy];
@@ -532,6 +558,7 @@ public:
         if (!window) return false;
         if (menuMode!=ui::ThemeMode::system)
             window.appearance=[NSAppearance appearanceNamed:menuMode==ui::ThemeMode::dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
+        window.acceptsMouseMovedEvents=YES;
         window.releasedWhenClosed=NO; window.title=nsText(title); window->workspaceEvents=&events;
         auto* view=[[XNWorkspaceView alloc] initWithFrame:window.contentView.bounds];
         view->host=id; view->events=&events; window.contentView=view; window.delegate=view;
@@ -682,6 +709,18 @@ public:
         [view.effectiveAppearance performAsCurrentDrawingAppearance:^{
             [menu popUpMenuPositioningItem:nil atLocation:[view convertPoint:location fromView:nil] inView:view];
         }];
+        return true;
+    }
+    bool repaintSurface(PanelId panel,std::optional<SurfaceRect> region) override {
+        auto* view=(XNWorkspaceSurface*)children_.at(panel);
+        if (!view.window.visible || view.window.miniaturized || view.hiddenOrHasHiddenAncestor ||
+            NSIsEmptyRect(view.bounds)) return false;
+        if (region) {
+            const auto rect=clipSurface(*region,int(view.bounds.size.width),int(view.bounds.size.height));
+            if (!rect) return false;
+            [view setNeedsDisplayInRect:NSMakeRect(rect->x,rect->y,rect->width,rect->height)];
+        } else view.needsDisplay=YES;
+        ++view->repaintSerial;
         return true;
     }
     NativeViewport state(PanelId panel) const override {
