@@ -16,17 +16,20 @@ int main() {
                 NSWindow* main=nil;
                 for (NSWindow* w in NSApp.windows) if ([w.title isEqual:@"Renamed"] && w.visible) main=w;
                 if (!main) return;
+                // Dispatch a clipboard sequence before the next timer tick can read or replace it.
+                const bool clipboardPhase=phase>=4;
                 auto send=[&](unsigned short code,NSString* chars,NSEventModifierFlags flags) {
                     auto* event=[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:flags
                         timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:main.windowNumber context:nil
                         characters:chars charactersIgnoringModifiers:chars isARepeat:NO keyCode:code];
-                    [NSApp postEvent:event atStart:NO];
+                    if (clipboardPhase) [NSApp sendEvent:event];
+                    else [NSApp postEvent:event atStart:NO];
                 };
                 NSLog(@"cell phase=%d responder=%@ children=%@",phase,main.firstResponder,table.subviews);
                 auto* clipboard=NSPasteboard.generalPasteboard;
                 auto expect=^(NSString* text) {
                     auto* got=[clipboard stringForType:NSPasteboardTypeString];
-                    if (![got isEqual:text]) { NSLog(@"TSV expected %@, got %@",text,got); traversed=false; }
+                    if (![got isEqual:text]) { NSLog(@"TSV mismatch at phase %d",phase); traversed=false; }
                 };
                 NSString* original=@"Документ 1\tЧерновик\r\nДокумент 2\tГотов";
                 NSString* valid=@"Alpha\tГотов\r\nBeta\tЧерновик";
@@ -57,18 +60,21 @@ int main() {
                     send(124,@"\uf703",NSEventModifierFlagFunction);
                     send(124,@"\uf703",NSEventModifierFlagShift|NSEventModifierFlagFunction);
                     send(125,@"\uf701",NSEventModifierFlagShift|NSEventModifierFlagFunction);
+                    [clipboard clearContents];
                     send(8,@"c",NSEventModifierFlagCommand);return;
                 case 5:
                     expect(original);
                     [clipboard clearContents];
                     [clipboard setString:@"Alpha\tГотов\nBeta\tUnknown" forType:NSPasteboardTypeString];
                     send(9,@"v",NSEventModifierFlagCommand);
+                    [clipboard clearContents];
                     send(8,@"c",NSEventModifierFlagCommand);return;
                 case 6:
                     expect(original);
                     [clipboard clearContents];
                     [clipboard setString:valid forType:NSPasteboardTypeString];
                     send(9,@"v",NSEventModifierFlagCommand);
+                    [clipboard clearContents];
                     send(8,@"c",NSEventModifierFlagCommand);return;
                 default:
                     expect(valid);
