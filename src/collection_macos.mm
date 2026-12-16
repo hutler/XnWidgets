@@ -121,7 +121,36 @@ static NSString* cellText(const std::wstring& s) {
         return e;
     }];
 }
+- (BOOL)transferKey:(NSEvent*)e {
+    if (!enabled || field || self.window.firstResponder!=self || !collection->ranges() ||
+        !(e.modifierFlags&NSEventModifierFlagCommand) ||
+        (e.modifierFlags&(NSEventModifierFlagControl|NSEventModifierFlagOption))) return NO;
+    auto* key=e.charactersIgnoringModifiers.lowercaseString;
+    NSPasteboard* board=NSPasteboard.generalPasteboard;
+    if ([key isEqualToString:@"c"]) {
+        if (auto value=collection->copyCells()) {
+            auto* text=cellText(*value);
+            if (text) { [board clearContents]; [board setString:text forType:NSPasteboardTypeString]; }
+        }
+        return YES;
+    }
+    if ([key isEqualToString:@"v"]) {
+        auto* text=[board stringForType:NSPasteboardTypeString];
+        auto* data=[text dataUsingEncoding:NSUTF32LittleEndianStringEncoding];
+        if (data) {
+            std::wstring value(data.length/sizeof(wchar_t),0);
+            if (data.length) [data getBytes:value.data() length:data.length];
+            collection->pasteCells(value);
+        }
+        return YES;
+    }
+    return NO;
+}
+- (BOOL)performKeyEquivalent:(NSEvent*)e {
+    return [self transferKey:e] || [super performKeyEquivalent:e];
+}
 - (void)keyDown:(NSEvent*)e {
+    if ([self transferKey:e]) return;
     if (e.keyCode==53 && collection->cancelPress()) return;
     if (e.keyCode==120 && collection->editCell(collection->selectedId(),-1)) { [self openCell];return; }
     [super keyDown:e];

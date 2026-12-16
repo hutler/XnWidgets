@@ -3,6 +3,7 @@
 #include "xn/ui.hpp"
 #include "theme_win32.hpp"
 #include "tree_interaction.hpp"
+#include "table_range.hpp"
 #include <commctrl.h>
 #include <atomic>
 #include <unordered_map>
@@ -32,6 +33,7 @@ public:
     virtual void arrange(double scale) = 0;
     virtual void applyColors(const ControlPaint& colors, bool highContrast) = 0;
     std::function<void()> activated,changed;
+    FormView* owner=nullptr;
     virtual TreeView* treeView()=0;
 };
 using CollectionFactory = std::unique_ptr<CollectionPeer> (*)();
@@ -65,6 +67,10 @@ public:
     void applyColors(const ControlPaint& colors, bool highContrast) override;
 private:
     detail::TreeInteraction interaction_;
+    detail::TableSelection cells_;
+    bool tableInput(UINT msg,WPARAM wp,LPARAM lp);
+    void selectCell(int row,int col,bool extend);
+    void drawTableRow(NMLVCUSTOMDRAW& draw) const;
     std::vector<Id> visibleIds() const;
     void syncPrimary(bool notify);
     bool revealParents(int row);

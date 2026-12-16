@@ -10,10 +10,81 @@ std::wstring textOf(HWND field) {
     return text;
 }
 
-void check(const wchar_t* exe, std::wstring& desktop) {
+void ranges(HWND form,HWND table) {
+    const int x=ListView_GetColumnWidth(table,0)+15;
+    const int right=x+ListView_GetColumnWidth(table,1);
+    auto point=[&](int x,int row) {
+        // LVM_GETITEMRECT cannot marshal a pointer into another process.
+        const auto list=bounds(table), header=bounds(ListView_GetHeader(table));
+        for (int y=header.bottom-list.top;y<list.bottom-list.top;++y) {
+            LPARAM p=MAKELPARAM(x,y);
+            SendMessageW(table,WM_LBUTTONDOWN,MK_LBUTTON,p);
+            SendMessageW(table,WM_LBUTTONUP,0,p);
+            if (ListView_GetNextItem(table,-1,LVNI_SELECTED)==row) return p;
+        }
+        throw std::runtime_error("find table row");
+    };
+    auto last=point(right,1);
+    auto first=point(x,0);
+    SendMessageW(table,WM_LBUTTONDOWN,MK_LBUTTON,first);
+    SendMessageW(table,WM_MOUSEMOVE,MK_LBUTTON,last);
+    SendMessageW(table,WM_LBUTTONUP,0,last);
+    auto copy=[&] {
+        SendMessageW(table,WM_COPY,0,0);
+        require(OpenClipboard(nullptr),"open private clipboard");
+        auto memory=GetClipboardData(CF_UNICODETEXT);
+        auto value=memory ? static_cast<const wchar_t*>(GlobalLock(memory)) : nullptr;
+        require(value,"copied TSV");
+        std::wstring tsv=value;
+        GlobalUnlock(memory); CloseClipboard();
+        return tsv;
+    };
+    auto paste=[&](const std::wstring& text) {
+        auto size=(text.size()+1)*sizeof(wchar_t);
+        auto memory=GlobalAlloc(GMEM_MOVEABLE,size);
+        auto buffer=GlobalLock(memory);
+        require(buffer!=nullptr,"allocate clipboard");
+        CopyMemory(buffer,text.c_str(),size);
+        GlobalUnlock(memory);
+        require(OpenClipboard(form) && EmptyClipboard() && SetClipboardData(CF_UNICODETEXT,memory),"write TSV");
+        CloseClipboard();
+        SendMessageW(table,WM_PASTE,0,0);
+    };
+    const auto original=copy();
+    require(original==L"Документ 1\tЧерновик\r\nДокумент 2\tГотов","drag copies two columns and two rows");
+    paste(L"Alpha\tГотов\r\nBeta\tНеверно");
+    require(copy()==original,"invalid last cell must leave all four values unchanged");
+    bool reported=false;
+    for (HWND label=nullptr;(label=FindWindowExW(form,label,L"Static",nullptr));)
+        if (textOf(label).find(L"строка 2, столбец 3")!=std::wstring::npos) reported=true;
+    require(reported,"report invalid cell in gallery");
+    const std::wstring good=L"Alpha\tГотов\r\nBeta\tЧерновик";
+    paste(good+L"\r\n");
+    require(copy()==good,"atomic commit");
+    SendMessageW(table,WM_LBUTTONDOWN,MK_LBUTTON,last);
+    SendMessageW(table,WM_LBUTTONUP,0,last);
+    SendMessageW(table,WM_LBUTTONDOWN,MK_LBUTTON|MK_SHIFT,first);
+    SendMessageW(table,WM_LBUTTONUP,MK_SHIFT,first);
+    require(copy()==good,"reverse Shift click");
+    paste(L"Changed\tЧерновик\n \tГотов");
+    require(copy()==good,"application validator rejects a blank document name");
+}
+
+void check(const wchar_t* exe, std::wstring& desktop,bool clipboard=false) {
     DemoProcess demo;
     demo.start(exe,desktop);
-    HWND form = demo.window(L"#32770");
+    // Non-interactive stations can report IsWindowVisible=false even for WS_VISIBLE.
+    HWND form = clipboard ? nullptr : demo.window(L"#32770");
+    for (int i=0;!form && i<100;++i) {
+        HWND candidate=nullptr;
+        while ((candidate=FindWindowExW(nullptr,candidate,L"#32770",nullptr))) {
+            DWORD pid=0;
+            GetWindowThreadProcessId(candidate,&pid);
+            if (pid==demo.pid) { form=candidate; break; }
+        }
+        if (!form) Sleep(15);
+    }
+    require(form,"catalog on private station");
     const auto menu=GetSubMenu(GetMenu(form),0);
     for (UINT i=0;i<4;++i) {
         MENUITEMINFOW info{sizeof(info)};
@@ -30,7 +101,12 @@ void check(const wchar_t* exe, std::wstring& desktop) {
     HWND add = FindWindowExW(page,nullptr,L"Button",L"Добавить…");
     HWND edit = FindWindowExW(page,nullptr,L"Button",L"Изменить…");
     HWND remove = FindWindowExW(page,nullptr,L"Button",L"Удалить");
-    require(page && table && add && edit && remove && IsWindowVisible(remove), "open editable gallery table");
+    require(page && table && add && edit && remove && (clipboard || IsWindowVisible(remove)), "open editable gallery table");
+    if (clipboard) {
+        ranges(form,table);
+        SendMessageW(form,WM_CLOSE,0,0);
+        return;
+    }
     SendMessageW(table,WM_KEYDOWN,VK_F2,0);
     auto field=FindWindowExW(table,nullptr,L"Edit",nullptr);
     require(field && !FindWindowExW(table,field,L"Edit",nullptr),"one inline editor for 100000 rows");
@@ -98,6 +174,26 @@ void check(const wchar_t* exe, std::wstring& desktop) {
 }
 
 int wmain(int argc, wchar_t** argv) {
+    if (argc==3 && std::wstring(argv[2])==L"--ranges") {
+        // A desktop alone still shares the user's clipboard. Isolate the entire window station.
+        auto original=GetProcessWindowStation();
+        auto station=CreateWindowStationW(nullptr,0,MAXIMUM_ALLOWED,nullptr);
+        if (!station) return 77;
+        wchar_t name[100]{},previous[100]{};
+        DWORD length=0;
+        int result=77;
+        if (GetUserObjectInformationW(station,UOI_NAME,name,sizeof(name),&length) &&
+            GetUserObjectInformationW(original,UOI_NAME,previous,sizeof(previous),&length) &&
+            lstrcmpiW(name,previous) && SetProcessWindowStation(station)) {
+            result=win32test::onDesktop([&](std::wstring& desktop) {
+                std::wstring path=std::wstring(name)+L"\\"+desktop;
+                check(argv[1],path,true);
+            });
+            SetProcessWindowStation(original);
+        }
+        CloseWindowStation(station);
+        return result;
+    }
     if (argc != 2) return 1;
     return win32test::onDesktop([&](std::wstring& desktop) { check(argv[1],desktop); });
 }

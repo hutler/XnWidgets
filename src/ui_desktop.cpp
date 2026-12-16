@@ -405,6 +405,7 @@ private:
                 auto c=detail::collectionFactory.load(std::memory_order_relaxed)();
 #endif
                 c->initialize(w);
+                c->cellSelection.owner=this;
                 w.nodes.reset(); w.table.reset(); w.options.clear();
                 c->changed=[this,id=w.id]{ if (form.onChange) form.onChange(*this,id); };
                 c->activated=[this,id=w.id]{ if (form.onAction) form.onAction(*this,id); };

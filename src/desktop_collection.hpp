@@ -13,6 +13,12 @@ public:
     bool editCell(Id id,int column) override;
     bool submitCell(std::wstring text,int step) override;
     bool initialize(const Widget& w) override;
+    bool ranges() const override { return bool(table_.transfer); }
+    std::optional<std::wstring> copyCells() const override { return cellSelection.copy(table_); }
+    bool pasteCells(std::wstring_view text) override {
+        if (editor.id || !cellSelection.paste(table_,text)) return false;
+        redraw(); return true;
+    }
     bool setNodes(std::vector<TreeNode> nodes) override;
     bool setLabel(Id key,std::wstring text) override;
     bool setRows(TableRows rows) override;
@@ -70,6 +76,8 @@ private:
     void clampScroll();
     void reveal(int row);
     void userSelect(int row);
+    int columnAt(int x) const;
+    void selectCell(int row,int col,bool extend);
     void toggle(int row);
     void redraw() { if (invalidate) invalidate(); }
 };

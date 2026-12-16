@@ -1,4 +1,5 @@
 #include "window_x11.hpp"
+#include <stdexcept>
 
 namespace xn::desktop {
 class X11Rows final : public X11Canvas {
@@ -61,7 +62,34 @@ public:
         }
         XMoveResizeWindow(host.display,child_->handle,b.x,b.y,b.w,b.h);
     }
+    void paste(int i,const std::string& text) override {
+        auto peer=host.content_.items[i].collection;
+        const auto pending=recipient_.lock();
+        recipient_.reset();
+        if (!peer || peer!=pending || peer->cellSelection.revision!=revision_) return;
+        std::wstring value;
+        try { value=convert_.from_bytes(text); }
+        catch (const std::range_error&) { return; }
+        if (convert_.converted()==text.size()) peer->pasteCells(value);
+    }
     bool editorEvent(XEvent& e) override {
+        if (!rows_ && e.xany.window==host.handle && e.type==KeyPress && host.canFocus(host.focus_) &&
+            (e.xkey.state&ControlMask) && !(e.xkey.state&(Mod1Mask|Mod4Mask))) {
+            const auto peer=host.content_.items[host.focus_].collection;
+            const auto key=XLookupKeysym(&e.xkey,0);
+            if (peer && peer->ranges() && (key==XK_c || key==XK_v)) {
+                if (!host.text_) host.text_=std::make_unique<TextServices>(host.display,host.handle);
+                if (key==XK_c) {
+                    if (auto text=peer->copyCells()) host.text_->copy(convert_.to_bytes(*text),e.xkey.time);
+                } else {
+                    host.text_->cancelPaste();
+                    recipient_=peer;
+                    revision_=peer->cellSelection.revision;
+                    if (auto local=host.text_->paste(host.focus_,e.xkey.time)) paste(host.focus_,*local);
+                }
+                return true;
+            }
+        }
         if (!child_) return false;
         if (child_->popupEvent(e)) return true;
         if (e.xany.window!=child_->handle) return false;
@@ -97,6 +125,8 @@ public:
         return true;
     }
 private:
+    std::weak_ptr<ui::detail::CollectionPeer> recipient_;
+    size_t revision_=0;
     std::shared_ptr<ui::detail::CollectionPeer> rows_;
     std::unique_ptr<X11Window> child_;
     std::wstring_convert<std::codecvt_utf8<wchar_t>> convert_;

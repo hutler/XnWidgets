@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export LC_ALL=C.UTF-8
 "$1" & pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 visible() {
@@ -29,6 +30,25 @@ xdotool key Tab Shift+Tab
 sleep .12
 xdotool key Return
 sleep .1
+# Return to row 1, select names and statuses of two rows and exercise the X11 clipboard.
+xdotool key Home Left Left Right shift+Right shift+Down
+check_block() {
+    xdotool key ctrl+c sleep .12
+    local actual
+    actual=$(timeout 3s xclip -selection clipboard -o)
+    [[ "$actual" == "$1" ]] || { echo "Expected '$1', got '$actual'" >&2; exit 1; }
+}
+paste_block() {
+    printf '%s' "$1" | xclip -selection clipboard -i
+    xdotool key ctrl+v sleep .2
+}
+original=$'Документ 1\tЧерновик\r\nДокумент 2\tГотов'
+check_block "$original"
+paste_block $'Alpha\tГотов\nBeta\tUnknown'
+check_block "$original"
+accepted=$'Alpha\tГотов\r\nBeta\tЧерновик'
+paste_block "$accepted"
+check_block "$accepted"
 next
 d=$(visible 'Изменить документ')
 xdotool windowfocus "$d" key ctrl+a ctrl+c

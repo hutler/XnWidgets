@@ -43,7 +43,7 @@ inline constexpr Example examples[]={
         L"Тяните узлы реки и их касательные. Колесо меняет масштаб."},
     {gizmo,editors,L"3D-гизмо","XnGizmo",L"gizmo transform viewport 3d манипулятор перемещение вращение масштаб",
         L"W, E, R меняют режим. S включает привязку."},
-    {collections,data,L"Коллекции","XnGallery",L"галерея listBox treeView tableView virtual список дерево таблица 100000 диалог документы",
+    {collections,data,L"Коллекции","XnGallery",L"галерея listBox treeView tableView virtual TSV range clipboard диапазон вставка копирование список дерево таблица 100000 диалог документы",
         L"На вкладке «Коллекции» можно менять 100 000 строк."},
     {properties,data,L"Свойства","XnObjectInspector",L"object inspector propertyGrid properties дерево иерархия multi edit automation объект категории слои группа undo Ctrl+Z",
         L"В Group... выберите несколько объектов. Смените Layer и нажмите Ctrl+Z."},

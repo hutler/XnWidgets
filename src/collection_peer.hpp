@@ -1,12 +1,17 @@
 #pragma once
 #include "tile_peer.hpp"
 #include "table_editor.hpp"
+#include "table_range.hpp"
 
 namespace xn::ui::detail {
 inline bool isDesktopCollection(Type t) { return t==Type::list || t==Type::tree || t==Type::table; }
 
 class CollectionPeer : public TreeView {
 public:
+    TableSelection cellSelection;
+    virtual bool ranges() const=0;
+    virtual std::optional<std::wstring> copyCells() const=0;
+    virtual bool pasteCells(std::wstring_view text)=0;
     TableEditor editor;
     virtual std::wstring cellTip(int x,int y) const=0;
     virtual TileRect cellBounds() const=0;

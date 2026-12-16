@@ -57,12 +57,21 @@ struct TableRows {
     std::vector<Id> ids; // Display order, with a unique positive ID for each row.
     std::function<std::wstring(Id rowId, int column)> cell;
 };
+// Inclusive, zero-based display coordinates. The default is empty.
+struct TableRange {
+    int top=0, left=0, bottom=-1, right=-1;
+    bool contains(int row,int column) const {
+        return top<=row && row<=bottom && left<=column && column<=right;
+    }
+};
+namespace detail { struct TableTransfer; }
 struct TableModel {
     std::vector<TableColumn> columns;
     int rows = 0;
     std::function<std::wstring(int row, int column)> cell;
     std::shared_ptr<const std::vector<Id>> rowIds; // Present for a keyed model, including an empty one.
     std::shared_ptr<const TableCells> cells;
+    std::shared_ptr<const detail::TableTransfer> transfer; // Optional xn_table_tools binding.
     static TableModel keyed(std::vector<TableColumn> columns, TableRows rows);
 };
 struct TileItem {

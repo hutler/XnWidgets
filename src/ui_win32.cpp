@@ -607,9 +607,10 @@ bool Dialog::build(Widget& w, Item& item, HWND parent, win32::ScrollArea* host) 
         auto mount=win32::collectionFactory.load(std::memory_order_relaxed);
         if (!mount) return false;
         item.collection=mount();
+        item.collection->owner=this;
         collections_.push_back(&item);
         if (!item.collection->initialize(item.window, w)) return false;
-        if (w.treeOptions) item.collection->changed=changed;
+        item.collection->changed=changed;
         item.collection->activated=[this,c=item.collection.get(),id=w.id] {
             // Selection notifications are normally posted. Deliver a pending change
             // before activation and let the application replace its model safely.

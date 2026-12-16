@@ -37,6 +37,7 @@ int galleryProbe() {
             v.focus(table);
             v.setTitle(L"Renamed"); return;
         case 3:
+            if (!v.setSelectedTableRowId(table,100001)) break;
             action(v,edit); // The driver verifies the saved name and cancels this edit.
             action(v,remove);
             passed=v.selectedTableRowId(table)==99991 && v.selectedIndex(table)==99990;

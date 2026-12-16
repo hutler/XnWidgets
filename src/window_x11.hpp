@@ -39,6 +39,7 @@ public:
     virtual void reposition() {}
     virtual bool editorEvent(XEvent&) { return false; }
     virtual void cancel(int) {}
+    virtual void paste(int,const std::string&) {}
     virtual void ungrab() {}
     virtual void move(const Item&,const XMotionEvent&)=0;
     virtual void press(int,const XButtonEvent&)=0;

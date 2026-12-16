@@ -151,7 +151,10 @@ void X11Window::event(XEvent& e) {
     if (text_ && (e.type==SelectionNotify || e.type==SelectionRequest || e.type==PropertyNotify)) {
         std::string pasted;
         const int i=text_->selection(e,pasted);
-        if (i>=0 && i==focus_ && canFocus(i) && content_.items[i].editable) replace(std::move(pasted));
+        if (i>=0 && i==focus_ && canFocus(i)) {
+            if (content_.items[i].editable) replace(std::move(pasted));
+            else if (hasFocus_ && content_.items[i].collection) rowInput_->paste(i,pasted);
+        }
         return;
     }
     switch (e.type) {

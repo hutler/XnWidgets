@@ -59,6 +59,7 @@ void DesktopCollection::Tree::revealParents(int row) {
 }
 bool DesktopCollection::initialize(const Widget& w) {
     type_=w.type; onContext=w.onContext;
+    cellSelection.control=w.id;
     if (type_==Type::tree) {
         interaction_.options=w.treeOptions;
         if (!w.nodes || !tree_.build(*w.nodes,bool(w.treeOptions))) return false;
@@ -103,6 +104,7 @@ void DesktopCollection::select(int row) {
     const int limit=type_==Type::tree ? int(tree_.nodes.size()) : count();
     selected_=row>=0 && row<limit ? row : -1;
     if (interaction_.options) interaction_.single(selectedId());
+    if (ranges()) cellSelection.point(selected_,cellSelection.column);
     reveal(selected_); redraw();
 }
 void DesktopCollection::userSelect(int row) {
@@ -184,10 +186,16 @@ bool DesktopCollection::setRows(TableRows rows) {
     if (type_!=Type::table || !table_.rowIds) return false;
     auto next=TableModel::keyed(table_.columns,std::move(rows));
     next.cells=table_.cells;
+    next.transfer=table_.transfer;
     std::unordered_map<Id,int> index;
     if (!indexRows(next,index)) return false;
     auto find=[&](int i){return lookup(index,(*table_.rowIds)[i]);};
     selected_=survivor(selected_,count(),find); first_=std::max(0,survivor(first_,count(),find));
+    if (ranges()) {
+        cellSelection.dragging=false;
+        if (*next.rowIds!=*table_.rowIds) cellSelection.point(selected_,cellSelection.column);
+        else ++cellSelection.revision;
+    }
     table_=std::move(next); tableIndex_=std::move(index); clampScroll();
     if (editor.id) {
         auto it=tableIndex_.find(editor.id);
@@ -273,6 +281,7 @@ bool DesktopCollection::editCell(Id id,int column) {
     auto it=tableIndex_.find(id);
     if (it==tableIndex_.end() || !table_.cells) return false;
     if (column<0) {
+        if (ranges() && editCell(id,cellSelection.column)) return true;
         for (int c=0;c<int(table_.columns.size());++c) if (editCell(id,c)) return true;
         return false;
     }
@@ -325,6 +334,31 @@ Id DesktopCollection::hitTree(int x,int y) const {
     if (x<0 || x>=width_ || y<0 || y>=height_) return 0;
     return rowToken(rowAt(first_+y/line_));
 }
+int DesktopCollection::columnAt(int x) const {
+    int64_t edge=-horizontal_;
+    for (int c=0;c<int(table_.columns.size());++c) {
+        edge+=std::max(1L,std::lround(table_.columns[c].width*scale_));
+        if (x<edge) return c;
+    }
+    return -1;
+}
+void DesktopCollection::selectCell(int row,int col,bool extend) {
+    if (row<0 || col<0 || col>=int(table_.columns.size())) return;
+    const bool notify=row!=selected_;
+    selected_=row;
+    cellSelection.point(row,col,extend);
+    reveal(row);
+    int64_t left=0;
+    for (int i=0;i<col;++i) left+=std::max(1L,std::lround(table_.columns[i].width*scale_));
+    const int64_t w=std::max(1L,std::lround(table_.columns[col].width*scale_));
+    if (left<horizontal_ || left+w>int64_t(horizontal_)+width_) {
+        const auto offset=(left<horizontal_ || w>=width_) ? left : left+w-width_;
+        horizontal_=int(std::min<int64_t>(INT_MAX,offset));
+    }
+    clampScroll();
+    redraw();
+    if (notify && changed) changed();
+}
 void DesktopCollection::press(int x,int y,bool twice,bool toggleKey,bool range) {
     const Id previous=clickTarget_;
     clickTarget_=0;
@@ -356,6 +390,14 @@ void DesktopCollection::press(int x,int y,bool twice,bool toggleKey,bool range) 
     }
     if (branch && (x+horizontal_)/line_==tree_.depth[row]) { toggle(row); return; }
     clickTarget_=rowToken(row);
+    if (ranges()) {
+        int col=columnAt(x);
+        if (row>=0 && col>=0) {
+            cellSelection.dragging=true;
+            selectCell(row,col,range);
+        }
+        return;
+    }
     if (interaction_.options) {
         if (interaction_.press(clickTarget_,x,y,toggleKey,range,range?visibleIds():std::vector<Id>{}))
             selectionChanged(false);
@@ -369,18 +411,26 @@ void DesktopCollection::press(int x,int y,bool twice,bool toggleKey,bool range) 
     }
 }
 bool DesktopCollection::cancelPress() {
-    const bool active=interaction_.pressed || thumbInset_>=0;
+    const bool active=interaction_.pressed || thumbInset_>=0 || cellSelection.dragging;
+    cellSelection.dragging=false;
     thumbInset_=-1; interaction_.cancel();
     if (active) redraw();
     return active;
 }
 void DesktopCollection::release(int x,int y) {
     thumbInset_=-1;
+    if (cellSelection.dragging) { move(y,x); cellSelection.dragging=false; return; }
     if (!interaction_.pressed) return;
     if (interaction_.release(*this,hitTree(x,y),tree_.nodes,tree_.index)) selectionChanged(false);
     else redraw();
 }
 void DesktopCollection::move(int y,int x) {
+    if (cellSelection.dragging) {
+        auto col=columnAt(x);
+        int pos=y<header() ? first_-1 : first_+(y-header())/line_;
+        if (count()) selectCell(std::clamp(pos,0,count()-1),col<0 ? int(table_.columns.size())-1 : col,true);
+        return;
+    }
     if (interaction_.pressed) {
         const auto old=interaction_.target;
         interaction_.move(hitTree(x,y),x,y,std::max(3,line_/5));
@@ -405,6 +455,7 @@ void DesktopCollection::key(TileKey k,bool range) {
     int pos=position(selected_);
     if (k==TileKey::enter) {if (selected_>=0 && activated) activated(); return;}
     if (k==TileKey::left || k==TileKey::right) {
+        if (ranges()) { selectCell(pos,cellSelection.column+(k==TileKey::left?-1:1),range); return; }
         if (type_!=Type::tree) {scroll(0,k==TileKey::left?-1:1); return;}
         if (selected_<0) return;
         bool right=k==TileKey::right;
@@ -418,6 +469,7 @@ void DesktopCollection::key(TileKey k,bool range) {
     else if (k==TileKey::end) pos=count()-1;
     else pos+=(k==TileKey::down ? 1 : k==TileKey::up ? -1 : k==TileKey::pageUp ? -page() : page());
     const int row=rowAt(std::clamp(pos,0,count()-1));
+    if (ranges()) { selectCell(row,cellSelection.column,range); return; }
     if (range && interaction_.options) {
         if (interaction_.choose(rowToken(row),false,true,visibleIds())) selectionChanged(true);
     } else userSelect(row);
@@ -430,10 +482,13 @@ void DesktopCollection::paint(const TilePainter& p,const Palette& colors,bool fo
             int w=std::max(1L,std::lround(table_.columns[col].width*scale_));
             if (x+w>0) {
                 auto cell=describeCell(table_,row,col);
-                if (cell.background && row!=selected_) p.fill({int(x),y,w,line_},*cell.background);
+                const bool highlighted=ranges() && cellSelection.range().contains(row,col);
+                if (highlighted) p.fill({int(x),y,w,line_},colors.selection);
+                else if (cell.background && (ranges() || row!=selected_)) p.fill({int(x),y,w,line_},*cell.background);
                 auto text=row<0 ? table_.columns[col].title : table_.cell(row,col);
                 if (cell.kind==CellKind::check) text=text==L"1" ? L"\u2611" : L"\u2610";
-                p.text({int(x)+3,y,std::max(0,w-6),line_},text,row==selected_ ? ink : cell.foreground.value_or(ink));
+                p.text({int(x)+3,y,std::max(0,w-6),line_},text,
+                       highlighted ? colors.onSelection : !ranges() && row==selected_ ? ink : cell.foreground.value_or(ink));
             }
             x+=w;
         }
@@ -441,7 +496,7 @@ void DesktopCollection::paint(const TilePainter& p,const Palette& colors,bool fo
     if (type_==Type::table) {p.fill({0,0,width_,line_},colors.surface); cells(-1,0,colors.text);}
     for (int pos=first_,y=header();pos<count() && y<height_;++pos,y+=line_) {
         const int row=rowAt(pos);
-        bool sel=interaction_.options ? interaction_.contains(rowToken(row)) : row==selected_;
+        bool sel=interaction_.options ? interaction_.contains(rowToken(row)) : !ranges() && row==selected_;
         Color bg=sel ? colors.selection : colors.background, ink=sel ? colors.onSelection : colors.text;
         if (sel) p.fill({0,y,width_,line_},bg);
         if (type_==Type::table) {cells(row,y,ink); continue;}

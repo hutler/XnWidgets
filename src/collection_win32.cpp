@@ -92,6 +92,8 @@ bool Collection::sizeImages(const TreeItems& tree, int pixels) {
 bool Collection::initialize(HWND window, Widget& w) {
     window_ = window;
     widget_ = &w;
+    cells_.owner=owner;
+    cells_.control=w.id;
     if (w.type == Type::tree) {
         interaction_.options=w.treeOptions;
         if (!w.nodes || !tree_.prepare(std::make_shared<std::vector<TreeNode>>(*w.nodes),bool(w.treeOptions)) ||
@@ -293,6 +295,137 @@ void Collection::cancelPress() {
     if (GetCapture()==window_) ReleaseCapture();
 }
 
+namespace {
+void writeClipboard(HWND window,const std::wstring& value) {
+    const size_t bytes=(value.size()+1)*sizeof(wchar_t);
+    HGLOBAL memory=GlobalAlloc(GMEM_MOVEABLE,bytes);
+    if (!memory) return;
+    if (auto* data=GlobalLock(memory)) {
+        CopyMemory(data,value.c_str(),bytes);
+        GlobalUnlock(memory);
+        if (OpenClipboard(window)) {
+            if (EmptyClipboard() && SetClipboardData(CF_UNICODETEXT,memory)) memory=nullptr;
+            CloseClipboard();
+        }
+    }
+    if (memory) GlobalFree(memory);
+}
+std::optional<std::wstring> readClipboard(HWND window) {
+    if (!OpenClipboard(window)) return {};
+    std::optional<std::wstring> text;
+    if (auto memory=GetClipboardData(CF_UNICODETEXT)) {
+        const auto size=GlobalSize(memory)/sizeof(wchar_t);
+        if (auto data=static_cast<const wchar_t*>(GlobalLock(memory))) {
+            const auto length=wcsnlen(data,size);
+            if (length<size && length<=16*1024*1024) text.emplace(data,length);
+            GlobalUnlock(memory);
+        }
+    }
+    CloseClipboard();
+    return text;
+}
+}
+
+void Collection::selectCell(int row,int col,bool extend) {
+    if (row<0 || row>=count_ || col<0 || col>=int(widget_->table->columns.size())) return;
+    const bool notify=row!=selected();
+    cells_.point(row,col,extend);
+    if (notify) selectRow(row);
+    RECT area{},r{};
+    GetClientRect(window_,&area);
+    if (ListView_GetSubItemRect(window_,row,col,LVIR_BOUNDS,&r)) {
+        const int w=ListView_GetColumnWidth(window_,col);
+        if (r.left<0 || r.left+w>area.right)
+            ListView_Scroll(window_,r.left<0 || w>area.right ? r.left : r.left+w-area.right,0);
+    }
+    InvalidateRect(window_,nullptr,FALSE);
+    if (notify && changed) changed();
+}
+
+bool Collection::tableInput(UINT msg,WPARAM wp,LPARAM lp) {
+    const bool key=msg==WM_KEYDOWN && !field_;
+    const bool ctrl=key && GetKeyState(VK_CONTROL)<0;
+    if (msg==WM_COPY || (ctrl && wp=='C')) {
+        if (auto text=cells_.copy(*widget_->table)) writeClipboard(window_,*text);
+        return true;
+    }
+    if (msg==WM_PASTE || (ctrl && wp=='V')) {
+        auto text=readClipboard(window_);
+        if (text && cells_.paste(*widget_->table,*text)) InvalidateRect(window_,nullptr,FALSE);
+        return true;
+    }
+    if (key && wp==VK_F2 && openCell(cells_.row,cells_.column)) return true;
+    if (key && ((wp>=VK_LEFT && wp<=VK_DOWN) || (wp>=VK_PRIOR && wp<=VK_HOME)) && count_) {
+        int row=cells_.row,col=cells_.column;
+        const int page=std::max(1,ListView_GetCountPerPage(window_));
+        switch (wp) {
+        case VK_LEFT: --col;break;
+        case VK_RIGHT: ++col;break;
+        case VK_UP: --row;break;
+        case VK_DOWN: ++row;break;
+        case VK_HOME: row=0;break;
+        case VK_END: row=count_-1;break;
+        case VK_PRIOR: row=std::max(0,row-page);break;
+        case VK_NEXT: row+=std::min(page,count_-1-std::max(0,row));break;
+        }
+        selectCell(std::clamp(row,0,count_-1),col,GetKeyState(VK_SHIFT)<0);
+        return true;
+    }
+    if (msg==WM_LBUTTONDOWN || (cells_.dragging && msg==WM_MOUSEMOVE)) {
+        LVHITTESTINFO hit{};
+        hit.pt={GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};
+        const int row=ListView_SubItemHitTest(window_,&hit);
+        if (row>=0 && hit.iSubItem>=0) {
+            if (msg==WM_LBUTTONDOWN) {
+                SetFocus(window_);
+                clickTarget_=rowToken(row);
+                cells_.dragging=true;
+                SetCapture(window_);
+            }
+            selectCell(row,hit.iSubItem,msg==WM_MOUSEMOVE || (wp&MK_SHIFT));
+        }
+        return true;
+    }
+    if (cells_.dragging && (msg==WM_LBUTTONUP || msg==WM_CAPTURECHANGED || msg==WM_CANCELMODE ||
+                            msg==WM_KILLFOCUS || (key && wp==VK_ESCAPE))) {
+        cells_.dragging=false;
+        if (GetCapture()==window_) ReleaseCapture();
+        return msg==WM_LBUTTONUP || key;
+    }
+    return false;
+}
+
+void Collection::drawTableRow(NMLVCUSTOMDRAW& draw) const {
+    const int row=int(draw.nmcd.dwItemSpec);
+    if (row<0 || row>=count_) return;
+    const auto& model=*widget_->table;
+    HDC dc=draw.nmcd.hdc;
+    const int saved=SaveDC(dc);
+    SetBkMode(dc,TRANSPARENT);
+    const auto range=cells_.range();
+    for (int col=0;col<int(model.columns.size());++col) {
+        RECT r{};
+        if (!ListView_GetSubItemRect(window_,row,col,LVIR_BOUNDS,&r)) continue;
+        r.right=r.left+ListView_GetColumnWidth(window_,col);
+        if (!RectVisible(dc,&r)) continue;
+        const auto cell=detail::describeCell(model,row,col);
+        const bool picked=range.contains(row,col);
+        auto bg=picked ? GetSysColor(COLOR_HIGHLIGHT) :
+            cell.background ? native(*cell.background) : ListView_GetBkColor(window_);
+        auto ink=picked ? GetSysColor(COLOR_HIGHLIGHTTEXT) :
+            cell.foreground ? native(*cell.foreground) : ListView_GetTextColor(window_);
+        SetDCBrushColor(dc,bg);
+        FillRect(dc,&r,static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+        if (row==cells_.row && col==cells_.column && GetFocus()==window_) DrawFocusRect(dc,&r);
+        auto value=model.cell(row,col);
+        if (cell.kind==CellKind::check) value=value==L"1" ? L"\u2611" : L"\u2610";
+        SetTextColor(dc,ink);
+        InflateRect(&r,-std::max(2L,std::lround(4*columnScale_)),0);
+        DrawTextW(dc,value.c_str(),-1,&r,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+    }
+    RestoreDC(dc,saved);
+}
+
 bool Collection::treeInput(UINT msg,WPARAM wp,LPARAM lp) {
     auto& state=interaction_;
     if (msg==WM_KEYDOWN && wp==VK_F2) return beginRename(selectedTreeId());
@@ -357,6 +490,7 @@ LRESULT CALLBACK Collection::input(HWND w,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR 
         if (msg==WM_GETDLGCODE && lp && wp==VK_ESCAPE && c.interaction_.pressed) return DLGC_WANTMESSAGE;
         if (c.treeInput(msg,wp,lp)) return 0;
     }
+    if (c.widget_->table && c.widget_->table->transfer && c.tableInput(msg,wp,lp)) return 0;
     if (msg==WM_KEYDOWN && wp==VK_F2 && c.widget_->table && c.widget_->table->cells) {
         for (int col=0;col<int(c.widget_->table->columns.size());++col)
             if (c.openCell(c.selected(),col)) return 0;
@@ -515,8 +649,10 @@ bool Collection::setTableRows(TableRows rows) {
     if (!previous->rowIds || !rows.cell) return false;
     auto next = std::make_shared<TableModel>(TableModel::keyed(previous->columns,std::move(rows)));
     next->cells=previous->cells;
+    next->transfer=previous->transfer;
     const auto& ids = *previous->rowIds;
     if (*next->rowIds == ids) {
+        ++cells_.revision;
         widget_->table = std::move(next);
         InvalidateRect(window_,nullptr,FALSE);
         return true;
@@ -539,6 +675,10 @@ bool Collection::setTableRows(TableRows rows) {
         return false;
     }
     tableIndex_.swap(index);
+    if (next->transfer) {
+        if (cells_.dragging && GetCapture()==window_) ReleaseCapture();
+        cells_.point(selection,cells_.column);
+    }
     ListView_SetItemState(window_,-1,0,LVIS_SELECTED | LVIS_FOCUSED);
     if (selection >= 0) ListView_SetItemState(window_,selection,LVIS_SELECTED,LVIS_SELECTED);
     if (focus >= 0) ListView_SetItemState(window_,focus,LVIS_FOCUSED,LVIS_FOCUSED);
@@ -699,6 +839,10 @@ void Collection::select(int index) {
         InvalidateRect(window_,nullptr,FALSE);
     }
     selectRow(index);
+    if (widget_->table && widget_->table->transfer) {
+        cells_.point(selected(),cells_.column);
+        InvalidateRect(window_,nullptr,FALSE);
+    }
 }
 
 bool Collection::revealParents(int index) {
@@ -744,6 +888,12 @@ LRESULT Collection::notify(NMHDR& event) {
             info.clrText=GetSysColor(COLOR_HIGHLIGHTTEXT);
             return CDRF_NEWFONT;
         }
+        return CDRF_DODEFAULT;
+    }
+    if (table && table->transfer && event.code==NM_CUSTOMDRAW) {
+        auto& draw=reinterpret_cast<NMLVCUSTOMDRAW&>(event);
+        if (draw.nmcd.dwDrawStage==CDDS_PREPAINT) return CDRF_NOTIFYITEMDRAW;
+        if (draw.nmcd.dwDrawStage==CDDS_ITEMPREPAINT) { drawTableRow(draw); return CDRF_SKIPDEFAULT; }
         return CDRF_DODEFAULT;
     }
     if (table && table->cells && event.code==NM_CUSTOMDRAW) {
@@ -814,6 +964,10 @@ LRESULT Collection::notify(NMHDR& event) {
 bool Collection::selectionChanged() {
     const int next = selected();
     if (selecting_ || next == last_) return false;
+    if (widget_->table && widget_->table->transfer && next!=cells_.row) {
+        cells_.point(next,cells_.column);
+        InvalidateRect(window_,nullptr,FALSE);
+    }
     last_ = next;
     return true;
 }

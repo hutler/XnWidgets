@@ -1,4 +1,5 @@
 #include "xn/ui.hpp"
+#include "xn/extensions/table_tools.hpp"
 #include "preferences.hpp"
 #include "object_properties.hpp"
 #include "toolbar_icons.hpp"
@@ -182,21 +183,55 @@ Form gallery() {
         return c;
     };
     auto active=std::make_shared<Documents>(std::move(documents));
-    cells->commit=[active](Id key,int col,const std::wstring& draft)->std::wstring {
-        auto row=::document(*active->edits,key);
-        if (col==1) {
-            if (draft.find_first_not_of(L" \t")==std::wstring::npos) return L"Введите имя документа";
-            row.name=draft;
-        } else row.draft=draft==L"Черновик";
-        (*active->edits)[key]=std::move(row);
+    auto validate=[](int col,const std::wstring& value)->std::wstring {
+        if (col==1 && value.find_first_not_of(L" \r\n\t")==std::wstring::npos) return L"Введите имя документа";
+        return {};
+    };
+    auto apply=[](DocumentEdits& edits,Id key,int col,const std::wstring& value) {
+        auto row=::document(edits,key);
+        if (col==1) row.name=value;
+        else row.draft=value==L"Черновик";
+        edits[key]=std::move(row);
+    };
+    cells->commit=[active,validate,apply](Id key,int col,const std::wstring& draft)->std::wstring {
+        if (auto error=validate(col,draft); !error.empty()) return error;
+        apply(*active->edits,key,col,draft);
         return {};
     };
     model.cells=cells;
+    xn::table_tools::Options transfer;
+    transfer.validate=[validate](const auto& cell){return validate(cell.column,cell.value);};
+    transfer.commit=[active,apply](const auto& edits)->std::optional<xn::table_tools::Error> {
+        auto next=*active->edits;
+        for (const auto& e:edits) apply(next,e.id,e.column,e.value);
+        active->edits->swap(next);
+        return {};
+    };
+    transfer.onPaste=[](FormView& view,Id,const xn::table_tools::Result& result) {
+        if (result.error) {
+            const auto& e=*result.error;
+            auto message=L"Нет изменений · строка "+std::to_wstring(e.row+1)+L", столбец "+std::to_wstring(e.column+1);
+            if (e.message==L"Select a value") message+=L" · «Черновик» или «Готов»";
+            else if (e.message==L"Read-only cell") message+=L" · только чтение";
+            else if (e.message==L"Введите имя документа") message+=L" · "+e.message;
+            else message+=L" · проверьте диапазон TSV";
+            view.setText(status,message);
+        } else {
+            const auto r=result.range;
+            view.setText(status,L"Вставлено "+std::to_wstring(r.bottom-r.top+1)+L" × "+std::to_wstring(r.right-r.left+1));
+        }
+    };
+    xn::table_tools::enable(model,std::move(transfer));
     auto table = tableView(records, std::move(model), 0);
     table.text = L"Документы";
+#ifdef __APPLE__
+    auto hint=label(L"Shift + стрелки    ⌘C / ⌘V");
+#else
+    auto hint=label(L"Shift + стрелки    Ctrl+C / Ctrl+V");
+#endif
     auto collections = column({grid(2, {column({label(L"&Категории"), std::move(list)}, 4),
                                         column({label(L"&Папки"), std::move(tree)}, 4)}),
-                               label(L"&Документы"), std::move(table),
+                               row({label(L"&Документы"),space(),std::move(hint)}), std::move(table),
                                flow({button(addRecord,L"Добавить…"),button(editRecord,L"Изменить…"),
                                      button(deleteRecord,L"Удалить")})}, 7);
     BoxLayout inset;
