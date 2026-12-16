@@ -24,7 +24,7 @@ int main() {
                 };
                 NSLog(@"cell phase=%d responder=%@ children=%@",phase,main.firstResponder,table.subviews);
                 auto* clipboard=NSPasteboard.generalPasteboard;
-                auto expect=[&](NSString* text) {
+                auto expect=^(NSString* text) {
                     auto* got=[clipboard stringForType:NSPasteboardTypeString];
                     if (![got isEqual:text]) { NSLog(@"TSV expected %@, got %@",text,got); traversed=false; }
                 };
