@@ -1,5 +1,7 @@
 # A multi-select object tree
 
+For an editable tree in a form with integer node IDs, see [TreeView](tree-view.md). Use `KeyedTree` for a standalone surface with string keys.
+
 Link `xn_keyed_tree` and `xn_workspace`. Include `<xn/keyed_tree.hpp>` and `<xn/dock.hpp>`. Keep the tree at the same address for the duration of the workspace. Its keys are application strings, so a GUID can be used without narrowing it to a widget ID.
 
 ```cpp

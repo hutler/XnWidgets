@@ -51,7 +51,7 @@ inline constexpr Example examples[]={
         L"Откройте демо, измените текст и перетащите вкладку. Нажмите крестик и Esc."},
     {menus,windows,L"Команды","XnStudioMenus",L"commands palette меню menu контекстное палитра ctrl+p document документ ctrl+2",
         L"Ctrl+2 открывает документ для чтения. Ctrl+1 возвращает редактирование. Ctrl+P открывает палитру."},
-    {docking,windows,L"Докинг","XnWidgets",L"dock workspace сцена окна вкладки иерархия панель монитор",
+    {docking,windows,L"Докинг","XnWidgets",L"dock workspace сцена окна вкладки иерархия панель монитор treeView F2 rename переименовать перенос Ctrl Shift",
         L"Отстыкуйте панель и потяните вкладку обратно к цели."},
     {colors,editors,L"Градиент","XnCurveStudio",L"gradient rgba цвет прозрачность",
         L"Меняйте положение и цвет маркеров градиента."},

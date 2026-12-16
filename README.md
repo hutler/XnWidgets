@@ -20,7 +20,7 @@ XnWidgets is an AI-first C++17 library for building native desktop tools. A codi
 - **Multi-window docking.** Drag panels between windows and monitors with drop previews. Restore tabs, split sizes, floating windows and hidden panels after a restart. [Docking guide](docs/docking.md)
 - **Forms and widgets.** Compose rows, columns, fixed-column grids and wrapping rows inside tabs, scroll areas and collapsible sections. Resize adjacent panes with a standalone splitter. Edit text, numbers, selections and colors in standalone windows or dock panels. [Settings](examples/settings.cpp) · [Splitter](examples/splitter.cpp)
 - **Property inspectors and virtual tables.** Organize properties in collapsible categories, choose a layer for [multiple objects](docs/multi-edit.md), undo the group with Ctrl+Z and restore the tree position when reopening a tool. Query visible table cells on demand and update rows by stable ID. [Object Inspector](examples/object-inspector) · [100,000-row gallery](examples/gallery.cpp)
-- **Asset tiles and object trees.** Double-click a tile’s name to rename it or its preview to open the asset. Browse on-demand thumbnails, box-select tiles and drag the group. Stable IDs preserve selection when the list changes. Object trees also support moving several nodes together. [Asset tiles](docs/asset-tiles.md) · [Object trees](docs/keyed-tree.md)
+- **Asset tiles and object trees.** Double-click a tile’s name to rename it or its preview to open the asset. Browse on-demand thumbnails, box-select tiles and drag the group. Stable IDs preserve selection when the list changes. Select a range in a [form tree](docs/tree-view.md), drag it into a branch or press F2 to rename a node. [Asset tiles](docs/asset-tiles.md) · [Object trees](docs/keyed-tree.md)
 - **Editor extensions.** Build nested node graphs, move and trim sequencer clips, edit Bézier curves and gradients, or drag range handles. [Nodes and sequencer](docs/editor-extensions.md) · [Curve Studio](docs/curve-tools.md)
 - **Engine viewports and 3D handles.** Embed a native render target that survives undocking. Add translation, rotation and scale handles to an engine-owned viewport. [Viewport lifecycle](docs/native-viewport.md) · [3D gizmos](docs/engine-gizmo.md)
 - **Themes and skins.** Set colors and per-widget styles, or supply artwork for buttons, fields and dock tabs. The bundled Cobalt skin runs on all three platforms. [Skin authoring guide](extensions/skins/README.md)
@@ -77,7 +77,8 @@ The [platform readiness assessment](docs/platform-readiness.md) describes the te
 | Search available actions by caption, alias or section | `xn_command_palette` | [Command palette](docs/command-palette.md) |
 | Inspect and drive selected actions by stable ID | `xn_automation` | [Local automation](docs/automation.md) |
 | Cache tile previews within a pixel memory budget | `xn_thumbnails` | [Thumbnail queue and lifetime](docs/thumbnails.md) |
-| Multi-select object tree and application-controlled drag/drop | `xn_keyed_tree` | [Cross-platform keyed tree](docs/keyed-tree.md) |
+| Editable form tree with integer IDs and validated group moves | `xn_ui` | [Form trees](docs/tree-view.md) |
+| Multi-select object tree with string keys and application-controlled drag/drop | `xn_keyed_tree` | [Cross-platform keyed tree](docs/keyed-tree.md) |
 | Document undo and redo | `xn_history` | [Inspector walkthrough](docs/build-a-dockable-inspector.md) and [editor gestures](examples/tools.cpp) |
 | Vector shapes on a canvas | `xn_drawing` | [Drawing and overlays](docs/input-and-testing.md#draw-an-overlay-or-a-shape) |
 | In-memory forms and raster tests | `xn_testing` | [Test sessions](tests/public_api.cpp) |
@@ -116,7 +117,7 @@ Use **Ctrl+F** to search in Russian or English, or **Ctrl+P** for the command pa
 | `XnSplitter` | Drag a divider independently of the docking system. |
 | `XnTools` | In **Граф**, double-click **Обработка** to edit the signal chain inside. Click **Назад** or press Backspace to return. Right-click to add a node at either level. In **Секвенсер**, drag a clip by its center to move it or by its ends to trim it. |
 | `XnNotes` | On any platform, dock **Сведения** beside **Черновик**. Select part of the title, drag the tab out and keep typing. Move the floating window, close the main window and relaunch to restore its position. **Вид → Сведения** also remembers a hidden panel. Note text and title live for the current session. |
-| `XnWidgets` | In **Иерархия**, select **Сцена** to add a top-level object or select an object to add a child. Use **Добавить**, **Переименовать…** and **Удалить** to edit the tree. Open **Инспектор** to edit the same object's name, scale, visibility and color. Edits live for the current session. |
+| `XnWidgets` | In **Иерархия**, click **Платформа** and Ctrl-click **Точка старта** (⌘ on Mac). Drag either selected row onto **Окружение**. Shift-click selects a range. Select one row and press **F2** to rename it, **Enter** to accept or **Esc** to cancel. Check the name in **Инспектор**. Edits live for the current session. |
 
 ## Build from source
 

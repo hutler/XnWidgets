@@ -2,7 +2,7 @@
 
 #include "xn/ui.hpp"
 #include "theme_win32.hpp"
-#include "table_editor.hpp"
+#include "tree_interaction.hpp"
 #include <commctrl.h>
 #include <atomic>
 #include <unordered_map>
@@ -10,7 +10,7 @@
 namespace xn::ui::win32 {
 inline bool isCollection(Type type) { return type == Type::list || type == Type::tree || type == Type::table; }
 
-class CollectionPeer {
+class CollectionPeer : public TreeView {
 public:
     virtual ~CollectionPeer() = default;
     virtual bool initialize(HWND window, Widget& widget) = 0;
@@ -31,13 +31,19 @@ public:
     virtual Id selectionToken() const = 0;
     virtual void arrange(double scale) = 0;
     virtual void applyColors(const ControlPaint& colors, bool highContrast) = 0;
-    std::function<void()> activated;
+    std::function<void()> activated,changed;
+    virtual TreeView* treeView()=0;
 };
 using CollectionFactory = std::unique_ptr<CollectionPeer> (*)();
 inline std::atomic<CollectionFactory> collectionFactory{nullptr};
 
 class Collection final : public CollectionPeer {
 public:
+    bool setNodes(std::vector<TreeNode> nodes) override { return setTreeNodes(std::move(nodes)); }
+    TreeView* treeView() override { return interaction_.options ? this : nullptr; }
+    std::vector<Id> selectedIds() const override { return interaction_.ids(tree_.byId); }
+    bool selectIds(const std::vector<Id>& ids) override;
+    bool beginRename(Id id) override;
     ~Collection() override;
     bool initialize(HWND window, Widget& widget) override;
     bool setTreeNodes(std::vector<TreeNode> nodes) override;
@@ -58,10 +64,20 @@ public:
     void arrange(double scale) override;
     void applyColors(const ControlPaint& colors, bool highContrast) override;
 private:
+    detail::TreeInteraction interaction_;
+    std::vector<Id> visibleIds() const;
+    void syncPrimary(bool notify);
+    bool revealParents(int row);
+    void selectRow(int row);
+    void cancelPress();
+    bool treeInput(UINT msg,WPARAM wp,LPARAM lp);
     detail::TableEditor edit_;
     HWND field_=nullptr, note_=nullptr;
     bool composing_=false;
     bool openCell(int row,int column);
+    bool releasing_=false;
+    bool createEditor();
+    void placeEditor(RECT r,RECT area,int width);
     void positionCell(bool reveal);
     void endCell(bool restore);
     void commitCell(int step);

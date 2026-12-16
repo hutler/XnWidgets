@@ -19,6 +19,12 @@ Widget treeView(Id id, std::vector<TreeNode> nodes, int selected) {
     return result;
 }
 
+Widget treeView(Id id, std::vector<TreeNode> nodes, int selected, TreeOptions options) {
+    auto result=treeView(id,std::move(nodes),selected);
+    result.treeOptions=std::make_shared<TreeOptions>(std::move(options));
+    return result;
+}
+
 Widget tableView(Id id, TableModel model, int selected) {
     detail::enableCollections();
     Widget result{Type::table, id};

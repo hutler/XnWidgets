@@ -93,7 +93,8 @@ bool Collection::initialize(HWND window, Widget& w) {
     window_ = window;
     widget_ = &w;
     if (w.type == Type::tree) {
-        if (!w.nodes || !tree_.prepare(std::make_shared<std::vector<TreeNode>>(*w.nodes),false) ||
+        interaction_.options=w.treeOptions;
+        if (!w.nodes || !tree_.prepare(std::make_shared<std::vector<TreeNode>>(*w.nodes),bool(w.treeOptions)) ||
             !tree_.insert(window_,TVI_ROOT,tree_.roots)) return false;
         w.nodes = tree_.nodes;
         count_ = static_cast<int>(w.nodes->size());
@@ -131,7 +132,8 @@ int Collection::hit(POINT point) const {
         TVHITTESTINFO info{};
         info.pt=point;
         auto item=TreeView_HitTest(window_,&info);
-        return (info.flags&TVHT_ONITEM) ? indexOf(item) : -1;
+        const UINT mask=TVHT_ONITEM | (interaction_.options ? TVHT_ONITEMRIGHT : 0);
+        return (info.flags&mask) ? indexOf(item) : -1;
     }
     LVHITTESTINFO info{};
     info.pt=point;
@@ -140,6 +142,18 @@ int Collection::hit(POINT point) const {
 
 bool Collection::openCell(int row,int column) {
     if (field_ || !edit_.begin(*widget_->table,row,column)) return false;
+    return createEditor();
+}
+
+bool Collection::beginRename(Id id) {
+    const int row=tree_.index(id);
+    if (field_ || row<0 || !IsWindowVisible(window_) || !IsWindowEnabled(window_) ||
+        !interaction_.beginName(edit_,id,(*tree_.nodes)[row].text)) return false;
+    if (!revealParents(row)) { edit_.cancel(); return false; }
+    return createEditor();
+}
+
+bool Collection::createEditor() {
     auto kind=edit_.cell.kind;
     bool combo=kind==CellKind::choice, check=kind==CellKind::check;
     DWORD style=WS_CHILD|WS_VISIBLE|(combo ? CBS_DROPDOWNLIST|WS_VSCROLL : check ? BS_AUTOCHECKBOX : ES_AUTOHSCROLL);
@@ -155,16 +169,31 @@ bool Collection::openCell(int row,int column) {
         }
     } else if (check) SendMessageW(field_,BM_SETCHECK,edit_.value==L"1" ? BST_CHECKED : BST_UNCHECKED,0);
     positionCell(true);
+    if (!field_) return false;
     SetFocus(field_);
     if (!combo && !check) SendMessageW(field_,EM_SETSEL,0,-1);
     return true;
 }
 void Collection::positionCell(bool reveal) {
     if (!field_) return;
+    RECT area{};
+    GetClientRect(window_,&area);
+    if (interaction_.options) {
+        const int row=tree_.index(edit_.id);
+        if (row<0 || !tree_.handles[row]) { endCell(true); return; }
+        const auto item=tree_.handles[row];
+        if (reveal) TreeView_EnsureVisible(window_,item);
+        RECT label{};
+        if (!TreeView_GetItemRect(window_,item,&label,TRUE) || label.bottom<=0 || label.top>=area.bottom) {
+            endCell(true); return;
+        }
+        label.left=std::clamp<LONG>(label.left,0,std::max(0L,area.right-60));
+        placeEditor(label,area,std::max(1L,area.right-label.left-2));
+        return;
+    }
     auto it=tableIndex_.find(edit_.id);
     if (it==tableIndex_.end()) {endCell(true);return;}
-    RECT r{},area{};
-    GetClientRect(window_,&area);
+    RECT r{};
     if (reveal) ListView_EnsureVisible(window_,it->second,FALSE);
     if (!ListView_GetSubItemRect(window_,it->second,edit_.column,LVIR_BOUNDS,&r)) return;
     const int width=ListView_GetColumnWidth(window_,edit_.column);
@@ -172,6 +201,9 @@ void Collection::positionCell(bool reveal) {
         ListView_Scroll(window_,r.left<0 || width>area.right ? r.left : r.left+width-area.right,0);
         ListView_GetSubItemRect(window_,it->second,edit_.column,LVIR_BOUNDS,&r);
     }
+    placeEditor(r,area,width);
+}
+void Collection::placeEditor(RECT r,RECT area,int width) {
     const int h=r.bottom-r.top;
     SetWindowPos(field_,HWND_TOP,r.left,r.top,width,edit_.cell.kind==CellKind::choice ? 8*h : h,SWP_NOACTIVATE);
     if (!edit_.error.empty()) {
@@ -198,6 +230,13 @@ void Collection::commitCell(int step) {
     std::wstring draft(GetWindowTextLengthW(field_)+1,L'\0');
     draft.resize(GetWindowTextW(field_,draft.data(),int(draft.size())));
     if (edit_.cell.kind==CellKind::check) draft=SendMessageW(field_,BM_GETCHECK,0,0)==BST_CHECKED ? L"1" : L"0";
+    if (interaction_.options) {
+        if (!edit_.submit(draft)) {positionCell(true);return;}
+        setTreeText(id,std::move(draft));
+        endCell(true);
+        if (step) SendMessageW(GetAncestor(window_,GA_ROOT),WM_NEXTDLGCTL,step<0,FALSE);
+        return;
+    }
     if (!edit_.submit(std::move(draft))) {positionCell(true);return;}
     endCell(true);
     refreshTableRow(id);
@@ -228,9 +267,96 @@ LRESULT CALLBACK Collection::cellProc(HWND w,UINT msg,WPARAM wp,LPARAM lp,UINT_P
     return DefSubclassProc(w,msg,wp,lp);
 }
 
+std::vector<Id> Collection::visibleIds() const {
+    std::vector<Id> ids;
+    for (auto item=TreeView_GetRoot(window_);item;item=TreeView_GetNextVisible(window_,item))
+        ids.push_back(rowToken(indexOf(item)));
+    return ids;
+}
+
+void Collection::syncPrimary(bool notify) {
+    selectRow(tree_.index(interaction_.primary));
+    InvalidateRect(window_,nullptr,FALSE);
+    if (notify && changed) changed();
+}
+
+bool Collection::selectIds(const std::vector<Id>& ids) {
+    if (!interaction_.select(ids,tree_.byId)) return false;
+    cancelPress();
+    syncPrimary(false);
+    return true;
+}
+
+void Collection::cancelPress() {
+    interaction_.cancel();
+    TreeView_SelectDropTarget(window_,nullptr);
+    if (GetCapture()==window_) ReleaseCapture();
+}
+
+bool Collection::treeInput(UINT msg,WPARAM wp,LPARAM lp) {
+    auto& state=interaction_;
+    if (msg==WM_KEYDOWN && wp==VK_F2) return beginRename(selectedTreeId());
+    if (msg==WM_KEYDOWN && (wp==VK_UP || wp==VK_DOWN) && GetKeyState(VK_SHIFT)<0 && state.options->multiple) {
+        auto item=TreeView_GetSelection(window_);
+        if (!item) return false;
+        auto next=wp==VK_UP ? TreeView_GetPrevVisible(window_,item) : TreeView_GetNextVisible(window_,item);
+        if (next && state.choose(rowToken(indexOf(next)),false,true,visibleIds())) syncPrimary(true);
+        return true;
+    }
+    if (msg==WM_LBUTTONDOWN) {
+        const int x=GET_X_LPARAM(lp),y=GET_Y_LPARAM(lp);
+        const Id key=rowToken(hit({x,y}));
+        if (!key) return false; // Native expansion buttons and empty space.
+        SetFocus(window_);
+        clickTarget_=key;
+        const bool range=(wp&MK_SHIFT)!=0;
+        const bool update=state.press(key,x,y,(wp&MK_CONTROL)!=0,range,range?visibleIds():std::vector<Id>{});
+        SetCapture(window_);
+        if (update) syncPrimary(true);
+        return true;
+    }
+    if (!state.pressed) return false;
+    if (msg==WM_CANCELMODE || (msg==WM_CAPTURECHANGED && !releasing_) || msg==WM_KILLFOCUS ||
+        (msg==WM_KEYDOWN && wp==VK_ESCAPE)) {
+        cancelPress();
+        return msg==WM_KEYDOWN;
+    }
+    if (msg!=WM_MOUSEMOVE && msg!=WM_LBUTTONUP) return false;
+    const int x=GET_X_LPARAM(lp),y=GET_Y_LPARAM(lp);
+    const Id key=rowToken(hit({x,y}));
+    if (msg==WM_MOUSEMOVE) {
+        const Id old=state.target;
+        state.move(key,x,y,GetSystemMetricsForDpi(SM_CXDRAG,GetDpiForWindow(window_)));
+        if (old!=state.target) {
+            int row=tree_.index(state.target);
+            TreeView_SelectDropTarget(window_,row<0 ? nullptr : tree_.handles[row]);
+        }
+        return true;
+    }
+    TreeView_SelectDropTarget(window_,nullptr);
+    // End capture before validation. A callback can replace the entire snapshot.
+    releasing_=true;
+    if (GetCapture()==window_) ReleaseCapture();
+    releasing_=false;
+    if (state.release(*this,key,*tree_.nodes,tree_.byId)) syncPrimary(true);
+    return true;
+}
+
 LRESULT CALLBACK Collection::input(HWND w,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR id,DWORD_PTR data) {
     auto& c=*reinterpret_cast<Collection*>(data);
     if (msg==WM_NCDESTROY) {c.field_=c.note_=nullptr;RemoveWindowSubclass(w,input,id);}
+    if (c.interaction_.options) {
+        if (msg==WM_CTLCOLOREDIT && reinterpret_cast<HWND>(lp)==c.field_) {
+            HDC dc=reinterpret_cast<HDC>(wp);
+            const auto bg=TreeView_GetBkColor(w);
+            SetTextColor(dc,TreeView_GetTextColor(w));
+            SetBkColor(dc,bg);
+            SetDCBrushColor(dc,bg);
+            return reinterpret_cast<LRESULT>(GetStockObject(DC_BRUSH));
+        }
+        if (msg==WM_GETDLGCODE && lp && wp==VK_ESCAPE && c.interaction_.pressed) return DLGC_WANTMESSAGE;
+        if (c.treeInput(msg,wp,lp)) return 0;
+    }
     if (msg==WM_KEYDOWN && wp==VK_F2 && c.widget_->table && c.widget_->table->cells) {
         for (int col=0;col<int(c.widget_->table->columns.size());++col)
             if (c.openCell(c.selected(),col)) return 0;
@@ -511,6 +637,10 @@ bool Collection::setTreeNodes(std::vector<TreeNode> nodes) {
     for (int i = previous; i >= 0 && selection < 0; i = old[i].parent)
         selection = next.index(old[i].id);
 
+    if (interaction_.options) {
+        Id fallback=selection<0 ? 0 : rows[selection].id;
+        selection=next.index(interaction_.survivor(next.byId,fallback));
+    }
     std::vector<bool> expanded(rows.size()), visible(rows.size());
     for (size_t i = 0; i < old.size(); ++i) {
         const int to = next.index(old[i].id);
@@ -533,6 +663,11 @@ bool Collection::setTreeNodes(std::vector<TreeNode> nodes) {
     if (ok) ok = next.materializeExpanded(window_,expanded);
     if (ok) ok = sizeImages(next, imageSize_ ? imageSize_ : 16);
     if (ok) {
+        if (interaction_.options) {
+            cancelPress();
+            interaction_.reconcile(next.byId,selection<0 ? 0 : rows[selection].id);
+        }
+        selecting_=true;
         // All fallible item and icon creation finished. Retire the old native roots.
         for (int root : tree_.roots) TreeView_DeleteItem(window_,tree_.handles[root]);
         tree_ = std::move(next);
@@ -542,6 +677,7 @@ bool Collection::setTreeNodes(std::vector<TreeNode> nodes) {
             if (expanded[i] && !tree_.children[i].empty()) TreeView_Expand(window_,tree_.handles[i],TVE_EXPAND);
         TreeView_SelectItem(window_,selection < 0 ? nullptr : tree_.handles[selection]);
         last_ = pendingSelection ? -2 : selected();
+        selecting_=false;
     } else {
         for (int root : next.roots) if (next.handles[root]) TreeView_DeleteItem(window_,next.handles[root]);
     }
@@ -551,23 +687,36 @@ bool Collection::setTreeNodes(std::vector<TreeNode> nodes) {
     if (top) TreeView_SelectSetFirstVisible(window_,top);
     if (GetScrollPos(window_,SB_HORZ) != horizontal)
         SendMessageW(window_,WM_HSCROLL,MAKEWPARAM(SB_THUMBPOSITION,horizontal),0);
+    if (ok && field_) positionCell(false);
     if (redraw) RedrawWindow(window_,nullptr,nullptr,RDW_INVALIDATE | RDW_FRAME | RDW_ERASE);
     return ok;
 }
 
 void Collection::select(int index) {
+    if (interaction_.options) {
+        cancelPress();
+        interaction_.single(rowToken(index));
+        InvalidateRect(window_,nullptr,FALSE);
+    }
+    selectRow(index);
+}
+
+bool Collection::revealParents(int index) {
+    std::vector<int> parents;
+    for (int p=(*tree_.nodes)[index].parent;p>=0;p=(*tree_.nodes)[p].parent) parents.push_back(p);
+    for (auto it=parents.rbegin();it!=parents.rend();++it) {
+        if (!TreeView_GetChild(window_,tree_.handles[*it]) &&
+            !tree_.insert(window_,tree_.handles[*it],tree_.children[*it])) return false;
+        TreeView_Expand(window_,tree_.handles[*it],TVE_EXPAND);
+    }
+    return tree_.handles[index]!=nullptr;
+}
+
+void Collection::selectRow(int index) {
     if (index < 0 || index >= count_) index = -1;
     selecting_ = true;
     if (widget_->type == Type::tree) {
-        if (index >= 0) {
-            std::vector<int> parents;
-            for (int p = (*widget_->nodes)[index].parent; p >= 0; p = (*widget_->nodes)[p].parent)
-                parents.push_back(p);
-            for (auto it = parents.rbegin(); it != parents.rend(); ++it) {
-                if (!TreeView_GetChild(window_, tree_.handles[*it])) tree_.insert(window_, tree_.handles[*it], tree_.children[*it]);
-                TreeView_Expand(window_, tree_.handles[*it], TVE_EXPAND);
-            }
-        }
+        if (index>=0) revealParents(index);
         TreeView_SelectItem(window_, index < 0 ? nullptr : tree_.handles[index]);
     } else {
         ListView_SetItemState(window_, -1, 0, LVIS_SELECTED | LVIS_FOCUSED);
@@ -582,6 +731,21 @@ void Collection::select(int index) {
 
 LRESULT Collection::notify(NMHDR& event) {
     auto& table=widget_->table;
+    if (interaction_.options && !selecting_ && event.code==TVN_SELCHANGEDW) {
+        interaction_.single(selectedTreeId());
+        InvalidateRect(window_,nullptr,FALSE);
+    }
+    if (interaction_.options && event.code==NM_CUSTOMDRAW) {
+        auto& info=reinterpret_cast<NMTVCUSTOMDRAW&>(event);
+        if (info.nmcd.dwDrawStage==CDDS_PREPAINT) return CDRF_NOTIFYITEMDRAW;
+        if (info.nmcd.dwDrawStage==CDDS_ITEMPREPAINT &&
+            interaction_.contains(rowToken(int(info.nmcd.lItemlParam)))) {
+            info.clrTextBk=GetSysColor(COLOR_HIGHLIGHT);
+            info.clrText=GetSysColor(COLOR_HIGHLIGHTTEXT);
+            return CDRF_NEWFONT;
+        }
+        return CDRF_DODEFAULT;
+    }
     if (table && table->cells && event.code==NM_CUSTOMDRAW) {
         auto& info=reinterpret_cast<NMLVCUSTOMDRAW&>(event);
         if (info.nmcd.dwDrawStage==CDDS_PREPAINT) return CDRF_NOTIFYITEMDRAW;

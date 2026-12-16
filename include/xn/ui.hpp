@@ -122,6 +122,29 @@ struct TreeNode {
     Id id = 0; // For an updatable tree, give every node a unique positive ID. Parent is still a row index.
 };
 
+class TreeView;
+// Optional gestures for a fully keyed tree. The application owns the document.
+struct TreeOptions {
+    bool multiple = false;
+    std::function<bool(Id)> canRename;
+    // Commit the name and return an empty string on success. An error keeps the editor open.
+    std::function<std::wstring(Id,const std::wstring&)> rename;
+    // Pure validation, then one transaction for the entire selection in snapshot order.
+    // Rejecting a drop does not change the tree. Publish the accepted snapshot with TreeView::setNodes.
+    std::function<bool(const std::vector<Id>&,Id)> allowDrop;
+    std::function<void(TreeView&,const std::vector<Id>&,Id)> onDrop;
+};
+class TreeView {
+public:
+    virtual ~TreeView() = default;
+    // Same silent snapshot update as FormView::setTreeNodes, usable inside onDrop.
+    virtual bool setNodes(std::vector<TreeNode> nodes) = 0;
+    virtual std::vector<Id> selectedIds() const = 0;
+    // Silent. The last input ID becomes the current item and the range anchor.
+    virtual bool selectIds(const std::vector<Id>& ids) = 0;
+    virtual bool beginRename(Id id) = 0;
+};
+
 struct TreeViewport {
     std::vector<Id> expandedIds;
     Id firstVisibleId = 0;
@@ -166,6 +189,7 @@ struct Widget {
     bool mixed = false; // Check boxes only. User input resolves mixed to checked.
     bool clearOnEscape = false; // Clear a nonempty single-line text field before dialog cancellation.
     std::vector<std::shared_ptr<const Icon>> tabIcons;
+    std::shared_ptr<const TreeOptions> treeOptions;
     bool showsIconOnly() const { return iconOnly && icon && icon->rasterFor(1); }
 };
 
@@ -223,6 +247,7 @@ Widget toolbar(std::vector<Command> commands, ToolbarDisplay display, int gap = 
 // a list/table row or tree leaf. Double-clicking a tree branch toggles expansion.
 Widget listBox(Id id, std::vector<std::wstring> values, int selected = -1);
 Widget treeView(Id id, std::vector<TreeNode> nodes, int selected = -1);
+Widget treeView(Id id, std::vector<TreeNode> nodes, int selected, TreeOptions options);
 Widget tableView(Id id, TableModel model, int selected = -1);
 // User selection fires onChange; double-click and Enter fire onAction with the widget ID.
 Widget tileView(Id id, TileItems items, int tileWidth = 128);
@@ -302,6 +327,8 @@ public:
     virtual void closeWithResult(int) { close(); }
     // Borrowed for the lifetime of the mounted form. Use positive widget IDs.
     virtual TileView* tiles(Id) { return nullptr; }
+    // Only for the treeView overload with TreeOptions. Borrowed while mounted.
+    virtual TreeView* tree(Id) { return nullptr; }
 };
 
 struct Form {

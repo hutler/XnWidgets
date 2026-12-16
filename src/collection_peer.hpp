@@ -5,14 +5,14 @@
 namespace xn::ui::detail {
 inline bool isDesktopCollection(Type t) { return t==Type::list || t==Type::tree || t==Type::table; }
 
-class CollectionPeer {
+class CollectionPeer : public TreeView {
 public:
     TableEditor editor;
     virtual std::wstring cellTip(int x,int y) const=0;
     virtual TileRect cellBounds() const=0;
     virtual bool editCell(Id id,int column)=0;
     virtual bool submitCell(std::wstring text,int step)=0;
-    std::function<void()> syncEditor;
+    std::function<void()> syncEditor,openEditor;
     virtual ~CollectionPeer() = default;
     virtual bool initialize(const Widget& w) = 0;
     virtual bool setNodes(std::vector<TreeNode> nodes) = 0;
@@ -27,10 +27,11 @@ public:
     virtual bool restore(const TreeViewport& viewport) = 0;
     virtual void resize(int width,int height,double scale) = 0;
     virtual void scroll(double rows,double columns=0) = 0;
-    virtual void press(int x,int y,bool twice=false) = 0;
-    virtual void move(int y) = 0;
-    virtual void release() = 0;
-    virtual void key(TileKey key) = 0;
+    virtual void press(int x,int y,bool twice=false,bool toggle=false,bool range=false) = 0;
+    virtual void move(int y,int x=0) = 0;
+    virtual void release(int x=-1,int y=-1) = 0;
+    virtual bool cancelPress()=0;
+    virtual void key(TileKey key,bool range=false) = 0;
     virtual void paint(const TilePainter&,const Palette&,bool focused,double density=1) const = 0;
     virtual void context(TilePointer point,bool keyboard=false) = 0;
     std::function<void()> changed,activated,invalidate;

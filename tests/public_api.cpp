@@ -1,7 +1,7 @@
 #include "xn/version.hpp"
 #include "../examples/workspace-input/gestures.hpp"
 static_assert(xn::version::major==EXPECT_MAJOR && xn::version::minor==EXPECT_MINOR &&
-              xn::version::patch==EXPECT_PATCH && xn::version::abiRevision==1);
+              xn::version::patch==EXPECT_PATCH && xn::version::abiRevision==2);
 #include "xn/extensions/testing.hpp"
 #include "xn/extensions/drawing.hpp"
 #include <cstdio>

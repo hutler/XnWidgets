@@ -122,6 +122,7 @@ static NSString* cellText(const std::wstring& s) {
     }];
 }
 - (void)keyDown:(NSEvent*)e {
+    if (e.keyCode==53 && collection->cancelPress()) return;
     if (e.keyCode==120 && collection->editCell(collection->selectedId(),-1)) { [self openCell];return; }
     [super keyDown:e];
 }
@@ -131,6 +132,7 @@ static NSString* cellText(const std::wstring& s) {
     collection=item.collection;
     __weak XNRowCollection* weakSelf=self;
     collection->syncEditor=[weakSelf]{[weakSelf positionCell];};
+    collection->openEditor=[weakSelf]{[weakSelf openCell];};
     [super configure:item scale:density font:face accent:accent];
 }
 - (NSString*)view:(NSView*)view stringForToolTip:(NSToolTipTag)tag point:(NSPoint)p userData:(void*)data {
@@ -148,7 +150,7 @@ static NSString* cellText(const std::wstring& s) {
     if (collection) collection->paint(painter,palette,self.window.firstResponder==self,self.window.backingScaleFactor);
 }
 - (BOOL)resignFirstResponder {
-    if (collection) collection->release();
+    if (collection) collection->cancelPress();
     return [super resignFirstResponder];
 }
 - (void)mouseDown:(NSEvent*)e {
@@ -157,17 +159,20 @@ static NSString* cellText(const std::wstring& s) {
     auto p=[self pointerForEvent:e];
     if (e.modifierFlags & NSEventModifierFlagControl) collection->context(p);
     else {
-        collection->press(p.x,p.y,e.clickCount==2);
+        collection->press(p.x,p.y,e.clickCount==2,e.modifierFlags&NSEventModifierFlagCommand,
+                          e.modifierFlags&NSEventModifierFlagShift);
         if (collection->editor.id) [self openCell];
     }
 }
 - (void)mouseDragged:(NSEvent*)e {
     if (!enabled) return;
     auto p=[self pointerForEvent:e];
-    collection->move(p.y);
+    collection->move(p.y,p.x);
 }
 - (void)mouseUp:(NSEvent*)e {
-    if (enabled) collection->release();
+    if (!enabled) return;
+    auto p=[self pointerForEvent:e];
+    collection->release(p.x,p.y);
 }
 - (void)rightMouseDown:(NSEvent*)e {
     if (!enabled) return;
@@ -182,7 +187,7 @@ static NSString* cellText(const std::wstring& s) {
     [self positionCell];
 }
 - (void)sendKey:(xn::ui::detail::TileKey)key range:(BOOL)range {
-    collection->key(key);
+    collection->key(key,range);
 }
 - (BOOL)contextKey {
     if (!collection->onContext) return NO;

@@ -2,7 +2,7 @@
 #include <xn/version.hpp>
 #include "gestures.hpp"
 
-static_assert(xn::version::abiRevision==1, "Review the application ABI before upgrading");
+static_assert(xn::version::abiRevision==2, "Review the application ABI before upgrading");
 
 int main(int argc,char** argv) {
     using namespace xn;

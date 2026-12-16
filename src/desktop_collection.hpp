@@ -1,5 +1,6 @@
 #pragma once
 #include "collection_peer.hpp"
+#include "tree_interaction.hpp"
 #include <unordered_map>
 
 namespace xn::ui::detail {
@@ -24,13 +25,21 @@ public:
     bool restore(const TreeViewport& viewport) override;
     void resize(int width,int height,double scale) override;
     void scroll(double rows,double columns=0) override;
-    void press(int x,int y,bool twice=false) override;
-    void move(int y) override;
-    void release() override { thumbInset_=-1; }
-    void key(TileKey key) override;
+    std::vector<Id> selectedIds() const override { return interaction_.ids(tree_.index); }
+    bool selectIds(const std::vector<Id>& ids) override;
+    bool beginRename(Id id) override;
+    void press(int x,int y,bool twice=false,bool toggle=false,bool range=false) override;
+    void move(int y,int x=0) override;
+    void release(int x=-1,int y=-1) override;
+    bool cancelPress() override;
+    void key(TileKey key,bool range=false) override;
     void paint(const TilePainter&,const Palette&,bool focused,double density=1) const override;
     void context(TilePointer point,bool keyboard=false) override;
 private:
+    TreeInteraction interaction_;
+    void selectionChanged(bool ensureVisible);
+    Id hitTree(int x,int y) const;
+    std::vector<Id> visibleIds() const;
     struct Tree {
         std::vector<TreeNode> nodes;
         std::vector<std::vector<int>> children;

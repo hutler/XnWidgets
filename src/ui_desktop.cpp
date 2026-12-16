@@ -239,6 +239,10 @@ public:
         if (w->type==Type::tabs) selectPage(*w,index,false);
         if (w->type==Type::comboBox) selectOption(*w,index,false);
     }
+    TreeView* tree(Id id) override {
+        auto* c=collection(id,Type::tree);
+        return c && find(id)->treeOptions ? c : nullptr;
+    }
     bool setTreeNodes(Id id,std::vector<TreeNode> nodes) override {
         auto* c=collection(id,Type::tree); return c && c->setNodes(std::move(nodes));
     }

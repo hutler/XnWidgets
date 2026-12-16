@@ -2,6 +2,10 @@
 
 Start **XnShowcase** and search for **Input Lab**. Click the canvas, hold A, then click the other panel in the standalone demo. The canvas reports repeats and forgets held keys when focus moves. Drag local files over either panel. The sample displays paths without opening them. See [the surface](../examples/input_lab.hpp) and [the receiving form](../examples/input_lab.cpp).
 
+## Upgrade from 0.56 to 0.57
+
+Rebuild applications and C++ plugins together. `XN_ABI_REVISION` is **2** because `Widget` now stores optional tree actions and `FormView` exposes a mounted tree. The three-argument `treeView` keeps the single-selection behavior. To enable editing and group moves, supply stable positive IDs and [pass TreeOptions](tree-view.md).
+
 ## Upgrade from 0.52 to 0.53
 
 Rebuild the application and any C++ plugins that share XnWidgets structures. Fields were appended to `WorkspaceEvents`, `SurfaceInput` and `KeyboardEvent`. Existing short aggregate initializers and key values remain valid after recompilation. If you have local patches for file routing or key translation, remove them before building against the public API.

@@ -154,6 +154,10 @@ private:
     int selectedIndex(Id id) const override;
     void setSelectedIndex(Id id, int index) override;
     win32::CollectionPeer* collection(Id id, Type type) const;
+    TreeView* tree(Id id) override {
+        auto* c=collection(id,Type::tree);
+        return c ? c->treeView() : nullptr;
+    }
     bool setTreeNodes(Id id, std::vector<TreeNode> nodes) override {
         auto* view = collection(id,Type::tree);
         return view && view->setTreeNodes(std::move(nodes));
@@ -589,12 +593,13 @@ bool Dialog::build(Widget& w, Item& item, HWND parent, win32::ScrollArea* host) 
         !SetWindowSubclass(item.window, textNavigation, w.id, reinterpret_cast<DWORD_PTR>(this))) return false;
     item.control = &controls_.back();
     if (!actions_.attach(item.window, w)) return false;
+    const auto changed=[this,id=w.id]{ if (form_.onChange) form_.onChange(*this,id); };
     if (w.type==Type::tiles) {
         auto mount=win32::tileHostFactory.load(std::memory_order_relaxed);
         if (!mount) return false;
         auto tile=mount(*item.control);
         if (!tile) return false;
-        tile->grid->changed=[this,id=w.id]{ if (form_.onChange) form_.onChange(*this,id); };
+        tile->grid->changed=changed;
         tile->grid->activated=[this,id=w.id]{ if (form_.onAction) form_.onAction(*this,id); };
         tileControls_[w.id]=std::move(tile);
     }
@@ -604,6 +609,7 @@ bool Dialog::build(Widget& w, Item& item, HWND parent, win32::ScrollArea* host) 
         item.collection=mount();
         collections_.push_back(&item);
         if (!item.collection->initialize(item.window, w)) return false;
+        if (w.treeOptions) item.collection->changed=changed;
         item.collection->activated=[this,c=item.collection.get(),id=w.id] {
             // Selection notifications are normally posted. Deliver a pending change
             // before activation and let the application replace its model safely.

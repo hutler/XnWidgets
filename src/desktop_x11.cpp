@@ -82,6 +82,7 @@ void X11Window::present(const Content& content) {
         if (item.tiles && !tileInput_) tileInput_=tileCanvas.load(std::memory_order_relaxed)(*this);
         if (item.collection && !rowInput_) rowInput_=rowCanvas.load(std::memory_order_relaxed)(*this);
     }
+    if (rowInput_) rowInput_->bind();
     if (tileInput_) tileInput_->bind();
     hover_ = hit(pointerX_, pointerY_);
     if (comboPopup_ && comboOwner_>=0 && (!canFocus(comboOwner_) || !content_.items[comboOwner_].combo ||
@@ -162,6 +163,8 @@ void X11Window::event(XEvent& e) {
         if (!hasFocus_ && canFocus(pressed_) && content_.items[pressed_].tiles) {
             tileInput_->cancel(pressed_);
         }
+        if (!hasFocus_ && e.xfocus.mode==NotifyNormal && canFocus(pressed_) && content_.items[pressed_].collection)
+            rowInput_->cancel(pressed_);
         if (!hasFocus_ && e.xfocus.mode==NotifyNormal) cancelDivider();
         if (!hasFocus_ && canFocus(pressed_) && content_.items[pressed_].slider) pressed_=-1;
         if (text_) text_->focus(hasFocus_ && canFocus(focus_) && content_.items[focus_].editable);

@@ -28,7 +28,8 @@ The binary archives include this guide and both walkthroughs. The linked C++ fil
 | Collapsible property categories, choices, mixed values and atomic group edits | `xn_multi_edit` | [Group editing and validation](docs/multi-edit.md), [public API](include/xn/extensions/multi_edit.hpp) |
 | Bound inspector fields and shared undo | `xn_properties`, `xn_history` | [Typed bindings](include/xn/properties.hpp), [document history](include/xn/history.hpp), [walkthrough](docs/build-a-dockable-inspector.md) |
 | Native viewport, document commands and quit decisions on Windows, Linux/X11 and macOS | `xn_workspace` | [Viewport lifecycle](docs/native-viewport.md), [commands and close requests](docs/workspace-commands.md) |
-| A tree that moves multiple application IDs together | `xn_keyed_tree` and `xn_workspace` | [Model and drag/drop contract](docs/keyed-tree.md) |
+| An editable form tree with stable integer IDs, F2 and group moves | `xn_ui` or `xn_workspace` | [TreeOptions, selection and drop validation](docs/tree-view.md), [Hierarchy](examples/workspace.cpp) |
+| A standalone tree that moves multiple string IDs together | `xn_keyed_tree` and `xn_workspace` | [Model and drag/drop contract](docs/keyed-tree.md) |
 | Asset tiles in a dockable form on Windows, Linux/X11 and macOS | `xn_ui` or `xn_workspace` | [Content Browser and stable ID contract](docs/asset-tiles.md) |
 | Russian/English captions and runtime language changes | `xn_i18n`, optional `xn_i18n_json` | [Localize a tool and validate plugin packs](docs/localization.md) |
 | A new form widget or optional editor module | `xn_ui` or `xn_surface` | [Author a widget or extension](docs/authoring-widgets.md) |

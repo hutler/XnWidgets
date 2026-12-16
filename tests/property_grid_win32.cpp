@@ -117,8 +117,12 @@ void checkInspector(const wchar_t* exe, std::wstring& desktop) {
     clickLogical(main, 145, 12); // Hierarchy tab
     HWND hierarchy = FindWindowExW(main,nullptr,L"#32770",L"Объекты сцены");
     HWND tree = FindWindowExW(hierarchy,nullptr,WC_TREEVIEWW,nullptr);
+    int checkName=0;
     auto waitName = [&](const wchar_t* expected) {
+        ++checkName;
         for (int i = 0; i < 100 && value(name) != expected; ++i) Sleep(10);
+        if (value(name)!=expected) std::fprintf(stderr,"inspector check %d: expected length %zu, actual %zu\n",
+                                               checkName,wcslen(expected),value(name).size());
         require(value(name) == expected, "inspector shows the selected tree item");
     };
     auto selectObject = [&](int index, const wchar_t* expected) {
@@ -185,7 +189,7 @@ void checkInspector(const wchar_t* exe, std::wstring& desktop) {
     require(value(name) == L"После стыковки", "edits from reparented controls reach the selected object");
 
     HWND add = FindWindowExW(hierarchy,nullptr,L"Button",L"Добавить");
-    HWND rename = FindWindowExW(hierarchy,nullptr,L"Button",L"Переименовать…");
+    HWND rename = FindWindowExW(hierarchy,nullptr,L"Button",L"Переименовать");
     HWND remove = FindWindowExW(hierarchy,nullptr,L"Button",L"Удалить");
     require(add && rename && remove, "hierarchy editing actions are mounted");
     SendMessageW(add,BM_CLICK,0,0);
@@ -195,15 +199,62 @@ void checkInspector(const wchar_t* exe, std::wstring& desktop) {
     const auto child = TreeView_GetChild(tree,parent);
     require(child && TreeView_SelectItem(tree,child), "select new object");
     waitName(L"Объект 1");
-    PostMessageW(rename,BM_CLICK,0,0);
-    HWND prompt = demo.window(L"#32770",L"Переименовать объект");
-    SendMessageW(FindWindowExW(prompt,nullptr,L"Edit",nullptr),WM_SETTEXT,0,reinterpret_cast<LPARAM>(L"Вложенный"));
-    SendMessageW(GetDlgItem(prompt,IDOK),BM_CLICK,0,0);
+    SendMessageW(tree,WM_KEYDOWN,VK_F2,0);
+    HWND draft=FindWindowExW(tree,nullptr,L"Edit",nullptr);
+    require(draft && value(draft)==L"Объект 1","F2 edits the tree row");
+    SendMessageW(draft,WM_SETTEXT,0,reinterpret_cast<LPARAM>(L"отменить"));
+    SendMessageW(draft,WM_KEYDOWN,VK_ESCAPE,0);
+    require(!IsWindow(draft) && value(name)==L"Объект 1","Escape cancels rename");
+    SendMessageW(rename,BM_CLICK,0,0);
+    draft=FindWindowExW(tree,nullptr,L"Edit",nullptr);
+    require(draft!=nullptr,"rename button opens an inline editor");
+    SendMessageW(draft,WM_SETTEXT,0,reinterpret_cast<LPARAM>(L"   "));
+    SendMessageW(draft,WM_KEYDOWN,VK_RETURN,0);
+    require(IsWindowVisible(draft) && value(draft)==L"   " && value(name)==L"Объект 1","invalid draft kept");
+    SendMessageW(draft,WM_SETTEXT,0,reinterpret_cast<LPARAM>(L"Вложенный"));
+    SendMessageW(draft,WM_KEYDOWN,VK_RETURN,0);
     waitName(L"Вложенный");
     require(TreeView_GetSelection(tree) == child, "renaming keeps the native selection");
     SendMessageW(remove,BM_CLICK,0,0);
     waitName(L"После стыковки");
     require(!TreeView_GetChild(tree,TreeView_GetSelection(tree)), "deleting the last child restores its parent");
+
+    const int line=TreeView_GetItemHeight(tree);
+    auto point=[&](int row){return MAKELPARAM(MulDiv(104,GetDpiForWindow(tree),96),line*row+line/2);};
+    auto click=[&](int row,WPARAM mods) {
+        SendMessageW(tree,WM_LBUTTONDOWN,MK_LBUTTON|mods,point(row));
+        SendMessageW(tree,WM_LBUTTONUP,mods,point(row));
+    };
+    auto drag=[&](int from,int to,bool cancel) {
+        SendMessageW(tree,WM_LBUTTONDOWN,MK_LBUTTON,point(from));
+        SendMessageW(tree,WM_MOUSEMOVE,MK_LBUTTON,point(to));
+        if (cancel) SendMessageW(tree,WM_KEYDOWN,VK_ESCAPE,0);
+        SendMessageW(tree,WM_LBUTTONUP,0,point(to));
+    };
+    auto root=TreeView_GetRoot(tree);
+    click(1,MK_CONTROL);
+    require(!IsWindowEnabled(rename) && !IsWindowEnabled(add),"Ctrl selects two objects");
+    drag(1,4,true);
+    drag(1,0,false); // Same parent. Application vetoes this drop.
+    require(TreeView_GetRoot(tree)==root && !IsWindowEnabled(rename),"cancel and veto keep the original tree and selection");
+    drag(1,4,false);
+    root=TreeView_GetRoot(tree);
+    const auto light=TreeView_GetChild(tree,root);
+    const auto destination=TreeView_GetNextSibling(tree,light);
+    const auto first=TreeView_GetChild(tree,destination);
+    const auto second=TreeView_GetNextSibling(tree,first);
+    require(destination && !TreeView_GetNextSibling(tree,destination) && first && second &&
+            TreeView_GetNextSibling(tree,second) && TreeView_GetSelection(tree)==first &&
+            !IsWindowEnabled(rename),"move both selected objects to Environment and keep selection");
+    click(3,0);
+    waitName(L"Платформа");
+    click(4,0);
+    waitName(L"После стыковки");
+    click(3,MK_SHIFT);
+    drag(4,0,false);
+    require(!IsWindowEnabled(rename) && TreeView_GetSelection(tree)==TreeView_GetChild(tree,TreeView_GetRoot(tree)),
+            "Shift range moves back under the scene");
+    selectObject(1,L"После стыковки");
 }
 
 void checkWalkthrough(const wchar_t* exe, std::wstring& desktop) {

@@ -4,7 +4,14 @@ namespace xn::desktop {
 class X11Rows final : public X11Canvas {
 public:
     using X11Canvas::X11Canvas;
-    void move(const Item& item,const XMotionEvent& e) override { item.collection->move(e.y-item.top); }
+    void bind() override {
+        for (int i=0;i<int(host.content_.items.size());++i) {
+            const auto& peer=host.content_.items[i].collection;
+            if (peer) peer->openEditor=[this,i]{ open(i,host.content_.items[i].collection); };
+        }
+    }
+    void cancel(int i) override { host.content_.items[i].collection->cancelPress(); }
+    void move(const Item& item,const XMotionEvent& e) override { item.collection->move(e.y-item.top,e.x-item.left); }
     void press(int i,const XButtonEvent& e) override {
         const auto& item=host.content_.items[i];
         const bool twice=lastCollection_==i && e.time-lastClick_<400 &&
@@ -12,11 +19,13 @@ public:
         lastCollection_=twice ? -1 : i;
         lastClick_=e.time; lastClickX_=e.x_root; lastClickY_=e.y_root;
         auto collection=item.collection;
-        collection->press(e.x-item.left,e.y-item.top,twice);
+        collection->press(e.x-item.left,e.y-item.top,twice,e.state&ControlMask,e.state&ShiftMask);
         if (twice && collection->editor.id) open(i,collection);
     }
     void resetClick() override { lastCollection_=-1; }
-    void release(const Item& item,const XButtonEvent&) override { item.collection->release(); }
+    void release(const Item& item,const XButtonEvent& e) override {
+        item.collection->release(e.x-item.left,e.y-item.top);
+    }
     void scroll(const Item& item,int delta,bool horizontal) override {
         item.collection->scroll(horizontal?0:3*delta,horizontal?3*delta:0);
     }
@@ -27,10 +36,14 @@ public:
         if (host.menuAnchor(i,x,y)) item.collection->context({0,0,x,y},true);
         return true;
     }
-    void navigate(const Item& item,ui::detail::TileKey key,bool) override { item.collection->key(key); }
-~X11Rows() override { if (rows_) rows_->syncEditor=nullptr; }
+    void navigate(const Item& item,ui::detail::TileKey key,bool range) override { item.collection->key(key,range); }
+    ~X11Rows() override {
+        for (auto& item:host.content_.items) if (item.collection) item.collection->openEditor=nullptr;
+        if (rows_) rows_->syncEditor=nullptr;
+    }
     bool editing() const override {return bool(rows_);}
     bool key(const Item& item,KeySym sym,bool shift) override {
+        if (sym==XK_Escape && item.collection->cancelPress()) return true;
         if (sym==XK_F2 && item.collection->editCell(item.collection->selectedId(),-1)) {
             open(host.focus_,item.collection);
             return true;
