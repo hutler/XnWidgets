@@ -109,6 +109,15 @@ bool Session::click(ui::Id id) {
     host_->activate(i);
     return true;
 }
+bool Session::clickAt(int x,int y) {
+    for (int i=int(host_->content.items.size())-1;i>=0;--i) {
+        if (!host_->enabled(i) || !host_->visible(host_->content.items[i]).contains(x,y)) continue;
+        host_->focus(i);
+        host_->activate(i);
+        return true;
+    }
+    return false;
+}
 bool Session::beginCell(ui::Id table,ui::Id row,int column) {
     auto* peer=host_->peer(table);
     if (!peer || peer->editor.id || !peer->editCell(row,column)) return false;
@@ -150,11 +159,13 @@ ui::IconRaster Session::snapshot() const {
 struct SurfaceSession::State {
     dock::Surface surface;
     dock::detail::SurfaceKeys keys;
-    bool captured=false;
+    bool focused=false,captured=false;
 };
 SurfaceSession::SurfaceSession(dock::Surface surface):state_(std::make_unique<State>()){state_->surface=std::move(surface);}
 SurfaceSession::~SurfaceSession()=default;
+bool SurfaceSession::captured() const {return state_->captured;}
 bool SurfaceSession::focus(bool active) {
+    state_->focused=active;
     bool dirty=state_->keys.focus(active ? &state_->surface : nullptr);
     if (!active && state_->captured) dirty|=send(dock::SurfaceInput{dock::InputKind::cancel});
     return dirty;
@@ -162,7 +173,7 @@ bool SurfaceSession::focus(bool active) {
 bool SurfaceSession::send(dock::KeyboardEvent event) {
     auto& keys=state_->keys;
     if (keys.send(event)) return true;
-    if (keys.active() && event.kind==dock::KeyboardKind::press) {
+    if (state_->focused && event.kind==dock::KeyboardKind::press) {
         dock::SurfaceInput e{dock::InputKind::key};
         e.key=event.key;e.ctrl=event.ctrl;e.shift=event.shift;
         return send(e);
@@ -173,7 +184,11 @@ bool SurfaceSession::send(const dock::SurfaceInput& e) {
     const bool down=e.kind==dock::InputKind::down || e.kind==dock::InputKind::doubleClick;
     if (down) state_->keys.pointerDown(e.spaceDown);
     bool handled=state_->surface.onInput && state_->surface.onInput(e);
-    if (down && handled) state_->captured=true;
+    if (!handled && e.kind==dock::InputKind::down && e.button==dock::MouseButton::primary && state_->surface.onPress) {
+        state_->surface.onPress(e.x,e.y,e.width,e.height);
+        return true;
+    }
+    if (down && handled && state_->focused) state_->captured=true;
     if (e.kind==dock::InputKind::up || e.kind==dock::InputKind::cancel) state_->captured=false;
     return handled;
 }

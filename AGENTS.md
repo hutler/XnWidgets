@@ -6,6 +6,7 @@ The binary archives include this guide and both walkthroughs. The linked C++ fil
 
 | What the tool needs | CMake target | Working example and contract |
 | --- | --- | --- |
+| Test docking, focus, shortcuts and layout persistence without opening windows | `xn_testing` | [WorkspaceSession](docs/workspace-testing.md), [runnable contract](tests/workspace_headless.cpp) |
 | Repaint one canvas or a local rectangle after input | `xn_workspace` | [Surface invalidation and DPI](docs/surface-repaint.md), [two canvases](examples/repaint.cpp) |
 | Route file drops across windows, bind physical keys or check C++ plugin compatibility | `xn_workspace` | [Standalone consumer](examples/workspace-input), [0.53 migration](docs/input-and-testing.md#upgrade-from-052-to-053), [version and ABI](include/xn/version.hpp) |
 | Edit virtual cells, add tab icons, handle external files or keyboard events | `xn_ui` or `xn_workspace` | [Stable keys, editing, validation and input](docs/input-and-testing.md), [Input Lab](examples/input_lab.cpp) |

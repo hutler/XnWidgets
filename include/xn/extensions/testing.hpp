@@ -1,6 +1,5 @@
 #pragma once
-#include "xn/ui.hpp"
-#include "xn/surface.hpp"
+#include "xn/dock.hpp"
 
 namespace xn::testing {
 struct Metrics {
@@ -45,6 +44,8 @@ public:
     bool closed() const;
     ui::IconRaster snapshot() const;
 private:
+    friend class WorkspaceSession;
+    bool clickAt(int x,int y);
     struct Host;
     std::unique_ptr<Host> host_;
 };
@@ -55,6 +56,53 @@ public:
     bool focus(bool);
     bool send(dock::KeyboardEvent);
     bool send(const dock::SurfaceInput&);
+private:
+    friend class WorkspaceSession;
+    bool captured() const;
+    struct State;
+    std::unique_ptr<State> state_;
+};
+
+// A synchronous test host. Uses the portable docking tree and the native XnDock
+// file format. There are no OS windows, event loop or GPU viewport callbacks.
+class WorkspaceSession {
+public:
+    using PanelId=dock::PanelId;
+    explicit WorkspaceSession(Metrics window={});
+    ~WorkspaceSession();
+
+    // Register forms and painted surfaces before open(). An empty list of
+    // windows opens one group in registration order, as in dock::Workspace.
+    bool addPanel(dock::Panel);
+    bool setCommands(std::vector<dock::WorkspaceCommand>,
+                     std::function<bool(ui::Shortcut)> onShortcut={});
+    bool open(std::vector<std::vector<PanelId>> windows={});
+
+    // Window 1 persists when emptied. Other window IDs are local to a layout.
+    int windowCount() const;
+    int windowOf(PanelId) const; // 0 for an unknown or unmounted panel.
+    bool isPanelFloating(PanelId) const;
+    bool isPanelVisible(PanelId) const; // Includes background tabs.
+    bool setPanelVisible(PanelId,bool);
+    dock::TabGroup tabGroup(PanelId) const;
+    bool floatPanel(PanelId);
+    // A zero target with Placement::tabs returns a panel to an empty main window.
+    bool dockPanel(PanelId panel,PanelId target,dock::Placement);
+    bool resetLayout();
+
+    // Logical body bounds in the owning window, only for active tabs.
+    std::optional<Rect> bounds(PanelId) const;
+    Session* form(PanelId) const; // Stays mounted across moves and layout restores.
+    bool focusPanel(PanelId);    // Select a visible tab. Zero clears focus.
+    PanelId focusedPanel() const;
+    bool send(int window,dock::SurfaceInput); // Window-local pointer input.
+    bool send(dock::KeyboardEvent);           // Shortcuts first, then the focused panel.
+
+    // After open(). A failed restore leaves the layout and focus intact.
+    std::string saveLayout() const;
+    bool restoreLayout(const std::string& bytes);
+    bool saveLayoutFile(const std::filesystem::path&) const;
+    bool restoreLayoutFile(const std::filesystem::path&);
 private:
     struct State;
     std::unique_ptr<State> state_;

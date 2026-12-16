@@ -153,6 +153,8 @@ canvas.overlay(32, 32, 16, 16, *icon);
 
 ## Test without a window server
 
+For multiple panels, [start a WorkspaceSession](workspace-testing.md) to test focus, commands, floating windows and layout files. Configure with `-DXN_HEADLESS_ONLY=ON` to skip desktop dependencies.
+
 Link `xn_testing` and include `<xn/extensions/testing.hpp>`. A session mounts the portable form implementation. Its `view()` is a real `FormView` for application callbacks and automation. Measurements use logical units and the raster dimensions reflect DPI.
 
 ```cpp

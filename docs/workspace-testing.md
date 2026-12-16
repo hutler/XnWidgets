@@ -1,0 +1,60 @@
+# Test a workspace without opening windows
+
+Use `xn::testing::WorkspaceSession` in a C++17 test that links only `xn_testing`. It uses the same docking tree, split geometry, shortcut lookup and XnDock layout reader and writer as [dock::Workspace](docking.md). Calls complete synchronously. No window server, monitor, event loop or graphics device is needed.
+
+## Run the contract test
+
+From the repository root, configure a separate build directory. The optional `XN_HEADLESS_ONLY` switch skips desktop backends and examples, including X11 discovery on Linux. The same test also runs in a normal build.
+
+```sh
+cmake -S . -B portable -DXN_HEADLESS_ONLY=ON -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build portable --config Release --target xn_workspace_headless_test
+ctest --test-dir portable -C Release -R "^workspace_headless$" --output-on-failure --no-tests=error
+```
+
+The [complete test](../tests/workspace_headless.cpp) saves a floating inspector to a temporary file, redocks it and restores the saved layout in another session with registration order reversed. It also checks a 3:1 split, mixed DPI metadata, hidden tabs, the last panel leaving the main window, pointer capture, focus cancellation, shortcut interception and invalid files.
+
+## Float an inspector and restore its location
+
+```cpp
+#include <xn/extensions/testing.hpp>
+
+int main() {
+    using namespace xn;
+    auto open = [](testing::WorkspaceSession& app) {
+        ui::Form scene, inspector;
+        scene.content = ui::label(L"Canvas");
+        inspector.content = ui::textField(1, L"Object");
+        return app.addPanel({10, L"Scene", std::move(scene)}) &&
+               app.addPanel({20, L"Inspector", std::move(inspector)}) &&
+               app.open();
+    };
+
+    testing::WorkspaceSession app({800, 500, 144});
+    if (!open(app) || !app.focusPanel(20)) return 1;
+    auto* editor = app.form(20);
+    if (!editor || !editor->edit(1, L"Crate") || !app.floatPanel(20)) return 2;
+    auto saved = app.saveLayout();
+    if (saved.empty() || app.windowCount() != 2 || !app.isPanelFloating(20)) return 3;
+    if (!app.dockPanel(20, 10, dock::Placement::right)) return 4;
+    if (app.windowCount() != 1 || app.focusedPanel() != 20 ||
+        editor->focus() != 1 || editor->view().text(1) != L"Crate") return 5;
+
+    testing::WorkspaceSession restarted;
+    if (!open(restarted) || !restarted.restoreLayout(saved)) return 6;
+    return restarted.isPanelFloating(20) && restarted.windowCount() == 2 ? 0 : 7;
+}
+```
+
+Use `saveLayoutFile(path)` and `restoreLayoutFile(path)` for the same flow on disk. Saving uses atomic replacement. A failed restore returns `false` and leaves the current session intact. The layout records window frames, splits, tab order, visibility and active tabs. Save document data independently. Mounted form state persists during a move or restore in the same session.
+
+## Route input
+
+- Register forms and painted surfaces with distinct positive IDs and nonempty titles. A surface needs a paint callback. Call `open({{10, 20}, {30}})` for two initial windows or `open()` for a single tab group. Every registered ID must occur exactly once.
+- Use `focusPanel(id)` to select a visible tab. Zero clears focus. `form(id)` returns the mounted [testing::Session](input-and-testing.md#test-without-a-window-server). Its direct methods operate locally. Focus the panel before sending workspace keys.
+- For a pointer event, add the panel's `bounds(id)` origin to local coordinates and call `send(windowOf(id), event)`. Coordinates are logical. The test host reserves 28 units for tabs. Only active bodies have bounds. A primary press activates a form item. A surface receives local coordinates and the size of its body. A handled press captures motion in its window until release, cancellation or focus loss.
+- Register `setCommands(commands, onShortcut)` before opening. Send a key with `app.send({dock::KeyboardKind::press, dock::Key::s, 31, true})`. The optional interceptor runs before the matching command. Unhandled input reaches the focused surface, or Tab and Shift+Tab traverse a focused form. Use `Session::edit` for text.
+- Window 1 stays present even when empty. Use `dockPanel(id, 0, dock::Placement::tabs)` to return a lone panel there. An emptied floating window is removed. Query `windowOf(id)` again after restoring or resetting a layout. Only panel IDs are persistent.
+- Use `setPanelVisible` for hiding, `tabGroup` to inspect visible tab order and selection, and `resetLayout` for the original groups. Hidden tabs keep their slots and form instances.
+
+Test physical drag gestures, window positions on real monitors, system window chrome, native text input and GPU lifecycle separately with the desktop backend. This test host rejects `NativePanel` and does not run frame callbacks.
