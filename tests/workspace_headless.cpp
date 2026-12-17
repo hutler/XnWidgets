@@ -172,7 +172,13 @@ bool legacyInput() {
 bool activation() {
     WorkspaceSession app;
     ui::Form tree;
-    tree.content=ui::treeView(7,{{-1,L"B",{},{},20},{-1,L"A",{},{},10}},0);
+    int changes=0;
+    bool accepted=true;
+    tree.content=ui::treeView(7,{{-1,L"Page",{},{},20},{-1,L"Page",{},{},10}},0);
+    tree.onChange=[&](ui::FormView& view,int field) {
+        ++changes;
+        accepted &= field==7 && app.activatePanel(view.selectedTreeId(7));
+    };
     CHECK(app.addPanel({1,L"Documents",std::move(tree)}));
     CHECK(app.addPanel({10,L"A",inspector()}) && app.addPanel({20,L"B",inspector()}));
     CHECK(!app.activatePanel(10) && app.open() && app.dockPanel(1,10,Placement::left));
@@ -182,8 +188,19 @@ bool activation() {
         if (floating) CHECK(app.floatPanel(10) && app.dockPanel(20,10,Placement::tabs));
         CHECK(app.activatePanel(10,FocusPolicy::restore) && a->edit(1,L"draft"));
         CHECK(app.activatePanel(20) && app.focusedPanel()==0);
-        CHECK(app.focusPanel(1) && list->focus()==7 && list->view().setSelectedTreeId(7,10));
-        CHECK(app.activatePanel(list->view().selectedTreeId(7)) && app.activatePanel(10));
+        CHECK(app.focusPanel(1) && list->focus()==7);
+        // Only the form handler selects a document. The next arrow must still reach the tree.
+        auto navigate=[&](Key key,int expected,KeyboardKind kind=K::press) {
+            const int before=changes;
+            return app.send({kind,key}) && accepted && changes==before+1 &&
+                   list->view().selectedTreeId(7)==expected && app.tabGroup(10).active==expected &&
+                   app.focusedPanel()==1 && list->focus()==7 && a->view().text(1)==L"draft";
+        };
+        if (floating) CHECK(navigate(Key::up,20));
+        CHECK(navigate(Key::down,10) && navigate(Key::up,20) && navigate(Key::down,10,K::repeat));
+        const int before=changes;
+        CHECK(app.send({K::press,Key::down}) && !app.send({K::release,Key::up}) && changes==before);
+        CHECK(app.activatePanel(10));
         CHECK(!app.activatePanel(999,FocusPolicy::restore) && !app.activatePanel(0));
         CHECK(app.tabGroup(10).tabs==std::vector<int>({10,20}) && app.tabGroup(10).active==10);
         CHECK(app.isPanelFloating(10)==floating && app.focusedPanel()==1 && list->focus()==7);

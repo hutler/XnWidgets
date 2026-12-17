@@ -171,7 +171,7 @@ assert(wide && narrow && narrow->width < wide->width);
 assert(session.clipped(1) && session.focus() == 2 && pixels.width == 150);
 ```
 
-`beginCell`, `draft`, `submitCell` and `cancelCell` exercise keyed edits in memory. Use `SurfaceSession` to send pointer and keyboard events. Use `RasterCanvas` for pixel comparisons. Set `Metrics::ink` to sample a fixed monochrome font. The default glyphs are deterministic placeholders. Form snapshots show layout, simple paint, text and focus. Native text shaping, platform dialogs, IME composition and compositor effects still require native tests.
+Use [tree actions](tree-view.md#test-a-mounted-tree) to check selection, rename validation and group drops on the mounted form. `beginCell`, `draft`, `submitCell` and `cancelCell` exercise keyed edits in memory. Use `SurfaceSession` to send pointer and keyboard events. Use `RasterCanvas` for pixel comparisons. Set `Metrics::ink` to sample a fixed monochrome font. The default glyphs are deterministic placeholders. Form snapshots show layout, simple paint, text and focus. Native text shaping, platform dialogs, IME composition and compositor effects still require native tests.
 
 ```sh
 cmake --build build --config Release --target xn_public_api_test xn_file_drop_test

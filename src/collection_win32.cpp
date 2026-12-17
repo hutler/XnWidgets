@@ -471,7 +471,7 @@ bool Collection::treeInput(UINT msg,WPARAM wp,LPARAM lp) {
     releasing_=true;
     if (GetCapture()==window_) ReleaseCapture();
     releasing_=false;
-    if (state.release(*this,key,*tree_.nodes,tree_.byId)) syncPrimary(true);
+    if (state.release(*this,key,*tree_.nodes,tree_.byId)==detail::TreeInteraction::Release::selection) syncPrimary(true);
     return true;
 }
 

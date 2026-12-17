@@ -1,7 +1,7 @@
 #include "xn/extensions/testing.hpp"
 #include "desktop_host.hpp"
 #include "surface_keys.hpp"
-#include "collection_peer.hpp"
+#include "desktop_collection.hpp"
 #include <codecvt>
 #include <locale>
 #include <stdexcept>
@@ -25,9 +25,24 @@ struct Session::Host : desktop::Window {
     void topmost(bool) override {}
     void setTitle(const std::string&) override {}
     void redrawItem(int) override {}
-    void focus(int i) override { current=i; }
+    void focus(int i) override {
+        if (current!=i && current>=0 && current<int(content.items.size())) {
+            auto& old=content.items[current];
+            if (old.collection) old.collection->cancelPress();
+        }
+        current=i;
+    }
     int focusedItem() const override { return current; }
-    void present(const desktop::Content& c) override { content=c; layout(); }
+    void present(const desktop::Content& c) override {
+        content=c;
+        for (auto& item:content.items) if (item.collection) {
+            item.collection->openEditor=[this,id=item.id] {
+                const int i=find(id);
+                if (enabled(i)) focus(i);
+            };
+        }
+        layout();
+    }
     void layout() {
         if (m.width<=0 || m.height<=0 || m.dpi<=0 || m.characterWidth<=0 || m.lineHeight<=0)
             throw std::invalid_argument("Invalid form metrics");
@@ -35,11 +50,16 @@ struct Session::Host : desktop::Window {
         content.measure(content.root,[&](const std::string& s){return count(s)*m.characterWidth;});
         content.arrange(m.width,m.height);
         for (auto& t:content.items) if (t.visible && t.collection) t.collection->resize(t.width,t.height,content.scale);
-        if (current>=0 && !enabled(current)) current=-1;
+        if (current>=0 && !enabled(current)) focus(-1);
     }
     ui::detail::CollectionPeer* peer(ui::Id id) const {
         int i=find(id);
         return enabled(i) ? content.items[i].collection.get() : nullptr;
+    }
+    ui::detail::DesktopCollection* tree(ui::Id id) const {
+        // mountTestForm always uses mountCollection, including on Windows.
+        auto* rows=static_cast<ui::detail::DesktopCollection*>(peer(id));
+        return rows && rows->isTree() ? rows : nullptr;
     }
     int find(ui::Id id) const {
         for (int i=0;i<int(content.items.size());++i) {
@@ -117,6 +137,74 @@ bool Session::clickAt(int x,int y) {
         return true;
     }
     return false;
+}
+bool Session::send(dock::KeyboardEvent event) {
+    using dock::Key;
+    using dock::KeyboardKind;
+    using ui::detail::TileKey;
+    const auto id=focus();
+    if (event.kind==KeyboardKind::cancel) return cancelTreeDrag(id);
+    if ((event.kind!=KeyboardKind::press && event.kind!=KeyboardKind::repeat) ||
+        event.alt || event.ctrl || event.meta) return false;
+    if (event.key==Key::tab) return tab(event.shift);
+    auto* tree=host_->tree(id);
+    if (!tree) return false;
+    if (event.key==Key::escape) return cancelTreeRename(id) || cancelTreeDrag(id);
+    if (tree->editor.id) return false;
+    TileKey key;
+    switch (event.key) {
+    case Key::f2: return beginTreeRename(id,tree->selectedId());
+    case Key::left: key=TileKey::left; break;
+    case Key::right: key=TileKey::right; break;
+    case Key::up: key=TileKey::up; break;
+    case Key::down: key=TileKey::down; break;
+    case Key::home: key=TileKey::home; break;
+    case Key::end: key=TileKey::end; break;
+    case Key::pageUp: key=TileKey::pageUp; break;
+    case Key::pageDown: key=TileKey::pageDown; break;
+    case Key::enter: key=TileKey::enter; break;
+    default: return false;
+    }
+    tree->key(key,event.shift);
+    return true;
+}
+bool Session::selectTree(ui::Id id,const std::vector<ui::Id>& ids) {
+    auto* tree=host_->tree(id);
+    if (!tree || tree->editor.id || !view().tree(id)) return false;
+    const auto before=tree->selectedIds();
+    const auto primary=tree->selectedId();
+    if (!tree->selectIds(ids)) return false;
+    host_->focus(host_->find(id));
+    if ((primary!=tree->selectedId() || before!=tree->selectedIds()) && tree->changed) tree->changed();
+    return true;
+}
+bool Session::beginTreeRename(ui::Id id,ui::Id node) {
+    auto* tree=host_->tree(id);
+    return tree && tree->beginRename(node);
+}
+bool Session::submitTreeRename(ui::Id id,std::wstring name) {
+    auto* tree=host_->tree(id);
+    return tree && tree->editor.id && tree->submitCell(std::move(name),0);
+}
+bool Session::cancelTreeRename(ui::Id id) {
+    auto* tree=host_->tree(id);
+    if (!tree || !tree->editor.id) return false;
+    tree->editor.cancel();
+    return true;
+}
+bool Session::beginTreeDrag(ui::Id id,ui::Id source) {
+    auto* tree=host_->tree(id);
+    if (!tree || !tree->beginTreeDrag(source)) return false;
+    host_->focus(host_->find(id));
+    return true;
+}
+bool Session::dropTree(ui::Id id,ui::Id target) {
+    auto* tree=host_->tree(id);
+    return tree && tree->dropTree(target);
+}
+bool Session::cancelTreeDrag(ui::Id id) {
+    auto* tree=host_->tree(id);
+    return tree && tree->cancelPress();
 }
 bool Session::beginCell(ui::Id table,ui::Id row,int column) {
     auto* peer=host_->peer(table);

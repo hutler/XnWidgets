@@ -6,6 +6,7 @@ The binary archives include this guide and both walkthroughs. The linked C++ fil
 
 | What the tool needs | CMake target | Working example and contract |
 | --- | --- | --- |
+| Drive a mounted tree by ID and check document activation with arrow keys | `xn_testing` | [Tree actions](docs/tree-view.md#test-a-mounted-tree), [keyboard routing](docs/workspace-testing.md#navigate-documents-with-arrow-keys), [contract test](tests/tree_session.cpp) |
 | Test docking, focus, shortcuts and layout persistence without opening windows | `xn_testing` | [WorkspaceSession](docs/workspace-testing.md), [runnable contract](tests/workspace_headless.cpp) |
 | Repaint one canvas or a local rectangle after input | `xn_workspace` | [Surface invalidation and DPI](docs/surface-repaint.md), [two canvases](examples/repaint.cpp) |
 | Route file drops across windows, bind physical keys or check C++ plugin compatibility | `xn_workspace` | [Standalone consumer](examples/workspace-input), [0.53 migration](docs/input-and-testing.md#upgrade-from-052-to-053), [version and ABI](include/xn/version.hpp) |

@@ -46,6 +46,23 @@ form.onChange = [&](ui::FormView& view, ui::Id id) {
 - Supply both drop callbacks. The tree rejects self and descendant targets before calling the pure validator. Returning false preserves order, selection and expanded branches. A structural refresh invalidates an active drag. The application receives the complete selection once on acceptance. If both an ancestor and a child are selected, reparent only selected roots to keep the subtree intact.
 - `TreeView::setNodes` and `FormView::setTreeNodes` replace the snapshot silently. Surviving IDs stay selected. Refresh dependent controls yourself after programmatic changes.
 
+## Test a mounted tree
+
+Link `xn_testing` and include `<xn/extensions/testing.hpp>`. Construct a `testing::Session` with the application's form or use the session returned by `workspace.form(panelId)`. Actions take a control ID followed by stable node IDs. The [runnable test](../tests/tree_session.cpp) checks the real options, model and callbacks.
+
+```cpp
+// s is a reference to the mounted testing::Session, tree is the control ID.
+if (!s.selectTree(tree, {12, 80}) || !s.beginTreeRename(tree, 80)) return 1;
+if (!s.submitTreeRename(tree, L"Oak")) return 2;  // Inspect s.draft(tree)->error on rejection.
+if (!s.beginTreeDrag(tree, 12) || !s.dropTree(tree, 90)) return 3;
+```
+
+- `selectTree` requires `TreeOptions`. It validates the entire selection, focuses the control and sends one `onChange` when the selected set or current node changes. The last ID sets the anchor. Use `TreeView::selectIds` for silent setup.
+- Three-argument trees also support [arrow navigation](workspace-testing.md#navigate-documents-with-arrow-keys). Use `s.send({dock::KeyboardKind::press, dock::Key::down, 0, false, true})` for Shift+Down on a multiple-selection tree. Left and Right navigate branches. Enter invokes the selected row's action.
+- F2 requests a rename of the current node. `beginTreeRename` checks the same permissions by ID. Rejection retains the draft and error. Retry with `submitTreeRename` or call `cancelTreeRename`.
+- Start a drag from a selected node. Both drop callbacks must be present. `dropTree` returns true only after delivering one `onDrop` with keys in snapshot order. A veto, missing key, descendant, cancellation or replaced snapshot prevents delivery. Use `cancelTreeDrag` to cancel explicitly.
+- Escape cancels an active drag or rename. Use `WorkspaceSession::send` to include global shortcuts in the test. `Session::send` addresses the local form directly.
+
 ## Large trees
 
 Run `ctest --test-dir build -C Release -R "^tree_interaction$" -V`. The [headless test](../tests/tree_interaction.cpp) exercises rejection, cancellation, range anchors, editing and refresh. On one Windows x64 Release build, five runs with 100,000 nodes (100 roots, 999 children each) had median times of 7.84 ms to build the model, 0.10 ms to reveal and inspect one branch and 12.80 ms for full replacement. A 350 × 440 viewport requested 20 labels. These timings exclude native controls and window creation and are illustrative only.

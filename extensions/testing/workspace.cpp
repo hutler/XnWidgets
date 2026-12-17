@@ -56,6 +56,8 @@ struct WorkspaceSession::State {
     }
     void focus(PanelId id) {
         if (focused==id) return;
+        auto form=forms.find(focused);
+        if (form!=forms.end()) form->second.cancelTreeDrag(form->second.focus());
         auto* previous=surface(std::exchange(focused,id));
         if (previous) previous->focus(false);
         // A focus-out callback may have hidden a panel or redirected focus.
@@ -259,9 +261,8 @@ bool WorkspaceSession::send(dock::KeyboardEvent event) {
         const wchar_t key=event.key==dock::Key::escape ? 27 : static_cast<wchar_t>(event.key);
         ui::Shortcut shortcut{key,event.ctrl,event.alt,event.shift};
         if (routeShortcut(s.events,shortcut) || s.commands.invoke(s.commands.find(shortcut))) return true;
-        if (auto* session=form(s.focused))
-            return event.key==dock::Key::tab && !event.alt && !event.ctrl && session->tab(event.shift);
     }
+    if (auto* session=form(s.focused)) return session->send(std::move(event));
     auto* surface=s.surface(s.focused);
     return surface && surface->send(std::move(event));
 }

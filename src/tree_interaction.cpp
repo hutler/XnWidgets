@@ -94,19 +94,19 @@ void TreeInteraction::move(Id id,int x,int y,int threshold) {
     if (dragging && options->allowDrop && options->onDrop) target=id;
 }
 
-bool TreeInteraction::release(TreeView& tree,Id id,const std::vector<TreeNode>& rows,const Index& index) {
+TreeInteraction::Release TreeInteraction::release(TreeView& tree,Id id,const std::vector<TreeNode>& rows,const Index& index) {
     const bool click=narrow_ && !dragging && pressed==id;
     const bool drop=dragging && id && options->allowDrop && options->onDrop;
     cancel();
-    if (click) return choose(id,false,false,{});
-    if (!drop || !index.count(id)) return false;
+    if (click && choose(id,false,false,{})) return Release::selection;
+    if (!drop || !index.count(id)) return Release::unchanged;
     for (int i=index.at(id);i>=0;i=rows[i].parent)
-        if (contains(rows[i].id)) return false;
+        if (contains(rows[i].id)) return Release::unchanged;
     const auto keys=ids(index);
     const auto revision=revision_;
-    if (!keys.empty() && options->allowDrop(keys,id) && revision==revision_)
-        options->onDrop(tree,keys,id);
-    return false;
+    if (keys.empty() || !options->allowDrop(keys,id) || revision!=revision_) return Release::unchanged;
+    options->onDrop(tree,keys,id);
+    return Release::dropped;
 }
 
 bool TreeInteraction::beginName(TableEditor& editor,Id id,const std::wstring& label) {

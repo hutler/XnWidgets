@@ -421,7 +421,7 @@ void DesktopCollection::release(int x,int y) {
     thumbInset_=-1;
     if (cellSelection.dragging) { move(y,x); cellSelection.dragging=false; return; }
     if (!interaction_.pressed) return;
-    if (interaction_.release(*this,hitTree(x,y),tree_.nodes,tree_.index)) selectionChanged(false);
+    if (releaseTree(hitTree(x,y))==TreeInteraction::Release::selection) selectionChanged(false);
     else redraw();
 }
 void DesktopCollection::move(int y,int x) {

@@ -34,6 +34,20 @@ public:
     std::vector<Id> selectedIds() const override { return interaction_.ids(tree_.index); }
     bool selectIds(const std::vector<Id>& ids) override;
     bool beginRename(Id id) override;
+    bool isTree() const { return type_==Type::tree; }
+    // ID-based gestures use the same mounted interaction and validation as pointer releases.
+    bool beginTreeDrag(Id source) {
+        auto& state=interaction_;
+        if (editor.id || state.pressed || !state.options || !state.options->allowDrop ||
+            !state.options->onDrop || !state.contains(source)) return false;
+        // Press the selected row and cross the drag threshold in one logical step.
+        state.press(source,0,0,false,false,{});
+        state.move(0,1,0,1);
+        return state.dragging;
+    }
+    bool dropTree(Id target) {
+        return interaction_.dragging && releaseTree(target)==TreeInteraction::Release::dropped;
+    }
     void press(int x,int y,bool twice=false,bool toggle=false,bool range=false) override;
     void move(int y,int x=0) override;
     void release(int x=-1,int y=-1) override;
@@ -43,6 +57,9 @@ public:
     void context(TilePointer point,bool keyboard=false) override;
 private:
     TreeInteraction interaction_;
+    TreeInteraction::Release releaseTree(Id target) {
+        return interaction_.release(*this,target,tree_.nodes,tree_.index);
+    }
     void selectionChanged(bool ensureVisible);
     Id hitTree(int x,int y) const;
     std::vector<Id> visibleIds() const;

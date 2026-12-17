@@ -23,8 +23,9 @@ struct TreeInteraction {
     bool choose(Id id,bool toggle,bool range,const Keys& visible);
     bool press(Id id,int x,int y,bool toggle,bool range,const Keys& visible);
     void move(Id id,int x,int y,int threshold);
-    // Returns true for a selection change. Application updates are silent.
-    bool release(TreeView& tree,Id id,const std::vector<TreeNode>& rows,const Index& index);
+    // A validated drop is distinct from a click that narrows the selection.
+    enum class Release { unchanged, selection, dropped };
+    Release release(TreeView& tree,Id id,const std::vector<TreeNode>& rows,const Index& index);
     void cancel();
     bool beginName(TableEditor& editor,Id id,const std::wstring& label);
 private:

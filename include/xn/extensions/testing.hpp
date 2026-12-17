@@ -36,11 +36,22 @@ public:
     bool tab(bool backwards=false);
     bool edit(ui::Id,const std::wstring&);
     bool click(ui::Id);
+    // Route a key to the focused control. Use WorkspaceSession::send for shortcuts.
+    bool send(dock::KeyboardEvent);
+    // User actions on a mounted tree with TreeOptions. Selection notifies once on change.
+    bool selectTree(ui::Id tree,const std::vector<ui::Id>& ids);
+    bool beginTreeRename(ui::Id tree,ui::Id node);
+    bool submitTreeRename(ui::Id tree,std::wstring name);
+    bool cancelTreeRename(ui::Id tree);
+    // Start from a selected node. A drop returns true only when onDrop ran.
+    bool beginTreeDrag(ui::Id tree,ui::Id source);
+    bool dropTree(ui::Id tree,ui::Id target);
+    bool cancelTreeDrag(ui::Id tree);
     bool beginCell(ui::Id table,ui::Id row,int column);
     bool submitCell(ui::Id table,std::wstring value,int tabDirection=0);
     void cancelCell(ui::Id table);
     struct Draft { ui::Id row; int column; std::wstring value,error; };
-    std::optional<Draft> draft(ui::Id table) const;
+    std::optional<Draft> draft(ui::Id control) const; // Table cell or tree name.
     bool closed() const;
     ui::IconRaster snapshot() const;
 private:
