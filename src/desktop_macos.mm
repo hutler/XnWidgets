@@ -1,6 +1,5 @@
-#include "files_macos.hpp"
+#include "content_macos.hpp"
 #import <AppKit/AppKit.h>
-#include "desktop_host.hpp"
 #include "collection_macos.hpp"
 #include "skin_macos.hpp"
 #include "xn/ui.hpp"
@@ -123,15 +122,6 @@ static bool routeEditorKey(NSView* sender,NSInteger index,NSEvent* event,bool na
 }
 @end
 
-@interface XNContentView : XNFileReceiver <NSTextViewDelegate> {
-@public
-    xn::desktop::Window* owner;
-}
-@property(nonatomic, strong) NSColor* fill;
-@property(nonatomic, copy) NSArray<NSView*>* tabStops;
-- (void)pressed:(NSButton*)sender;
-- (void)formCommand:(NSMenuItem*)sender;
-@end
 static XNContentView* formRoot(NSView* sender) {
     NSView* parent=sender;
     while (parent && ![parent isKindOfClass:XNContentView.class]) parent=parent.superview;
@@ -505,9 +495,6 @@ public:
         if (([v respondsToSelector:@selector(xnCollectionEnabled)] && [(XNTileView*)v xnCollectionEnabled]) ||
             ([v isKindOfClass:NSControl.class] && ((NSControl*)v).enabled) ||
             ([v isKindOfClass:NSTextView.class] && ((NSTextView*)v).editable)) [content.window makeFirstResponder:v];
-    }
-    void restorePanelFocus() override {
-        if (auto* first=content.tabStops.firstObject) [content.window makeFirstResponder:first];
     }
     void focusTextEnd(int index) override {
         focus(index);

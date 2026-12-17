@@ -130,14 +130,6 @@ void X11Window::focusTextEnd(int index) {
     focus(index);
 }
 
-void X11Window::restorePanelFocus() {
-    if (canFocus(focus_)) { focus(focus_); return; }
-    for (int i=0;i<int(content_.items.size());++i) {
-        const auto& item=content_.items[i];
-        if (canFocus(i) && !item.stepButton && (!item.tab || item.selected)) { focus(i); return; }
-    }
-}
-
 void X11Window::rememberFocus() {
     // The workspace verified that the child or its host chrome had focus.
     pendingFocus_ = canFocus(focus_);

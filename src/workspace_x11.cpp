@@ -1,4 +1,5 @@
 #include "workspace_desktop_host.hpp"
+#include "window_x11.hpp"
 #include "surface_keys.hpp"
 #include "surface_damage.hpp"
 #include "files_x11.hpp"
@@ -21,6 +22,14 @@
 #include <map>
 #include <climits>
 #include <cstdlib>
+
+void xn::desktop::X11Window::restorePanelFocus() {
+    if (canFocus(focus_)) { focus(focus_); return; }
+    for (int i=0;i<int(content_.items.size());++i) {
+        const auto& item=content_.items[i];
+        if (canFocus(i) && !item.stepButton && (!item.tab || item.selected)) { focus(i); return; }
+    }
+}
 
 namespace xn::dock::detail {
 namespace {
@@ -623,7 +632,8 @@ public:
         auto form=formWindows.find(panel);
         host.focusedForm=form!=formWindows.end()?panel:0;
         XSetInputFocus(display_,child.window,RevertToParent,CurrentTime);
-        if (form!=formWindows.end()) form->second->restorePanelFocus();
+        // The X11 embed factory creates one X11Window per mounted form.
+        if (form!=formWindows.end()) static_cast<desktop::X11Window&>(*form->second).restorePanelFocus();
         XFlush(display_);
     }
     bool repaintSurface(PanelId panel,std::optional<SurfaceRect> region) override {

@@ -1,4 +1,4 @@
-#include "files_macos.hpp"
+#include "content_macos.hpp"
 #import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
 #include "workspace_desktop_host.hpp"
@@ -750,7 +750,14 @@ public:
             [window makeFirstResponder:target]) {
             if ([target isKindOfClass:NSTextView.class] && NSMaxRange(range)<=((NSTextView*)target).string.length)
                 ((NSTextView*)target).selectedRange=range;
-        } else form->second->restorePanelFocus();
+        } else {
+            // Use the form's current tab order, including disabled and hidden control filtering.
+            for (NSView* child in view.subviews) {
+                if (![child isKindOfClass:XNContentView.class]) continue;
+                if (auto* first=((XNContentView*)child).tabStops.firstObject) [window makeFirstResponder:first];
+                break;
+            }
+        }
     }
     bool repaintSurface(PanelId panel,std::optional<SurfaceRect> region) override {
         auto* view=(XNWorkspaceSurface*)children_.at(panel);

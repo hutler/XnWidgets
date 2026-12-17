@@ -365,7 +365,6 @@ public:
     std::function<void()> closePanel;
     virtual void rememberFocus() {}
     virtual void resumeFocus() {}
-    virtual void restorePanelFocus() {}
 #ifdef __linux__
     virtual bool popupEvent(_XEvent&) { return false; }
     virtual void event(_XEvent&) {}

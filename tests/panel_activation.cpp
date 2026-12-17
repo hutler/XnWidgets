@@ -39,7 +39,14 @@ bool replaceSelection() {
 }
 #elif defined(__APPLE__)
 using Focus=NSResponder*;
-Focus focused() {return NSApp.keyWindow.firstResponder;}
+NSWindow* frontWindow() {
+    // Background AppKit test processes can have a first responder but no key window.
+    if (NSApp.keyWindow) return NSApp.keyWindow;
+    for (NSWindow* w in NSApp.orderedWindows)
+        if (w.visible && [w.title isEqual:@"Document activation"]) return w;
+    return nil;
+}
+Focus focused() {return frontWindow().firstResponder;}
 bool selectText() {
     if (![focused() isKindOfClass:NSTextView.class]) return false;
     [(NSTextView*)focused() setSelectedRange:NSMakeRange(2,2)];
@@ -50,7 +57,7 @@ bool navigate(bool down) {
     NSString* chars=[NSString stringWithFormat:@"%C",unichar(down?NSDownArrowFunctionKey:NSUpArrowFunctionKey)];
     [focused() keyDown:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
         modifierFlags:NSEventModifierFlagFunction timestamp:NSProcessInfo.processInfo.systemUptime
-        windowNumber:NSApp.keyWindow.windowNumber context:nil characters:chars
+        windowNumber:frontWindow().windowNumber context:nil characters:chars
         charactersIgnoringModifiers:chars isARepeat:NO keyCode:(down?125:126)]];
     return true;
 }
@@ -177,6 +184,9 @@ bool exercise() {
         ok=ok && passed && !prompts && !saves && !discards;
         if (!ok) std::fprintf(stderr,"activation step=%d active=%d selections=%d tree=%d edit=%d close/save/discard=%d/%d/%d\n",
             phase,app.tabGroup(10).active,selections,int(focused()==navigator),int(focused()==editor),prompts,saves,discards);
+#ifdef __APPLE__
+        if (!ok) NSLog(@"key=%@ windows=%@ focus=%@", NSApp.keyWindow,NSApp.orderedWindows,focused());
+#endif
         if (!ok || done) app.requestClose();
     };
     return app.run({{10,20,1}},events)==0 && ok && done && !app.activatePanel(10);
