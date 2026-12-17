@@ -443,6 +443,23 @@ bool Workspace::isPanelFloating(PanelId id) const { return session_->owner(id) >
 bool Workspace::setPanelVisible(PanelId id,bool visible) {
     return session_->setVisible(id,visible);
 }
+bool Workspace::activatePanel(PanelId id,FocusPolicy focus) {
+    auto& s=*session_;
+    const int host=s.owner(id);
+    if (!s.running || s.quit || !host || s.drag || s.closingTab || s.divider) return false;
+    auto* group=s.hosts.at(host).findPanel(id);
+    if (group->hidden.count(id)) return false;
+    if (group->active!=id) {
+        group->active=id;
+        s.arrange(host);
+        for (auto& [panel,child]:s.children)
+            if (child.callbacks && s.owner(panel)==host) child.update(s.platform->state(panel));
+    }
+    // A native viewport callback may have changed the layout again.
+    if (s.quit || tabGroup(id).active!=id) return false;
+    if (focus==FocusPolicy::restore) s.platform->focusChild(id);
+    return true;
+}
 bool Workspace::setTabActions(PanelId id,TabActions actions) {
     if (session_->running || !session_->panels.count(id)) return false;
     session_->tabPolicy.actions[id]=std::move(actions);

@@ -79,6 +79,7 @@ public:
     void focusTextEnd(int index) override;
     void rememberFocus() override;
     void resumeFocus() override;
+    void restorePanelFocus() override;
     bool popupEvent(XEvent& e) override { return comboPopup_ && comboPopup_->dispatch(e); }
     void event(XEvent& e) override;
 private:

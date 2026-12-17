@@ -506,6 +506,9 @@ public:
             ([v isKindOfClass:NSControl.class] && ((NSControl*)v).enabled) ||
             ([v isKindOfClass:NSTextView.class] && ((NSTextView*)v).editable)) [content.window makeFirstResponder:v];
     }
+    void restorePanelFocus() override {
+        if (auto* first=content.tabStops.firstObject) [content.window makeFirstResponder:first];
+    }
     void focusTextEnd(int index) override {
         focus(index);
         auto* editor=((XNEditorBox*)controls[index]).editor;

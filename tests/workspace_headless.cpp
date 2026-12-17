@@ -169,6 +169,32 @@ bool legacyInput() {
     return true;
 }
 
+bool activation() {
+    WorkspaceSession app;
+    ui::Form tree;
+    tree.content=ui::treeView(7,{{-1,L"B",{},{},20},{-1,L"A",{},{},10}},0);
+    CHECK(app.addPanel({1,L"Documents",std::move(tree)}));
+    CHECK(app.addPanel({10,L"A",inspector()}) && app.addPanel({20,L"B",inspector()}));
+    CHECK(!app.activatePanel(10) && app.open() && app.dockPanel(1,10,Placement::left));
+    auto* a=app.form(10);
+    auto* list=app.form(1);
+    for (bool floating:{false,true}) {
+        if (floating) CHECK(app.floatPanel(10) && app.dockPanel(20,10,Placement::tabs));
+        CHECK(app.activatePanel(10,FocusPolicy::restore) && a->edit(1,L"draft"));
+        CHECK(app.activatePanel(20) && app.focusedPanel()==0);
+        CHECK(app.focusPanel(1) && list->focus()==7 && list->view().setSelectedTreeId(7,10));
+        CHECK(app.activatePanel(list->view().selectedTreeId(7)) && app.activatePanel(10));
+        CHECK(!app.activatePanel(999,FocusPolicy::restore) && !app.activatePanel(0));
+        CHECK(app.tabGroup(10).tabs==std::vector<int>({10,20}) && app.tabGroup(10).active==10);
+        CHECK(app.isPanelFloating(10)==floating && app.focusedPanel()==1 && list->focus()==7);
+        CHECK(app.activatePanel(10,FocusPolicy::restore) && app.focusedPanel()==10);
+        CHECK(a==app.form(10) && a->focus()==1 && a->view().text(1)==L"draft");
+    }
+    CHECK(app.setPanelVisible(20,false) && !app.activatePanel(20,FocusPolicy::restore));
+    CHECK(!app.isPanelVisible(20) && app.focusedPanel()==10 && app.tabGroup(10).active==10);
+    return true;
+}
+
 bool emptyMain() {
     WorkspaceSession app;
     CHECK(app.addPanel({7,L"Only",canvas()}) && app.open() && app.floatPanel(7));
@@ -184,7 +210,7 @@ int main() {
     auto path=std::filesystem::temp_directory_path()/
         ("xn-headless-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     if (!std::filesystem::create_directory(path)) return 1;
-    bool ok=lifecycle(path/"workspace.layout") && routing() && nativeLayout() && legacyInput() && emptyMain();
+    bool ok=lifecycle(path/"workspace.layout") && routing() && nativeLayout() && legacyInput() && activation() && emptyMain();
     std::filesystem::remove(path/"workspace.layout");
     std::filesystem::remove(path);
     return ok?0:1;

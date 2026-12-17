@@ -21,6 +21,8 @@ struct Panel {
 
 namespace detail { struct Session; }
 
+enum class FocusPolicy { preserve, restore };
+
 enum class CloseSource { primaryWindow, floatingWindow, application, system };
 enum class CloseDecision { proceed, cancel, exitWorkspace };
 struct CloseRequest {
@@ -129,6 +131,10 @@ public:
     // True when the panel belongs to a secondary host, including a hidden tab.
     bool isPanelFloating(PanelId panel) const;
     bool setPanelVisible(PanelId panel, bool visible);
+    // Select an existing visible tab without closing, reordering or remounting it.
+    // Preserve leaves focus outside the group alone. Restore requests the last
+    // usable control in the panel. Hidden and unknown IDs return false.
+    bool activatePanel(PanelId panel, FocusPolicy focus = FocusPolicy::preserve);
     // Restore the window groups passed to run(), including their default bounds.
     bool resetLayout();
     // Request application-wide exit from any panel on the UI thread.

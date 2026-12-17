@@ -26,7 +26,8 @@ Choice confirm(ui::FormView& owner,const std::wstring& name) {
 }
 
 int runExample() {
-    enum { text=1, save, status };
+    enum { text=1, save, status, tree, go };
+    constexpr Id navigator=40;
     struct Page { std::wstring title, saved; };
     std::map<Id,Page> pages{
         {10,{L"Сцена",L"Утро в порту"}},
@@ -75,9 +76,29 @@ int runExample() {
         };
         if (!tabs.add(work,{id,entry.second.title,std::move(form),{}})) return 1;
     }
-    if (!work.setViewMenu(L"Вид",ids,L"Сбросить раскладку")) return 1;
+    std::vector<ui::TreeNode> nodes;
+    for (auto id:ids) nodes.push_back({-1,pages.at(id).title,{},{},id});
+    ui::Form list;
+    list.title=L"Документы";
+    list.content=ui::column({ui::treeView(tree,std::move(nodes),0),
+                             ui::button(go,L"Перейти к документу")});
+    list.onChange=[&](ui::FormView& view,ui::Id field) {
+        // Arrow keys preview open tabs without leaving the tree.
+        if (field==tree) work.activatePanel(view.selectedTreeId(tree));
+    };
+    list.onAction=[&](ui::FormView& view,ui::Id action) {
+        if (action!=go) return;
+        const auto id=view.selectedTreeId(tree);
+        if (!work.isPanelVisible(id) && !work.setPanelVisible(id,true)) return;
+        work.activatePanel(id,dock::FocusPolicy::restore);
+    };
+    if (!work.addPanel({navigator,L"Документы",std::move(list)})) return 1;
+    auto panels=ids;
+    panels.push_back(navigator);
+    if (!work.setViewMenu(L"Вид",panels,L"Сбросить раскладку")) return 1;
     dock::WorkspaceEvents events;
     events.onOpened=[&] {
+        work.dockPanel(navigator,ids.front(),dock::Placement::right);
         for (auto id:ids) sync(id,false);
         work.form(ids.front())->focus(text);
     };
@@ -85,5 +106,5 @@ int runExample() {
         return !request.exitsWorkspace || tabs.confirmExit()
             ? dock::CloseDecision::proceed : dock::CloseDecision::cancel;
     };
-    return work.run({ids},events);
+    return work.run({panels},events);
 }

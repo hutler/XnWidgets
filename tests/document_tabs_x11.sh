@@ -26,7 +26,9 @@ xdotool type abcdef
 xdotool key Left Left shift+Left shift+Left
 drag 315 38
 drag 175 315
-xdotool mousemove --window "$w" 406 38 click 1
+# Three tabs share the left half, excluding the splitter.
+width=$(xdotool getwindowgeometry --shell "$w" | sed -n 's/^WIDTH=//p')
+xdotool mousemove --window "$w" "$(( (width-10)/6*3-14 ))" 38 click 1
 d=$(visible 'Закрыть «Сцена»?')
 xdotool windowfocus --sync "$d" key Escape
 for ((i=0;i<60;i++)); do

@@ -7,6 +7,25 @@ Include [xn/extensions/document_tabs.hpp](../include/xn/extensions/document_tabs
 1. Edit **Сцена**. Its title now starts with `*`. Drag **Звук** to the first position. **Сцена** stays active.
 2. Select part of the text. Click the **×** of **Сцена** and press Escape or choose **Отмена**. Type one character. It replaces the selection without another click.
 3. Close again and choose **Сохранить**. Reopen **Сцена** from **Вид**. Edit it again, choose **Не сохранять** on close and reopen to see the last saved text. Saved copies live in memory until the demo exits.
+4. Type a draft in **Сцена** and select a few characters. Click **Свет** in the **Документы** tree, then use Up, Down and Up. The document changes on every key press. The draft and its `*` marker remain. Click **Перейти к документу** and type a character to replace just the selection.
+
+## Switch from a tree
+
+Give each tree row the corresponding panel ID. Register the tree in a separate dock group so it stays visible as the document changes. The default focus policy keeps the tree ready for the next arrow key.
+
+```cpp
+list.onChange = [&](xn::ui::FormView& view, xn::ui::Id field) {
+    if (field == tree) work.activatePanel(view.selectedTreeId(tree));
+};
+list.onAction = [&](xn::ui::FormView& view, xn::ui::Id action) {
+    if (action != go) return;
+    auto id = view.selectedTreeId(tree);
+    if (!work.isPanelVisible(id) && !work.setPanelVisible(id, true)) return;
+    work.activatePanel(id, xn::dock::FocusPolicy::restore);
+};
+```
+
+A hidden tab stays hidden during navigation. The button explicitly reopens it. Switching tabs keeps the existing form, selection, draft and modified flag. It never calls the document close, save or discard handlers. Two tabs with identical captions work independently.
 
 ## Bind documents by ID
 

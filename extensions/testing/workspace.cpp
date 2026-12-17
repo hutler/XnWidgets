@@ -213,17 +213,22 @@ Session* WorkspaceSession::form(PanelId id) const {
     auto it=state_->forms.find(id);
     return it==state_->forms.end()?nullptr:&it->second;
 }
-bool WorkspaceSession::focusPanel(PanelId id) {
-    if (id) {
-        auto* group=state_->locate(id).group;
-        if (!group || group->hidden.count(id)) return false;
-        if (group->active!=id) {
-            group->active=id;
-            state_->arrange();
-        }
-        if (!state_->bodies.count(id)) return false;
+bool WorkspaceSession::activatePanel(PanelId id,dock::FocusPolicy focus) {
+    auto* group=state_->locate(id).group;
+    if (!group || group->hidden.count(id)) return false;
+    if (group->active!=id) {
+        group->active=id;
+        state_->arrange();
     }
-    state_->focus(id);
+    if (focus==dock::FocusPolicy::restore && state_->bodies.count(id)) {
+        state_->focus(id);
+        if (auto* editor=form(id);editor && !editor->focus()) editor->tab();
+    }
+    return tabGroup(id).active==id;
+}
+bool WorkspaceSession::focusPanel(PanelId id) {
+    if (!id) state_->focus(0);
+    else if (!activatePanel(id,dock::FocusPolicy::restore)) return false;
     return state_->focused==id;
 }
 WorkspaceSession::PanelId WorkspaceSession::focusedPanel() const {return state_->focused;}

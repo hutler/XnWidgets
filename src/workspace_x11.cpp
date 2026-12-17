@@ -614,6 +614,18 @@ public:
             if (child.surface) queue(child,{0,0,r.w,r.h});
         }
     }
+    void focusChild(PanelId panel) override {
+        auto& child=children_.at(panel);
+        auto& host=hosts_.at(child.host);
+        XWindowAttributes attr{};
+        if (!XGetWindowAttributes(display_,child.window,&attr) || attr.map_state!=IsViewable) return;
+        XRaiseWindow(display_,host.window);
+        auto form=formWindows.find(panel);
+        host.focusedForm=form!=formWindows.end()?panel:0;
+        XSetInputFocus(display_,child.window,RevertToParent,CurrentTime);
+        if (form!=formWindows.end()) form->second->restorePanelFocus();
+        XFlush(display_);
+    }
     bool repaintSurface(PanelId panel,std::optional<SurfaceRect> region) override {
         return requestPaint(children_.at(panel),region);
     }

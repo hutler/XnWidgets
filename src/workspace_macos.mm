@@ -420,12 +420,34 @@ void populateMenu(NSMenu* menu,DesktopMenu items) {
 - (void)doCommandBySelector:(SEL)selector {}
 - (void)scrollWheel:(NSEvent*)e { [self sendInput:InputKind::wheel event:e button:MouseButton::none]; }
 @end
+// The slot moves with its embedded form. Never retain a replaced editor.
+@interface XNWorkspaceSlot : NSView
+@property(nonatomic,weak) NSView* lastResponder;
+@property(nonatomic) NSRange selection;
+@end
+@implementation XNWorkspaceSlot
+- (BOOL)acceptsFirstResponder { return YES; }
+@end
+
 @interface XNWorkspaceWindow : NSWindow {
 @public DesktopEvents* workspaceEvents;
 }
 @property NSRect normalFrame;
 @end
 @implementation XNWorkspaceWindow
+- (BOOL)makeFirstResponder:(NSResponder*)next {
+    NSResponder* old=self.firstResponder;
+    if (old!=next && [old isKindOfClass:NSView.class]) {
+        for (NSView* parent=((NSView*)old).superview; parent; parent=parent.superview) {
+            if (![parent isKindOfClass:XNWorkspaceSlot.class]) continue;
+            auto* slot=(XNWorkspaceSlot*)parent;
+            slot.lastResponder=(NSView*)old;
+            if ([old isKindOfClass:NSTextView.class]) slot.selection=((NSTextView*)old).selectedRange;
+            break;
+        }
+    }
+    return [super makeFirstResponder:next];
+}
 - (void)requestWorkspaceQuit:(id)sender {
     if (workspaceEvents && workspaceEvents->quit) workspaceEvents->quit();
 }
@@ -686,7 +708,7 @@ public:
             auto* drawn=[[XNWorkspaceSurface alloc] initWithFrame:NSZeroRect];
             if (surface->onFiles) [drawn acceptFiles:surface->onFiles];
             drawn->surface=surface; drawn->palette=palette; view=drawn;
-        } else view=[[NSView alloc] initWithFrame:NSZeroRect];
+        } else view=[[XNWorkspaceSlot alloc] initWithFrame:NSZeroRect];
         if (!view) return false;
         view.hidden=YES;
         [root(host) addSubview:view]; children_[panel]=view; return true;
@@ -710,6 +732,25 @@ public:
             [menu popUpMenuPositioningItem:nil atLocation:[view convertPoint:location fromView:nil] inView:view];
         }];
         return true;
+    }
+    void focusChild(PanelId panel) override {
+        auto* view=children_.at(panel);
+        NSWindow* window=view.window;
+        if (view.hiddenOrHasHiddenAncestor) return;
+        [window makeKeyAndOrderFront:nil];
+        if ([window.firstResponder isKindOfClass:NSView.class] &&
+            [(NSView*)window.firstResponder isDescendantOf:view]) return;
+        auto form=formWindows.find(panel);
+        if (form==formWindows.end()) { [window makeFirstResponder:view]; return; }
+        auto* slot=(XNWorkspaceSlot*)view;
+        NSView* target=slot.lastResponder;
+        const NSRange range=slot.selection;
+        if (target && [target isDescendantOf:view] && !target.hiddenOrHasHiddenAncestor &&
+            (![target isKindOfClass:NSControl.class] || ((NSControl*)target).enabled) &&
+            [window makeFirstResponder:target]) {
+            if ([target isKindOfClass:NSTextView.class] && NSMaxRange(range)<=((NSTextView*)target).string.length)
+                ((NSTextView*)target).selectedRange=range;
+        } else form->second->restorePanelFocus();
     }
     bool repaintSurface(PanelId panel,std::optional<SurfaceRect> region) override {
         auto* view=(XNWorkspaceSurface*)children_.at(panel);

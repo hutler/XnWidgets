@@ -80,6 +80,7 @@ struct Drag {
 
 struct RegisteredPanel {
     Panel definition;
+    HWND lastFocus=nullptr;
     std::unique_ptr<ui::win32::EmbeddedForm> view;
     NativeRuntime native;
     size_t repaintSerial=0;
@@ -455,6 +456,24 @@ void syncHostVisibility(Host& h) {
     }
 }
 
+// Track focus only inside embedded forms. A tree can take focus before
+// its selection callback asks the workspace to switch document tabs.
+static LRESULT CALLBACK trackPanelFocus(HWND w,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR key,DWORD_PTR data) {
+    auto& last=*reinterpret_cast<HWND*>(data);
+    if (msg==WM_SETFOCUS) last=w;
+    if (msg==WM_NCDESTROY) {
+        if (last==w) last=nullptr;
+        RemoveWindowSubclass(w,trackPanelFocus,key);
+    }
+    return DefSubclassProc(w,msg,wp,lp);
+}
+
+static BOOL CALLBACK watchPanelControl(HWND w,LPARAM data) {
+    if (GetWindowLongPtrW(w,GWL_STYLE)&WS_TABSTOP)
+        SetWindowSubclass(w,trackPanelFocus,1,static_cast<DWORD_PTR>(data));
+    return TRUE;
+}
+
 void Session::mountPanels(Host& h, Node& node) {
     if (node.first) {
         mountPanels(h, *node.first);
@@ -472,6 +491,7 @@ void Session::mountPanels(Host& h, Node& node) {
             if (theme) content.theme = h.theme;
             panel.view = ui::win32::embed(h.hwnd, std::move(content));
             if (!panel.view) { fail(); return; }
+            EnumChildWindows(panel.view->window(),watchPanelControl,reinterpret_cast<LPARAM>(&panel.lastFocus));
         }
         HWND child = panel.child();
         if (!child && std::holds_alternative<NativePanel>(panel.definition.content)) {
@@ -1710,6 +1730,41 @@ bool Workspace::isPanelFloating(PanelId panel) const {
     const auto host = session_->locate(panel).host;
     return host && !host->keepWhenEmpty;
 }
+bool Workspace::activatePanel(PanelId id,FocusPolicy focus) {
+    auto& s=*session_;
+    auto [host,group]=s.locate(id);
+    if (!s.layoutReady || s.quitRequested || s.drag.from || !group || group->hidden.count(id)) return false;
+    if (group->active!=id) {
+        group->active=id;
+        s.updateTitle(*host);
+    }
+    // Showing a native viewport can call application code. Recheck before focusing.
+    auto current=s.locate(id);
+    if (s.quitRequested || !current.group || current.group->active!=id) return false;
+    if (focus==FocusPolicy::preserve) return true;
+    host=current.host;
+    auto& panel=s.panels.at(id);
+    if (IsIconic(host->hwnd)) ShowWindow(host->hwnd,SW_RESTORE);
+    SetActiveWindow(host->hwnd);
+    if (auto child=panel.child()) {
+        if (GetFocus()==child || IsChild(child,GetFocus())) return true;
+        HWND target=panel.lastFocus;
+        if (!IsChild(child,target) || !IsWindowVisible(target) || !IsWindowEnabled(target))
+            target=panel.view ? GetNextDlgTabItem(child,nullptr,FALSE) : nullptr;
+        // WM_NEXTDLGCTL would select the entire text of an edit control.
+        SetFocus(target ? target : child);
+    } else {
+        const auto previous=host->focusPanel;
+        host->focusPanel=id;
+        SetFocus(host->hwnd);
+        if (host->keyboard.focus(std::get_if<Surface>(&panel.definition.content))) {
+            if (previous!=id) s.redrawSurface(previous);
+            s.redrawSurface(id);
+        }
+    }
+    return true;
+}
+
 bool Workspace::setTabActions(PanelId id,TabActions actions) {
     if (session_->running || !session_->panels.count(id)) return false;
     session_->tabPolicy.actions[id]=std::move(actions);

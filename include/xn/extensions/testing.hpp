@@ -93,6 +93,7 @@ public:
     // Logical body bounds in the owning window, only for active tabs.
     std::optional<Rect> bounds(PanelId) const;
     Session* form(PanelId) const; // Stays mounted across moves and layout restores.
+    bool activatePanel(PanelId, dock::FocusPolicy focus = dock::FocusPolicy::preserve);
     bool focusPanel(PanelId);    // Select a visible tab. Zero clears focus.
     PanelId focusedPanel() const;
     bool send(int window,dock::SurfaceInput); // Window-local pointer input.

@@ -44,6 +44,8 @@ To expose these commands in another application, call `workspace.setViewMenu(L"V
 
 On Windows, X11 and macOS, each panel listed in the View menu has a **×** at the right of its dock tab. Press and release on the same button to hide the panel. Drag the caption to move it. Closing the active tab selects its next visible neighbor, or its previous neighbor at the end of the strip. The primary host stays open when empty. Reopen the panel from the View menu to restore its position and current contents. Very narrow tabs reserve their remaining space for dragging.
 
+Call `workspace.activatePanel(id)` on the UI thread during a running session to select an open tab in its current group, including in a floating window. It keeps focus in a separate tree or search field. Use `workspace.activatePanel(id, xn::dock::FocusPolicy::restore)` for a deliberate jump to the last usable control or the first available tab stop. This also works for an already active tab. The return value reports tab activation. The OS handles the focus request. Hidden and unknown IDs return false. To reopen a hidden tab, call `setPanelVisible(id, true)` first. See the [document tree example](document-tabs.md#switch-from-a-tree).
+
 For a custom reopen command, call `workspace.setPanelClosable(id, true)` after `addPanel()` and before `run()`, then wire the command to `workspace.setPanelVisible(id, true)`. Use `setPanelClosable(id, false)` to omit the close button from a panel listed in the View menu.
 
 To try an independent CMake project, build the [Notes example](../examples/notes/main.cpp) directly from the repository root.

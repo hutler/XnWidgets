@@ -36,7 +36,8 @@ void confirm(NSWindow* w,NSString* button) {
         [action performClick:nil];
     }];
     [NSRunLoop.currentRunLoop addTimer:timer forMode:NSModalPanelRunLoopMode];
-    drag(w,406,406);
+    const int closeX=(int(w.contentView.bounds.size.width)-10)/6*3-14;
+    drag(w,closeX,closeX);
     [timer invalidate];
     require(clicked,@"confirmation did not open");
 }

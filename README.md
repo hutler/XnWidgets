@@ -26,7 +26,7 @@ XnWidgets is an AI-first C++17 library for building native desktop tools. A codi
 - **Themes and skins.** Set colors and per-widget styles, or supply artwork for buttons, fields and dock tabs. The bundled Cobalt skin runs on all three platforms. [Skin authoring guide](extensions/skins/README.md)
 - **Live localization.** Switch interface languages while typing and preserve the document text, selection and caret, including in floating panels. [Localized Notes demo](docs/localization.md)
 - **Workspace menus.** Add File, Edit and Tools beside View. Share toolbar icons, command IDs, checkmarks and enabled states across nested context menus and button popups. [Studio Menus](docs/studio-menus.md)
-- **Document tabs.** Drag a tab to reorder it while keeping the active editor. Mark unsaved changes, ask before closing and continue typing after Cancel. [Document tabs](docs/document-tabs.md)
+- **Document tabs.** Switch documents by ID from a tree, keep keyboard focus in the tree or return to the last editor. Drag tabs to reorder them. Mark unsaved changes, ask before closing and continue typing after Cancel. [Document tabs](docs/document-tabs.md)
 - **Document commands.** Share undo and redo across panels, route keyboard shortcuts from floating windows and let the application prompt before closing an unsaved document. [Commands and close requests](docs/workspace-commands.md)
 
 ![The XnWidgets mascot touching a floating panel at her workbench](docs/assets/xnwidgets-mascot.jpg?v=2)
