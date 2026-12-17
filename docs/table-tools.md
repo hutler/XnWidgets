@@ -50,6 +50,32 @@ auto table = xn::ui::tableView(41, std::move(model), 0);
 - The first failure returns its destination and reason. Only a fully validated block reaches `commit`, once. The single-cell `TableCells::commit` is never replayed. **The application owns atomic publication.** Stage writes or use a document transaction. Return an error without publishing if the application vetoes the edit. Avoid changing the table or document during validation. Without a batch commit handler the table is copy-only.
 - The UI calls `onPaste` for accepted and rejected paste attempts. It repaints after a successful transaction. Use `FormView::setTableRows` for structural updates and supply the same stable IDs. Keep objects captured by callbacks alive while the form is mounted.
 
+## Test a mounted table without a clipboard
+
+Link the test with `xn_testing` and `xn_table_tools`. Include `<xn/extensions/testing.hpp>` and `<xn/extensions/table_tools.hpp>`. Construct the same form as the application, including `table_tools::enable` on its model. Use a `testing::Session` or the session returned by `WorkspaceSession::form(panelId)`. The methods use the mounted table's row mapping, cell descriptions, validators and transaction handler.
+
+In this example `s` is the session and control 41 has the Name and Status columns from the example above. The second row of input contains an unknown status. The destination starts at display row 1 and column 1, so the error is at row 2 and column 2, counting from zero.
+
+```cpp
+if (!s.selectTableRange(41, {1, 1, 2, 2})) return 1;
+const auto before = s.copyTableTsv(41);
+if (!before) return 2;
+
+auto bad = s.pasteTableTsv(41, L"Alpha\tReady\nBeta\tUnknown");
+if (!bad || !bad->error || bad->error->row != 2 || bad->error->column != 2) return 3;
+if (s.copyTableTsv(41) != before) return 4;
+
+auto good = s.pasteTableTsv(41, L"Alpha\tReady\nBeta\tDraft");
+if (!good || good->error) return 5;
+if (s.copyTableTsv(41) != L"Alpha\tReady\r\nBeta\tDraft") return 6;
+```
+
+- `selectTableRange` focuses a valid range with the current cell at the bottom right. Out-of-bounds or inverted rectangles leave focus and selection intact. `tableRange` reports the current rectangle. Shift+arrow keys extend it through `Session::send` or `WorkspaceSession::send`.
+- `copyTableTsv` returns the selected text in memory. `pasteTableTsv` returns an optional `table_tools::Result`. An empty optional means no attempt was made. Check `result->error` to distinguish a rejected attempt from a successful paste. Both attempts deliver the same result to the registered `onPaste` once.
+- A missing binding, missing selection, disabled control or active cell editor prevents transfer. A table enabled without a batch commit accepts copy and reports a paste error. The OS clipboard is never read or changed.
+
+The [runnable contract](../tests/table_session.cpp) checks the source records, write counts and selection as well as the TSV. It covers a rejected edit, a successful batch, a transaction veto, reordered rows and a snapshot replaced inside `onPaste`. See [headless build commands](workspace-testing.md#run-the-contract-tests).
+
 ## Format and tests
 
 Copy emits Unicode text separated by tabs and CRLF. Input accepts LF, CRLF or CR and an optional final line ending. Fields containing tabs, line endings or quotes are quoted, with embedded quotes doubled. Empty fields are retained. NUL characters, malformed quoting, ragged blocks, more than 1,000,000 cells or more than 16 Mi wide characters are rejected. The X11 clipboard receiver also limits incoming text to 16 MiB.

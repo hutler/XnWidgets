@@ -2,6 +2,10 @@
 
 Start **XnShowcase** and search for **Input Lab**. Click the canvas, hold A, then click the other panel in the standalone demo. The canvas reports repeats and forgets held keys when focus moves. Drag local files over either panel. The sample displays paths without opening them. See [the surface](../examples/input_lab.hpp) and [the receiving form](../examples/input_lab.cpp).
 
+## Upgrade from 0.62 to 0.63
+
+Rebuild applications, extensions and C++ plugins together. `XN_ABI_REVISION` is **5**. The transfer callback attached to `TableModel` now returns the full validation result across the module boundary. Existing `table_tools::enable`, `commit` and `onPaste` source signatures are unchanged. Link `xn_testing` and `xn_table_tools` to [test TSV through a mounted table](table-tools.md#test-a-mounted-table-without-a-clipboard).
+
 ## Upgrade from 0.58 to 0.59
 
 Rebuild applications and C++ plugins together. `XN_ABI_REVISION` is **4**. Existing canvas implementations inherit a default `dirtyRect()` that returns no bounds. A handled pointer event automatically refreshes the receiving surface. If the event also changes another surface, [request its repaint by panel ID](surface-repaint.md). The no-argument `Workspace::repaint()` still refreshes the workspace.
@@ -171,7 +175,7 @@ assert(wide && narrow && narrow->width < wide->width);
 assert(session.clipped(1) && session.focus() == 2 && pixels.width == 150);
 ```
 
-Use [tree actions](tree-view.md#test-a-mounted-tree) to check selection, rename validation and group drops on the mounted form. `beginCell`, `draft`, `submitCell` and `cancelCell` exercise keyed edits in memory. Use `SurfaceSession` to send pointer and keyboard events. Use `RasterCanvas` for pixel comparisons. Set `Metrics::ink` to sample a fixed monochrome font. The default glyphs are deterministic placeholders. Form snapshots show layout, simple paint, text and focus. Native text shaping, platform dialogs, IME composition and compositor effects still require native tests.
+Use [tree actions](tree-view.md#test-a-mounted-tree) to check selection, rename validation and group drops on the mounted form. `beginCell`, `draft`, `submitCell` and `cancelCell` exercise keyed edits in memory. Use [mounted table actions](table-tools.md#test-a-mounted-table-without-a-clipboard) to select, copy and paste a rectangle through the form. Use `SurfaceSession` to send pointer and keyboard events. Use `RasterCanvas` for pixel comparisons. Set `Metrics::ink` to sample a fixed monochrome font. The default glyphs are deterministic placeholders. Form snapshots show layout, simple paint, text and focus. Native text shaping, platform dialogs, IME composition and compositor effects still require native tests.
 
 ```sh
 cmake --build build --config Release --target xn_public_api_test xn_file_drop_test

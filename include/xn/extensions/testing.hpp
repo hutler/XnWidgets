@@ -1,5 +1,6 @@
 #pragma once
 #include "xn/dock.hpp"
+#include "xn/table_result.hpp"
 
 namespace xn::testing {
 struct Metrics {
@@ -47,6 +48,12 @@ public:
     bool beginTreeDrag(ui::Id tree,ui::Id source);
     bool dropTree(ui::Id tree,ui::Id target);
     bool cancelTreeDrag(ui::Id tree);
+    // Mounted table_tools binding. Inclusive, zero-based display coordinates.
+    bool selectTableRange(ui::Id table,ui::TableRange range);
+    std::optional<ui::TableRange> tableRange(ui::Id table) const;
+    std::optional<std::wstring> copyTableTsv(ui::Id table) const;
+    // nullopt = unavailable. A rejected attempt has a result with an absolute cell error.
+    std::optional<table_tools::Result> pasteTableTsv(ui::Id table,std::wstring_view text);
     bool beginCell(ui::Id table,ui::Id row,int column);
     bool submitCell(ui::Id table,std::wstring value,int tabDirection=0);
     void cancelCell(ui::Id table);

@@ -15,9 +15,24 @@ public:
     bool initialize(const Widget& w) override;
     bool ranges() const override { return bool(table_.transfer); }
     std::optional<std::wstring> copyCells() const override { return cellSelection.copy(table_); }
+    std::optional<table_tools::Result> pasteRange(std::wstring_view text) {
+        if (editor.id) return {};
+        auto result=cellSelection.paste(table_,text);
+        if (result && *result) redraw();
+        return result;
+    }
     bool pasteCells(std::wstring_view text) override {
-        if (editor.id || !cellSelection.paste(table_,text)) return false;
-        redraw(); return true;
+        auto result=pasteRange(text);
+        return result && *result;
+    }
+    bool canSelectRange(TableRange r) const {
+        return ranges() && !editor.id && r.top>=0 && r.left>=0 && r.bottom>=r.top &&
+               r.right>=r.left && r.bottom<table_.rows && size_t(r.right)<table_.columns.size();
+    }
+    // Set both endpoints before notifying the form, even when the anchor is on a different row.
+    void selectRange(TableRange r) {
+        cellSelection.point(r.top,r.left);
+        selectCell(r.bottom,r.right,true);
     }
     bool setNodes(std::vector<TreeNode> nodes) override;
     bool setLabel(Id key,std::wstring text) override;

@@ -6,6 +6,7 @@ The binary archives include this guide and both walkthroughs. The linked C++ fil
 
 | What the tool needs | CMake target | Working example and contract |
 | --- | --- | --- |
+| Check TSV validation, transaction counts and error coordinates on a mounted table | `xn_testing` and `xn_table_tools` | [In-memory range operations](docs/table-tools.md#test-a-mounted-table-without-a-clipboard), [contract test](tests/table_session.cpp) |
 | Drive a mounted tree by ID and check document activation with arrow keys | `xn_testing` | [Tree actions](docs/tree-view.md#test-a-mounted-tree), [keyboard routing](docs/workspace-testing.md#navigate-documents-with-arrow-keys), [contract test](tests/tree_session.cpp) |
 | Test docking, focus, shortcuts and layout persistence without opening windows | `xn_testing` | [WorkspaceSession](docs/workspace-testing.md), [runnable contract](tests/workspace_headless.cpp) |
 | Repaint one canvas or a local rectangle after input | `xn_workspace` | [Surface invalidation and DPI](docs/surface-repaint.md), [two canvases](examples/repaint.cpp) |
@@ -66,6 +67,6 @@ cmake --build build --config Release --parallel
 ctest --test-dir build -C Release --output-on-failure --no-tests=error
 ```
 
-For table work on Windows, run `ctest --test-dir build -C Release -R "widget_model|table_tools|catalog_windows|gallery_table_windows|gallery_ranges_windows" --output-on-failure --no-tests=error`. These checks cover ID-to-cell lookup, viewport and selection preservation, and actual add/edit/delete commands in the gallery. For Linux and macOS run `ctest --test-dir build -R "desktop_collection_contract|table_tools|object_inspector_restart|gallery_table_edit|form_dialogs" --output-on-failure --no-tests=error`. On headless Linux run the suite under `xvfb-run -a`. Platform prerequisites and the remaining demos are in the [README](README.md).
+For table work on Windows, run `ctest --test-dir build -C Release -R "widget_model|table_tools|table_session|catalog_windows|gallery_table_windows|gallery_ranges_windows" --output-on-failure --no-tests=error`. These checks cover ID-to-cell lookup, viewport and selection preservation, and actual add/edit/delete commands in the gallery. For Linux and macOS run `ctest --test-dir build -R "desktop_collection_contract|table_tools|table_session|object_inspector_restart|gallery_table_edit|form_dialogs" --output-on-failure --no-tests=error`. On headless Linux run the suite under `xvfb-run -a`. Platform prerequisites and the remaining demos are in the [README](README.md).
 
 For changes to XnWidgets itself, track work in Beads. In a checkout without a Beads workspace, initialize it with `bd init --non-interactive --skip-agents`. Use `bd prime` for context and `bd ready` to see existing work.

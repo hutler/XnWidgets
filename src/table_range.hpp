@@ -1,12 +1,12 @@
 #pragma once
-#include "xn/ui.hpp"
+#include "xn/table_result.hpp"
 #include <algorithm>
 
 namespace xn::ui::detail {
 // The optional extension owns the clipboard format and transaction policy.
 struct TableTransfer {
     std::function<std::optional<std::wstring>(const TableModel&,TableRange)> copy;
-    std::function<std::optional<TableRange>(const TableModel&,TableRange,std::wstring_view,FormView*,Id)> paste;
+    std::function<table_tools::Result(const TableModel&,TableRange,std::wstring_view,FormView*,Id)> paste;
 };
 
 struct TableSelection {
@@ -28,18 +28,17 @@ struct TableSelection {
         if (!model.transfer || row<0) return {};
         return model.transfer->copy(model,range());
     }
-    bool paste(const TableModel& model,std::wstring_view text) {
-        if (!model.transfer || row<0) return false;
+    std::optional<table_tools::Result> paste(const TableModel& model,std::wstring_view text) {
+        if (!model.transfer || row<0) return {};
         // Callbacks can replace the model and selection synchronously.
         const TableModel snapshot=model;
         const auto before=revision;
-        auto accepted=snapshot.transfer->paste(snapshot,range(),text,owner,control);
-        if (!accepted) return false;
-        if (revision==before && origin==row && start==column) {
-            origin=accepted->bottom; start=accepted->right;
+        auto result=snapshot.transfer->paste(snapshot,range(),text,owner,control);
+        if (result && revision==before && origin==row && start==column) {
+            origin=result.range.bottom; start=result.range.right;
             ++revision;
         }
-        return true;
+        return result;
     }
 };
 }

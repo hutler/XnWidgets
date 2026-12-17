@@ -1,22 +1,11 @@
 #pragma once
-#include <xn/ui.hpp>
+#include <xn/table_result.hpp>
 
 namespace xn::table_tools {
-using Range=ui::TableRange;
-
 struct Edit {
     int row, column;
     ui::Id id; // Stable row ID. Display indices belong to this snapshot only.
     std::wstring value;
-};
-struct Error {
-    int row, column; // Absolute display coordinates, including the first cell outside the table.
-    std::wstring message;
-};
-struct Result {
-    Range range;
-    std::optional<Error> error;
-    explicit operator bool() const { return !error; }
 };
 struct Options {
     // No writes during validation. The transaction callback receives all edits once.

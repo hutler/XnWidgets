@@ -52,13 +52,13 @@ struct Session::Host : desktop::Window {
         for (auto& t:content.items) if (t.visible && t.collection) t.collection->resize(t.width,t.height,content.scale);
         if (current>=0 && !enabled(current)) focus(-1);
     }
-    ui::detail::CollectionPeer* peer(ui::Id id) const {
+    ui::detail::DesktopCollection* peer(ui::Id id) const {
         int i=find(id);
-        return enabled(i) ? content.items[i].collection.get() : nullptr;
+        // mountTestForm always uses mountCollection, including on Windows.
+        return enabled(i) ? static_cast<ui::detail::DesktopCollection*>(content.items[i].collection.get()) : nullptr;
     }
     ui::detail::DesktopCollection* tree(ui::Id id) const {
-        // mountTestForm always uses mountCollection, including on Windows.
-        auto* rows=static_cast<ui::detail::DesktopCollection*>(peer(id));
+        auto* rows=peer(id);
         return rows && rows->isTree() ? rows : nullptr;
     }
     int find(ui::Id id) const {
@@ -147,13 +147,13 @@ bool Session::send(dock::KeyboardEvent event) {
     if ((event.kind!=KeyboardKind::press && event.kind!=KeyboardKind::repeat) ||
         event.alt || event.ctrl || event.meta) return false;
     if (event.key==Key::tab) return tab(event.shift);
-    auto* tree=host_->tree(id);
-    if (!tree) return false;
+    auto* rows=host_->peer(id);
+    if (!rows || (!rows->isTree() && !rows->ranges())) return false;
     if (event.key==Key::escape) return cancelTreeRename(id) || cancelTreeDrag(id);
-    if (tree->editor.id) return false;
+    if (rows->editor.id) return false;
     TileKey key;
     switch (event.key) {
-    case Key::f2: return beginTreeRename(id,tree->selectedId());
+    case Key::f2: return beginTreeRename(id,rows->selectedId());
     case Key::left: key=TileKey::left; break;
     case Key::right: key=TileKey::right; break;
     case Key::up: key=TileKey::up; break;
@@ -165,7 +165,7 @@ bool Session::send(dock::KeyboardEvent event) {
     case Key::enter: key=TileKey::enter; break;
     default: return false;
     }
-    tree->key(key,event.shift);
+    rows->key(key,event.shift);
     return true;
 }
 bool Session::selectTree(ui::Id id,const std::vector<ui::Id>& ids) {
@@ -205,6 +205,28 @@ bool Session::dropTree(ui::Id id,ui::Id target) {
 bool Session::cancelTreeDrag(ui::Id id) {
     auto* tree=host_->tree(id);
     return tree && tree->cancelPress();
+}
+bool Session::selectTableRange(ui::Id id,ui::TableRange range) {
+    auto* table=host_->peer(id);
+    if (!table || !table->canSelectRange(range)) return false;
+    host_->focus(host_->find(id));
+    table->selectRange(range);
+    return true;
+}
+std::optional<ui::TableRange> Session::tableRange(ui::Id id) const {
+    auto* table=host_->peer(id);
+    if (!table || !table->ranges() || table->cellSelection.row<0) return {};
+    return table->cellSelection.range();
+}
+std::optional<std::wstring> Session::copyTableTsv(ui::Id id) const {
+    auto* table=host_->peer(id);
+    if (!table || table->editor.id) return {};
+    return table->copyCells();
+}
+std::optional<table_tools::Result> Session::pasteTableTsv(ui::Id id,std::wstring_view text) {
+    auto* table=host_->peer(id);
+    if (!table) return {};
+    return table->pasteRange(text);
 }
 bool Session::beginCell(ui::Id table,ui::Id row,int column) {
     auto* peer=host_->peer(table);

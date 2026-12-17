@@ -108,11 +108,10 @@ void enable(ui::TableModel& model,Options options) {
     auto transfer=std::make_shared<ui::detail::TableTransfer>();
     transfer->copy=copy;
     transfer->paste=[options=std::move(options)](const ui::TableModel& m,Range r,std::wstring_view text,
-                                                ui::FormView* view,ui::Id id)->std::optional<Range> {
+                                                ui::FormView* view,ui::Id id) {
         auto result=paste(m,r,text,options);
         if (view && options.onPaste) options.onPaste(*view,id,result);
-        if (!result) return {};
-        return result.range;
+        return result;
     };
     model.transfer=std::move(transfer);
 }

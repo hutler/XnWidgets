@@ -351,7 +351,10 @@ bool Collection::tableInput(UINT msg,WPARAM wp,LPARAM lp) {
     }
     if (msg==WM_PASTE || (ctrl && wp=='V')) {
         auto text=readClipboard(window_);
-        if (text && cells_.paste(*widget_->table,*text)) InvalidateRect(window_,nullptr,FALSE);
+        if (text) {
+            auto result=cells_.paste(*widget_->table,*text);
+            if (result && *result) InvalidateRect(window_,nullptr,FALSE);
+        }
         return true;
     }
     if (key && wp==VK_F2 && openCell(cells_.row,cells_.column)) return true;

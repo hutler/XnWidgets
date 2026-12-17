@@ -8,11 +8,13 @@ From the repository root, configure a separate build directory. The optional `XN
 
 ```sh
 cmake -S . -B portable -DXN_HEADLESS_ONLY=ON -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
-cmake --build portable --config Release --target xn_workspace_headless_test xn_tree_session_test
-ctest --test-dir portable -C Release -R "^(workspace_headless|tree_session)$" --output-on-failure --no-tests=error
+cmake --build portable --config Release --target xn_workspace_headless_test xn_tree_session_test xn_table_session_test
+ctest --test-dir portable -C Release -R "^(workspace_headless|tree_session|table_session)$" --output-on-failure --no-tests=error
 ```
 
 The [complete test](../tests/workspace_headless.cpp) saves a floating inspector to a temporary file, redocks it and restores the saved layout in another session with registration order reversed. It also checks a 3:1 split, mixed DPI metadata, hidden tabs, the last panel leaving the main window, pointer capture, focus cancellation, shortcut interception and invalid files.
+
+The [mounted table test](../tests/table_session.cpp) also links `xn_table_tools`. It [copies and pastes TSV through a workspace panel](table-tools.md#test-a-mounted-table-without-a-clipboard) and verifies that a bad cell leaves the entire selection unchanged.
 
 ## Float an inspector and restore its location
 

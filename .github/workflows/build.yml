@@ -48,12 +48,12 @@ jobs:
         run: |
           unset DISPLAY WAYLAND_DISPLAY
           cmake -S . -B portable -DXN_HEADLESS_ONLY=ON -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_DISABLE_FIND_PACKAGE_X11=ON
-          cmake --build portable --target xn_workspace_headless_test xn_tree_session_test --parallel 4
-          if ldd portable/xn_workspace_headless_test portable/xn_tree_session_test | grep -E 'lib(X11|Xft|wayland-client)\.'; then exit 1; fi
-          ctest --test-dir portable -R '^(workspace_headless|tree_session)$' --output-on-failure --no-tests=error
+          cmake --build portable --target xn_workspace_headless_test xn_tree_session_test xn_table_session_test --parallel 4
+          if ldd portable/xn_workspace_headless_test portable/xn_tree_session_test portable/xn_table_session_test | grep -E 'lib(X11|Xft|wayland-client)\.'; then exit 1; fi
+          ctest --test-dir portable -R '^(workspace_headless|tree_session|table_session)$' --output-on-failure --no-tests=error
       - name: Exercise public API without a window server
         if: runner.os == 'Linux'
-        run: env -u DISPLAY -u WAYLAND_DISPLAY ctest --test-dir build -C Release -R '^(file_drop|public_api|workspace_headless|tree_session|command_catalog|command_palette|multi_edit_model|document_tabs|tree_interaction|table_tools|vector_graphics|svg|path_editor|file_dialogs)$' --output-on-failure --no-tests=error
+        run: env -u DISPLAY -u WAYLAND_DISPLAY ctest --test-dir build -C Release -R '^(file_drop|public_api|workspace_headless|tree_session|table_session|command_catalog|command_palette|multi_edit_model|document_tabs|tree_interaction|table_tools|vector_graphics|svg|path_editor|file_dialogs)$' --output-on-failure --no-tests=error
       - name: Check extension isolation and report size deltas
         shell: bash
         run: |
